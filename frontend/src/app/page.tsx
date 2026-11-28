@@ -12,6 +12,9 @@ import FaqSection from "@/components/FaqSection";
 // import PreFooterCtaSection from "@/components/PreFooterCtaSection";
 import Footer from "@/components/Footer";
 
+/**
+ * Landing page composing the active VoiceDesk product sections, FAQ, and footer.
+ */
 export default function Home() {
   return (
     <main className="min-h-screen bg-transparent relative selection:bg-blue-200">
