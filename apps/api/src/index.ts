@@ -19,6 +19,7 @@ async function start(): Promise<void> {
   }
 }
 
+// Skip auto-starting the HTTP listener when the module is imported by tests.
 if (process.env.NODE_ENV !== 'test') {
   void start()
 }
