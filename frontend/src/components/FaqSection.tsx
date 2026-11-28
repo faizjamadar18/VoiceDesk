@@ -48,6 +48,7 @@ const FAQ_SCHEMA = {
 export default function FaqSection() {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
 
+  // Collapse the active FAQ item when clicked again; otherwise expand the selected one.
   const toggleFaq = (index: number) => {
     setOpenIndex((prev) => (prev === index ? null : index));
   };
