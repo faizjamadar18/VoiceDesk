@@ -59,6 +59,7 @@ const GROUPS: ProviderGroup[] = [
 ];
 
 export default function LocalByDefaultSection() {
+  // Interactive offline toggle demonstrating that local speech providers work without network access.
   const [isNetOn, setIsNetOn] = useState(true);
 
   return (
