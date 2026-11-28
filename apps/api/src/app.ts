@@ -2,6 +2,9 @@ import express, { Express, Request, Response } from 'express'
 import cors from 'cors'
 import { deleteUser, pool } from './db'
 
+/**
+ * Builds the Express application with CORS, JSON parsing, health check, and user routes.
+ */
 export function createApp(): Express {
   const app = express()
   app.use(cors())
