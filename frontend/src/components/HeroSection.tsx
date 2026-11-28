@@ -47,6 +47,7 @@ const TRAIL_ICONS = [
   "/icons/finderApp.webp",
 ];
 
+// Animates throttled app-icon cursor trails from a reusable 36-sprite pool unless reduced motion is preferred.
 function HeroTrailLayer() {
   const layerRef = useRef<HTMLDivElement>(null);
 
