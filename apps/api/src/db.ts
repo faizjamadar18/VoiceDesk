@@ -3,6 +3,7 @@ import dotenv from 'dotenv'
 
 dotenv.config()
 
+// Use DATABASE_URL when configured, falling back to local development PostgreSQL credentials.
 export const pool = new Pool({
   connectionString:
     process.env.DATABASE_URL || 'postgresql://postgres:7866@localhost:5432/voicedesk'
