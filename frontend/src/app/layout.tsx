@@ -43,6 +43,9 @@ export const metadata: Metadata = {
   },
 };
 
+/**
+ * Root document layout applying global styles, antialiased rendering, and smooth scrolling.
+ */
 export default function RootLayout({
   children,
 }: Readonly<{
