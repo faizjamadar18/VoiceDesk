@@ -24,6 +24,7 @@ const LETTERS: LetterItem[] = [
 
 const clamp = (val: number, min: number, max: number) => Math.min(max, Math.max(min, val));
 
+// Builds a rounded, downward-pointing equilateral triangle SVG path centered at cx for the "v" glyph.
 function getTrianglePath(cx: number) {
   const a = 138 / Math.sqrt(3);
   const pts = [
