@@ -1,23 +1,24 @@
 import { useEffect, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react'
-import {
-  CloudIcon,
-  CpuIcon,
-  DownloadIcon,
-  ServerIcon,
-  TrashIcon
-} from '../../components/dashboard-icons'
-import { SettingsGearIcon } from '../profile/icons'
+import { SpeechModelsIcon } from '../../components/dashboard-icons'
 import { useSystemTheme } from '../../context/ThemeContext'
 import type {
   GroqSpeechModelId,
   SpeechModelId,
   SpeechProviderStatus
 } from '../../../../shared/types'
+import { ModelModalShell } from '../models/ModelShared'
 import {
-  ActiveCheckBadge,
-  getModelCardStyle,
-  GroqBrandMark
-} from '../models/ModelShared'
+  ActiveCheckTag,
+  CloseXIcon,
+  CudaMonitorIcon,
+  DownloadIcon,
+  GearIcon,
+  LockProTag,
+  PlusBoxIcon,
+  ProviderLogo,
+  StopSquareIcon,
+  TrashIcon
+} from '../models/ProviderLogos'
 import { CustomSpeechServerModal } from './CustomSpeechServerModal'
 import { GroqSpeechModal } from './GroqSpeechModal'
 
@@ -56,31 +57,232 @@ export interface SpeechModelsPageProps {
   portal?: boolean
 }
 
-interface CloudProviderCardProps {
+interface CloudSpeechModelSpec {
+  id: string
+  provider: string
+  subtitle: string
+  description: string
+  languages: string
+  logoProvider: string
+  wiredKind?: 'groq-turbo' | 'groq-v3' | 'custom-server'
+}
+
+interface LocalSpeechModelSpec {
+  id: string
+  name: string
+  sizeLabel: string
+  description: string
+  languages: string
+  logoProvider: string
+  wired?: boolean
+}
+
+interface ComingSoonModalState {
   title: string
   subtitle: string
   description: string
+  logoProvider?: string
+  icon?: ReactNode
+  details: Array<{ label: string; value: string }>
+}
+
+const CLOUD_SPEECH_MODELS: CloudSpeechModelSpec[] = [
+  {
+    id: 'voxtral-mini-mistral',
+    provider: 'Mistral',
+    subtitle: 'Voxtral Mini',
+    description:
+      "Mistral's Voxtral Mini model for fast, accurate multilingual transcription with optional diarization.",
+    languages: '13 languages',
+    logoProvider: 'mistral'
+  },
+  {
+    id: 'whisper-large-v3-turbo-groq',
+    provider: 'Groq',
+    subtitle: 'Whisper Large v3 Turbo',
+    description: "Whisper Large v3 Turbo model with Groq's lightning-speed inference.",
+    languages: 'Multilingual',
+    logoProvider: 'groq',
+    wiredKind: 'groq-turbo'
+  },
+  {
+    id: 'whisper-large-v3-groq',
+    provider: 'Groq',
+    subtitle: 'Whisper Large v3',
+    description: 'Full Whisper Large v3 model on Groq — higher accuracy.',
+    languages: 'Multilingual',
+    logoProvider: 'groq',
+    wiredKind: 'groq-v3'
+  },
+  {
+    id: 'nova-2-deepgram',
+    provider: 'Deepgram',
+    subtitle: 'Nova 2',
+    description: "Deepgram's Nova 2 model for fast, accurate, and cost-effective transcription.",
+    languages: 'Multilingual',
+    logoProvider: 'deepgram'
+  },
+  {
+    id: 'nova-3-deepgram',
+    provider: 'Deepgram',
+    subtitle: 'Nova 3',
+    description: "Deepgram's most advanced Nova 3 model with enhanced accuracy and performance.",
+    languages: 'Multilingual',
+    logoProvider: 'deepgram'
+  },
+  {
+    id: 'scribe-v2-elevenlabs',
+    provider: 'ElevenLabs',
+    subtitle: 'Scribe v2',
+    description:
+      "ElevenLabs' Scribe v2 model with speaker diarization and audio event tagging.",
+    languages: 'Multilingual',
+    logoProvider: 'elevenlabs'
+  },
+  {
+    id: 'saaras-v3-sarvam',
+    provider: 'Sarvam AI',
+    subtitle: 'Saaras v4',
+    description:
+      "Sarvam AI's Saaras v4 model for Indian language STT — 22 Indian languages + English with streaming support.",
+    languages: '23 languages (Indian + English)',
+    logoProvider: 'sarvam'
+  },
+  {
+    id: 'aurora-xai',
+    provider: 'xAI',
+    subtitle: 'Aurora',
+    description:
+      "xAI's Aurora real-time speech model — streaming transcription via WebSocket with 25 language support.",
+    languages: '25 languages',
+    logoProvider: 'xai'
+  },
+  {
+    id: 'openai-transcribe',
+    provider: 'OpenAI',
+    subtitle: 'OpenAI',
+    description:
+      'OpenAI realtime and batch transcription (gpt-live-transcribe / gpt-transcribe).',
+    languages: 'Multilingual',
+    logoProvider: 'openai'
+  },
+  {
+    id: 'gemini-transcribe',
+    provider: 'Google',
+    subtitle: 'Gemini',
+    description:
+      'Gemini realtime and batch transcription (gemini-3.5-transcribe / gemini-3.5-flash).',
+    languages: 'Multilingual',
+    logoProvider: 'google'
+  },
+  {
+    id: 'openrouter-transcribe',
+    provider: 'OpenRouter',
+    subtitle: 'OpenRouter',
+    description: 'Any OpenRouter speech-to-text model through one API key.',
+    languages: 'Multilingual',
+    logoProvider: 'openrouter'
+  },
+  {
+    id: 'custom-server',
+    provider: 'Local / Self-hosted',
+    subtitle: 'Custom Server',
+    description:
+      'Connect to any OpenAI-compatible transcription server running locally or in the Cloud.',
+    languages: 'Auto',
+    logoProvider: 'custom-server',
+    wiredKind: 'custom-server'
+  }
+]
+
+const ENGLISH_LOCAL_MODELS: LocalSpeechModelSpec[] = [
+  {
+    id: 'parakeet-tdt-0.6b-v2',
+    name: 'Parakeet V2',
+    sizeLabel: '451 MB',
+    description: 'NVIDIA Parakeet v2 — English-only, fastest streaming.',
+    languages: 'English-only',
+    logoProvider: 'nvidia',
+    wired: true
+  },
+  {
+    id: 'parakeet-phonon-2',
+    name: 'Parakeet Phonon 2',
+    sizeLabel: '211 MB',
+    description: 'Fermion Research Phonon-2 — English-only, compact Parakeet.',
+    languages: 'English-only',
+    logoProvider: 'fermion'
+  },
+  {
+    id: 'nemotron-streaming-en',
+    name: 'Nemotron EN',
+    sizeLabel: '528 MB',
+    description: 'NVIDIA Nemotron Speech 0.6B — English, real-time with punctuation.',
+    languages: 'English-only',
+    logoProvider: 'nvidia'
+  },
+  {
+    id: 'medium.en',
+    name: 'Medium',
+    sizeLabel: '1.4 GB',
+    description: 'High accuracy English transcription.',
+    languages: 'English-only',
+    logoProvider: 'openai'
+  },
+  {
+    id: 'small.en',
+    name: 'Small',
+    sizeLabel: '465 MB',
+    description: 'Professional English transcription.',
+    languages: 'English-only',
+    logoProvider: 'openai'
+  },
+  {
+    id: 'base.en',
+    name: 'Base',
+    sizeLabel: '141 MB',
+    description: 'General English use.',
+    languages: 'English-only',
+    logoProvider: 'openai'
+  },
+  {
+    id: 'tiny.en',
+    name: 'Tiny',
+    sizeLabel: '74 MB',
+    description: 'Quick English transcription.',
+    languages: 'English-only',
+    logoProvider: 'openai'
+  }
+]
+
+function activateOnEnterOrSpace(event: KeyboardEvent<HTMLElement>, action: () => void): void {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    action()
+  }
+}
+
+interface CloudSpeechCardProps {
+  spec: CloudSpeechModelSpec
   metaText?: string
-  icon: ReactNode
   configured: boolean
   active: boolean
   isDarkMode: boolean
+  showSeparator?: boolean
   onSelect: () => void
   onOpenSettings: () => void
 }
 
-function CloudProviderCard({
-  title,
-  subtitle,
-  description,
+function CloudSpeechCard({
+  spec,
   metaText,
-  icon,
   configured,
   active,
   isDarkMode,
+  showSeparator = true,
   onSelect,
   onOpenSettings
-}: CloudProviderCardProps): JSX.Element {
+}: CloudSpeechCardProps): JSX.Element {
   const handleCardActivate = (): void => {
     if (configured) {
       onSelect()
@@ -89,67 +291,67 @@ function CloudProviderCard({
     }
   }
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      handleCardActivate()
-    }
-  }
+  const cardClasses = [
+    'mgr-list-card',
+    active ? 'mgr-list-card-active' : '',
+    configured ? '' : 'mgr-list-card-not-installed'
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  const logoAreaClasses = [
+    'mgr-list-card-logo-area',
+    spec.logoProvider === 'openai' ? 'mgr-list-card-logo-openai' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  const descText = metaText ? `${spec.subtitle} · ${metaText}` : spec.subtitle
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-pressed={configured ? active : undefined}
-      aria-label={`${title} ${subtitle}`}
-      onClick={handleCardActivate}
-      onKeyDown={handleKeyDown}
-      className={`rounded-2xl p-4 flex flex-col justify-between gap-4 transition-all cursor-pointer select-none ${
-        isDarkMode ? 'hover:brightness-110' : 'hover:brightness-98'
-      }`}
-      style={getModelCardStyle(active, isDarkMode)}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
-          {icon}
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className={`text-xs font-medium ${
-                  isDarkMode ? 'text-gray-400' : 'text-gray-500'
-                }`}
-              >
-                {title}
-              </span>
+    <div className="mgr-list-card-wrapper">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-pressed={configured ? active : undefined}
+        aria-label={`${spec.provider} ${spec.subtitle}`}
+        onClick={handleCardActivate}
+        onKeyDown={(e) => activateOnEnterOrSpace(e, handleCardActivate)}
+        className={cardClasses}
+      >
+        <div className="app-row-left">
+          <div className={logoAreaClasses}>
+            <ProviderLogo
+              provider={spec.logoProvider}
+              variant="card"
+              inactive={!active && !configured}
+              isDarkMode={isDarkMode}
+              alt={spec.subtitle}
+            />
+          </div>
+
+          <div className="mgr-list-card-content">
+            <div className="mgr-list-card-name">{spec.provider}</div>
+            <div className="mgr-list-card-desc" title={descText}>
+              {descText}
             </div>
-            <h3
-              className={`text-sm font-semibold mt-0.5 leading-snug ${
-                isDarkMode ? 'text-white' : 'text-gray-900'
-              }`}
-            >
-              {subtitle}
-            </h3>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {active && <ActiveCheckBadge isDarkMode={isDarkMode} />}
+        <div className="mgr-list-card-action">
+          {active && configured && <ActiveCheckTag />}
           {configured ? (
             <button
               type="button"
-              aria-label={`Configure ${title} ${subtitle}`}
-              title={`Configure ${subtitle}`}
+              aria-label={`Configure ${spec.provider} ${spec.subtitle}`}
+              title={`Configure ${spec.subtitle}`}
               onClick={(e) => {
                 e.stopPropagation()
                 onOpenSettings()
               }}
-              className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors cursor-pointer ${
-                isDarkMode
-                  ? 'border-white/10 text-gray-300 hover:bg-white/10 hover:text-white'
-                  : 'border-gray-200 text-gray-600 hover:bg-gray-100 hover:text-gray-900'
-              }`}
+              className="mgr-list-card-config-btn"
             >
-              <SettingsGearIcon size={15} />
+              <GearIcon size={14} />
             </button>
           ) : (
             <button
@@ -158,36 +360,217 @@ function CloudProviderCard({
                 e.stopPropagation()
                 onOpenSettings()
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                isDarkMode
-                  ? 'bg-white/5 border-white/15 text-gray-200 hover:bg-white/10 hover:text-white'
-                  : 'bg-gray-100 border-gray-200 text-gray-800 hover:bg-gray-200'
-              }`}
+              className="mgr-list-card-badge-setup"
             >
               Setup
             </button>
           )}
         </div>
+
+        {showSeparator && <span className="app-row-separator" aria-hidden="true" />}
+      </div>
+    </div>
+  )
+}
+
+interface LocalSpeechCardProps {
+  spec: LocalSpeechModelSpec
+  sizeLabel: string
+  downloaded: boolean
+  downloading: boolean
+  active: boolean
+  progress: number
+  downloadedMB: string
+  totalMB: string
+  error: string | null
+  confirmingDelete: boolean
+  isDeleting: boolean
+  isDarkMode: boolean
+  showSeparator?: boolean
+  onSelect: () => void
+  onDownload: () => void
+  onCancelDownload: () => void
+  onRequestDelete: () => void
+  onCancelDelete: () => void
+  onConfirmDelete: () => void
+}
+
+function LocalSpeechCard({
+  spec,
+  sizeLabel,
+  downloaded,
+  downloading,
+  active,
+  progress,
+  downloadedMB,
+  totalMB,
+  error,
+  confirmingDelete,
+  isDeleting,
+  isDarkMode,
+  showSeparator = true,
+  onSelect,
+  onDownload,
+  onCancelDownload,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete
+}: LocalSpeechCardProps): JSX.Element {
+  const handleCardActivate = (): void => {
+    if (downloaded) {
+      onSelect()
+    } else if (!downloading) {
+      onDownload()
+    }
+  }
+
+  const cardClasses = [
+    'mgr-list-card',
+    active ? 'mgr-list-card-active' : '',
+    !downloaded && !downloading ? 'mgr-list-card-not-installed' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  const logoAreaClasses = [
+    'mgr-list-card-logo-area',
+    spec.logoProvider === 'openai' ? 'mgr-list-card-logo-openai' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  const clampedProgress = Math.min(100, Math.max(0, progress))
+
+  return (
+    <div className="mgr-list-card-wrapper">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-pressed={downloaded ? active : undefined}
+        aria-label={spec.name}
+        onClick={handleCardActivate}
+        onKeyDown={(e) => activateOnEnterOrSpace(e, handleCardActivate)}
+        className={cardClasses}
+      >
+        <div className="app-row-left">
+          <div className={logoAreaClasses}>
+            <ProviderLogo
+              provider={spec.logoProvider}
+              variant="card"
+              inactive={!active && !downloaded}
+              isDarkMode={isDarkMode}
+              alt={spec.name}
+            />
+          </div>
+
+          <div className="mgr-list-card-content">
+            <div className="mgr-list-card-name">{spec.name}</div>
+            <div className="mgr-list-card-desc">
+              {downloading ? `${progress}% · ${downloadedMB} / ${totalMB} MB` : sizeLabel}
+            </div>
+          </div>
+        </div>
+
+        <div className="mgr-list-card-action">
+          {downloading ? (
+            <div className="mgr-dl" onClick={(e) => e.stopPropagation()}>
+              <div
+                className="mgr-dl-track"
+                role="progressbar"
+                aria-label={`${spec.name} download progress`}
+                aria-valuenow={progress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div className="mgr-dl-fill" style={{ width: `${clampedProgress}%` }} />
+              </div>
+              <span className="mgr-dl-pct">{`${progress}%`}</span>
+              <button
+                type="button"
+                className="mgr-dl-cancel"
+                title="Cancel download"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onCancelDownload()
+                }}
+              >
+                <StopSquareIcon size={10} />
+                <span className="sr-only">Cancel</span>
+              </button>
+            </div>
+          ) : downloaded ? (
+            <>
+              {active && <ActiveCheckTag />}
+              <button
+                type="button"
+                aria-label={`Delete ${spec.name}`}
+                title="Delete model"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onRequestDelete()
+                }}
+                className="mgr-list-card-delete-btn"
+              >
+                <TrashIcon size={14} />
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onDownload()
+              }}
+              className="vx-btn vx-btn--secondary vx-btn--small mgr-list-card-download-btn"
+            >
+              <DownloadIcon size={14} />
+              <span>{error ? 'Retry' : 'Download'}</span>
+            </button>
+          )}
+        </div>
+
+        {showSeparator && <span className="app-row-separator" aria-hidden="true" />}
       </div>
 
-      <div className="space-y-1.5">
-        <p
-          className={`text-xs leading-relaxed ${
-            isDarkMode ? 'text-gray-400' : 'text-gray-600'
-          }`}
+      {!downloading && error && (
+        <div
+          role="alert"
+          className="ai-error-container"
+          style={{ marginTop: 6 }}
         >
-          {description}
-        </p>
-        {metaText && (
-          <p
-            className={`text-xs truncate font-mono ${
-              isDarkMode ? 'text-gray-500' : 'text-gray-500'
-            }`}
-          >
-            {metaText}
+          <span className="test-result error">{error}</span>
+        </div>
+      )}
+
+      {downloaded && confirmingDelete && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="disconnect-modal-panel"
+          style={{ marginTop: 6 }}
+        >
+          <p className="disconnect-modal-message">
+            {`Delete ${spec.name} (${sizeLabel}) from disk?`}
           </p>
-        )}
-      </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={onCancelDelete}
+              className="vx-btn vx-btn--secondary vx-btn--small"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={onConfirmDelete}
+              className="vx-btn vx-btn--danger vx-btn--small"
+            >
+              {isDeleting ? 'Deleting...' : 'Confirm Delete'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -205,6 +588,7 @@ export function SpeechModelsPage({
   )
   const [activeGroqModal, setActiveGroqModal] = useState<GroqSpeechModelId | null>(null)
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false)
+  const [comingSoonModal, setComingSoonModal] = useState<ComingSoonModalState | null>(null)
   const [confirmingDeleteParakeet, setConfirmingDeleteParakeet] = useState(false)
   const [isDeletingParakeet, setIsDeletingParakeet] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -338,321 +722,313 @@ export function SpeechModelsPage({
     }
   }
 
+  const openCloudComingSoon = (spec: CloudSpeechModelSpec): void => {
+    setComingSoonModal({
+      title: `${spec.provider} — ${spec.subtitle}`,
+      subtitle: spec.description,
+      description: `${spec.provider} (${spec.subtitle}) cloud transcription is planned and will be available in a future update.`,
+      logoProvider: spec.logoProvider,
+      details: [
+        { label: 'Languages', value: spec.languages },
+        { label: 'Status', value: 'Coming soon' }
+      ]
+    })
+  }
+
+  const openLocalComingSoon = (spec: LocalSpeechModelSpec): void => {
+    setComingSoonModal({
+      title: spec.name,
+      subtitle: spec.description,
+      description: `${spec.name} local transcription downloads will be available in a future update. Parakeet V2 is ready to download today.`,
+      logoProvider: spec.logoProvider,
+      details: [
+        { label: 'Size', value: spec.sizeLabel },
+        { label: 'Language', value: spec.languages },
+        { label: 'Status', value: 'Coming soon' }
+      ]
+    })
+  }
+
+  const openAddCustomApiComingSoon = (): void => {
+    setComingSoonModal({
+      title: 'Add Custom API',
+      subtitle: 'Add multiple custom OpenAI-compatible transcription endpoints.',
+      description:
+        'Multiple custom API entries are coming soon. You can configure Custom Server directly from the Cloud list.',
+      logoProvider: 'custom-server',
+      details: [{ label: 'Status', value: 'Coming soon' }]
+    })
+  }
+
+  const openCudaComingSoon = (): void => {
+    setComingSoonModal({
+      title: 'NVIDIA CUDA',
+      subtitle: 'RTX 2000+ · ~631 MB · No CUDA install needed',
+      description:
+        'Downloadable NVIDIA CUDA GPU acceleration runtime support will be available in a future update.',
+      icon: (
+        <span className="mgr-expand-logo mgr-gpu-logo-area inline-flex items-center justify-center">
+          <CudaMonitorIcon size={20} />
+        </span>
+      ),
+      details: [
+        { label: 'Requirements', value: 'RTX 2000+' },
+        { label: 'Size', value: '~631 MB' },
+        { label: 'Status', value: 'Coming soon' }
+      ]
+    })
+  }
+
   const { parakeet, groqTurbo, groqV3, customServer, activeModelId } = status
   const parakeetActive = parakeet.downloaded && activeModelId === 'parakeet-tdt-0.6b-v2'
   const parakeetSizeMB = parakeet.sizeMB || 451
 
+  const customServerMeta = customServer.configured
+    ? customServer.model
+      ? `${customServer.baseUrl} · ${customServer.model}`
+      : customServer.baseUrl
+    : undefined
+
+  const renderLocalList = (models: LocalSpeechModelSpec[]): JSX.Element => (
+    <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
+      {models.map((spec, index) => {
+        const showSeparator = index < models.length - 2
+        if (spec.wired) {
+          return (
+            <LocalSpeechCard
+              key={spec.id}
+              spec={spec}
+              sizeLabel={`${parakeetSizeMB} MB`}
+              downloaded={parakeet.downloaded}
+              downloading={parakeet.downloading}
+              active={parakeetActive}
+              progress={parakeet.progress}
+              downloadedMB={parakeet.downloadedMB}
+              totalMB={parakeet.totalMB}
+              error={parakeet.error}
+              confirmingDelete={confirmingDeleteParakeet}
+              isDeleting={isDeletingParakeet}
+              isDarkMode={isDarkMode}
+              showSeparator={showSeparator}
+              onSelect={() => void handleSelectModel('parakeet-tdt-0.6b-v2')}
+              onDownload={() => void handleStartParakeetDownload()}
+              onCancelDownload={() => void handleCancelParakeetDownload()}
+              onRequestDelete={() => setConfirmingDeleteParakeet(true)}
+              onCancelDelete={() => setConfirmingDeleteParakeet(false)}
+              onConfirmDelete={() => void handleDeleteParakeet()}
+            />
+          )
+        }
+
+        return (
+          <LocalSpeechCard
+            key={spec.id}
+            spec={spec}
+            sizeLabel={spec.sizeLabel}
+            downloaded={false}
+            downloading={false}
+            active={false}
+            progress={0}
+            downloadedMB="0.0"
+            totalMB="0.0"
+            error={null}
+            confirmingDelete={false}
+            isDeleting={false}
+            isDarkMode={isDarkMode}
+            showSeparator={showSeparator}
+            onSelect={() => openLocalComingSoon(spec)}
+            onDownload={() => openLocalComingSoon(spec)}
+            onCancelDownload={() => {}}
+            onRequestDelete={() => {}}
+            onCancelDelete={() => {}}
+            onConfirmDelete={() => {}}
+          />
+        )
+      })}
+    </div>
+  )
+
   return (
-    <div className="speech-models-page @container w-full min-w-0 pb-8 space-y-6">
-      <header className="space-y-1.5">
-        <h1
-          className={`text-2xl font-bold tracking-tight ${
-            isDarkMode ? 'text-white' : 'text-gray-900'
-          }`}
-        >
-          Choose your transcription engine.
-        </h1>
-        <p className={`text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
-          Smaller models are faster. Larger models are more accurate. Pick what fits your workflow.
-        </p>
-      </header>
+    <div
+      className={`speech-models-page @container w-full min-w-0 vowen-models-scope${isDarkMode ? ' is-dark' : ''}`}
+    >
+      <h1 className="apps-title">Speech models</h1>
 
-      {actionError && (
-        <div
-          role="alert"
-          className={`flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs border ${
-            isDarkMode
-              ? 'bg-red-500/10 border-red-500/30 text-red-300'
-              : 'bg-red-50 border-red-200 text-red-700'
-          }`}
-        >
-          <span>{actionError}</span>
-          <button
-            type="button"
-            onClick={() => setActionError(null)}
-            className="font-medium underline-offset-2 hover:underline cursor-pointer shrink-0"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* Cloud Section */}
-      <section className="space-y-3" aria-labelledby="speech-cloud-heading">
-        <div className="flex items-center gap-2">
-          <CloudIcon
-            size={18}
-            className={isDarkMode ? 'text-gray-300' : 'text-gray-700'}
-          />
-          <h2
-            id="speech-cloud-heading"
-            className={`text-sm font-semibold ${
-              isDarkMode ? 'text-gray-100' : 'text-gray-900'
-            }`}
-          >
-            Cloud
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-1 @[600px]:grid-cols-2 gap-3">
-          <CloudProviderCard
-            title="Groq"
-            subtitle="Whisper Large v3 Turbo"
-            description="Whisper Large v3 Turbo model with Groq's lightning-speed inference"
-            icon={<GroqBrandMark size="md" isDarkMode={isDarkMode} />}
-            configured={groqTurbo.configured}
-            active={activeModelId === 'whisper-large-v3-turbo-groq'}
-            isDarkMode={isDarkMode}
-            onSelect={() => void handleSelectModel('whisper-large-v3-turbo-groq')}
-            onOpenSettings={() => setActiveGroqModal('whisper-large-v3-turbo-groq')}
-          />
-
-          <CloudProviderCard
-            title="Groq"
-            subtitle="Whisper Large v3"
-            description="Full Whisper Large v3 model on Groq — higher accuracy"
-            icon={<GroqBrandMark size="md" isDarkMode={isDarkMode} />}
-            configured={groqV3.configured}
-            active={activeModelId === 'whisper-large-v3-groq'}
-            isDarkMode={isDarkMode}
-            onSelect={() => void handleSelectModel('whisper-large-v3-groq')}
-            onOpenSettings={() => setActiveGroqModal('whisper-large-v3-groq')}
-          />
-
-          <CloudProviderCard
-            title="Local / Self-hosted"
-            subtitle="Custom Server"
-            description="Connect to any OpenAI-compatible transcription server running locally or in the Cloud"
-            metaText={
-              customServer.configured
-                ? customServer.model
-                  ? `${customServer.baseUrl} · ${customServer.model}`
-                  : customServer.baseUrl
-                : undefined
-            }
-            icon={
-              <span
-                aria-hidden="true"
-                className={`inline-flex items-center justify-center w-9 h-9 rounded-xl shrink-0 border ${
-                  isDarkMode
-                    ? 'bg-white/5 border-white/10 text-gray-300'
-                    : 'bg-gray-100 border-gray-200 text-gray-700'
-                }`}
-              >
-                <ServerIcon size={18} />
-              </span>
-            }
-            configured={customServer.configured}
-            active={activeModelId === 'custom-server'}
-            isDarkMode={isDarkMode}
-            onSelect={() => void handleSelectModel('custom-server')}
-            onOpenSettings={() => setIsCustomModalOpen(true)}
-          />
-        </div>
-      </section>
-
-      {/* Local Section */}
-      <section className="space-y-3" aria-labelledby="speech-local-heading">
-        <div className="flex items-center gap-2">
-          <CpuIcon
-            size={18}
-            className={isDarkMode ? 'text-gray-300' : 'text-gray-700'}
-          />
-          <h2
-            id="speech-local-heading"
-            className={`text-sm font-semibold ${
-              isDarkMode ? 'text-gray-100' : 'text-gray-900'
-            }`}
-          >
-            Local
-          </h2>
-        </div>
-
-        <p
-          className={`text-xs font-medium uppercase tracking-wider ${
-            isDarkMode ? 'text-gray-400' : 'text-gray-500'
-          }`}
-        >
-          English Only
-        </p>
-
-        <div
-          role={parakeet.downloaded ? 'button' : undefined}
-          tabIndex={parakeet.downloaded ? 0 : undefined}
-          aria-pressed={parakeet.downloaded ? parakeetActive : undefined}
-          aria-label="Parakeet V2"
-          onClick={() => {
-            if (parakeet.downloaded) {
-              void handleSelectModel('parakeet-tdt-0.6b-v2')
-            }
-          }}
-          onKeyDown={(e) => {
-            if (parakeet.downloaded && (e.key === 'Enter' || e.key === ' ')) {
-              e.preventDefault()
-              void handleSelectModel('parakeet-tdt-0.6b-v2')
-            }
-          }}
-          className={`rounded-2xl p-4 space-y-3 transition-all ${
-            parakeet.downloaded ? 'cursor-pointer select-none' : ''
-          }`}
-          style={getModelCardStyle(parakeetActive, isDarkMode)}
-        >
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3
-                  className={`text-sm font-semibold ${
-                    isDarkMode ? 'text-white' : 'text-gray-900'
-                  }`}
-                >
-                  Parakeet V2
-                </h3>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                    isDarkMode ? 'bg-white/10 text-gray-300' : 'bg-gray-100 text-gray-700'
-                  }`}
-                >
-                  {`${parakeetSizeMB} MB`}
-                </span>
-              </div>
-              <p className={`text-xs leading-relaxed ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
-                NVIDIA Parakeet v2 — English-only, fastest streaming
+      <div className="apps-card">
+        <div className="apps-card-header">
+          <div className="apps-header-left">
+            <SpeechModelsIcon className="apps-section-icon" />
+            <div className="apps-header-text">
+              <h2 className="apps-header-title">Choose your transcription engine.</h2>
+              <p className="apps-header-desc">
+                Smaller models are faster. Larger models are more accurate. Pick what fits your
+                workflow.
               </p>
             </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {parakeetActive && <ActiveCheckBadge isDarkMode={isDarkMode} />}
-
-              {parakeet.downloading ? (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    void handleCancelParakeetDownload()
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                    isDarkMode
-                      ? 'border-white/15 text-gray-300 hover:bg-white/10'
-                      : 'border-gray-300 text-gray-700 hover:bg-gray-100'
-                  }`}
-                >
-                  Cancel
-                </button>
-              ) : parakeet.downloaded ? (
-                <button
-                  type="button"
-                  aria-label="Delete Parakeet V2"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setConfirmingDeleteParakeet(true)
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                    isDarkMode
-                      ? 'border-red-500/30 text-red-400 hover:bg-red-500/10'
-                      : 'border-red-200 text-red-600 hover:bg-red-50'
-                  }`}
-                >
-                  <TrashIcon size={13} />
-                  <span>Delete</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleStartParakeetDownload()}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    isDarkMode
-                      ? 'bg-white text-zinc-900 hover:bg-gray-200'
-                      : 'bg-zinc-900 text-white hover:bg-zinc-800'
-                  }`}
-                >
-                  <DownloadIcon size={13} />
-                  <span>{parakeet.error ? 'Retry' : 'Download'}</span>
-                </button>
-              )}
-            </div>
           </div>
-
-          {parakeet.downloading && (
-            <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
-              <div className="flex items-center justify-between text-xs">
-                <span className={isDarkMode ? 'text-gray-300' : 'text-gray-700'}>
-                  Downloading Parakeet V2...
-                </span>
-                <span className={`font-mono ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-                  {`${parakeet.progress}% · ${parakeet.downloadedMB} / ${parakeet.totalMB} MB`}
-                </span>
-              </div>
-              <div
-                role="progressbar"
-                aria-label="Parakeet V2 download progress"
-                aria-valuenow={parakeet.progress}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                className={`w-full h-2 rounded-full overflow-hidden ${
-                  isDarkMode ? 'bg-white/10' : 'bg-gray-200'
-                }`}
-              >
-                <div
-                  className={`h-full rounded-full transition-all duration-150 ${
-                    isDarkMode ? 'bg-white' : 'bg-zinc-900'
-                  }`}
-                  style={{ width: `${Math.min(100, Math.max(0, parakeet.progress))}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {!parakeet.downloading && parakeet.error && (
-            <div
-              role="alert"
-              className={`rounded-lg px-3 py-2 text-xs border ${
-                isDarkMode
-                  ? 'bg-red-500/10 border-red-500/30 text-red-300'
-                  : 'bg-red-50 border-red-200 text-red-700'
-              }`}
-            >
-              {parakeet.error}
-            </div>
-          )}
-
-          {parakeet.downloaded && confirmingDeleteParakeet && (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className={`flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 border ${
-                isDarkMode
-                  ? 'bg-red-500/10 border-red-500/25 text-gray-100'
-                  : 'bg-red-50 border-red-200 text-gray-900'
-              }`}
-            >
-              <span className="text-xs">
-                {`Delete Parakeet V2 (${parakeetSizeMB} MB) from disk?`}
-              </span>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={isDeletingParakeet}
-                  onClick={() => setConfirmingDeleteParakeet(false)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                    isDarkMode
-                      ? 'border-white/15 text-gray-300 hover:bg-white/5'
-                      : 'border-gray-300 text-gray-700 hover:bg-gray-100'
-                  }`}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeletingParakeet}
-                  onClick={() => void handleDeleteParakeet()}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {isDeletingParakeet ? 'Deleting...' : 'Confirm Delete'}
-                </button>
-              </div>
-            </div>
-          )}
         </div>
-      </section>
+
+        {actionError && (
+          <div
+            role="alert"
+            className="ai-error-container"
+            style={{ marginTop: 0, marginBottom: 16 }}
+          >
+            <span className="test-result error">{actionError}</span>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setActionError(null)}
+              className="ai-error-dismiss-btn"
+            >
+              <CloseXIcon size={14} />
+            </button>
+          </div>
+        )}
+
+        <div className="apps-sections-container">
+          {/* Cloud Section */}
+          <section className="apps-section mgr-section" aria-labelledby="speech-cloud-heading">
+            <h3 id="speech-cloud-heading" className="apps-section-title">
+              Cloud
+            </h3>
+
+            <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
+              {CLOUD_SPEECH_MODELS.map((spec, index) => {
+                const isGroqTurbo = spec.wiredKind === 'groq-turbo'
+                const isGroqV3 = spec.wiredKind === 'groq-v3'
+                const isCustomServer = spec.wiredKind === 'custom-server'
+
+                const configured = isGroqTurbo
+                  ? groqTurbo.configured
+                  : isGroqV3
+                    ? groqV3.configured
+                    : isCustomServer
+                      ? customServer.configured
+                      : false
+
+                const active = isGroqTurbo
+                  ? activeModelId === 'whisper-large-v3-turbo-groq'
+                  : isGroqV3
+                    ? activeModelId === 'whisper-large-v3-groq'
+                    : isCustomServer
+                      ? activeModelId === 'custom-server'
+                      : false
+
+                const onSelect = isGroqTurbo
+                  ? () => void handleSelectModel('whisper-large-v3-turbo-groq')
+                  : isGroqV3
+                    ? () => void handleSelectModel('whisper-large-v3-groq')
+                    : isCustomServer
+                      ? () => void handleSelectModel('custom-server')
+                      : () => openCloudComingSoon(spec)
+
+                const onOpenSettings = isGroqTurbo
+                  ? () => setActiveGroqModal('whisper-large-v3-turbo-groq')
+                  : isGroqV3
+                    ? () => setActiveGroqModal('whisper-large-v3-groq')
+                    : isCustomServer
+                      ? () => setIsCustomModalOpen(true)
+                      : () => openCloudComingSoon(spec)
+
+                return (
+                  <CloudSpeechCard
+                    key={spec.id}
+                    spec={spec}
+                    metaText={isCustomServer ? customServerMeta : undefined}
+                    configured={configured}
+                    active={active}
+                    isDarkMode={isDarkMode}
+                    showSeparator={index < CLOUD_SPEECH_MODELS.length - 1}
+                    onSelect={onSelect}
+                    onOpenSettings={onOpenSettings}
+                  />
+                )
+              })}
+
+              <div className="mgr-list-card-wrapper">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Add Custom API"
+                  onClick={openAddCustomApiComingSoon}
+                  onKeyDown={(e) => activateOnEnterOrSpace(e, openAddCustomApiComingSoon)}
+                  className="mgr-list-card cu-create-card"
+                >
+                  <div className="app-row-left">
+                    <div className="cu-create-tile" aria-hidden="true">
+                      <PlusBoxIcon size={16} />
+                    </div>
+                    <div className="mgr-list-card-content">
+                      <div className="mgr-list-card-name">Add Custom API</div>
+                      <div className="mgr-list-card-desc">OpenAI-compatible</div>
+                    </div>
+                  </div>
+                  <div className="mgr-list-card-action">
+                    <LockProTag />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Local Section */}
+          <section className="apps-section mgr-section" aria-labelledby="speech-local-heading">
+            <h3 id="speech-local-heading" className="apps-section-title">
+              Local
+            </h3>
+
+            <h4 className="mgr-subsection-title">English Only</h4>
+            {renderLocalList(ENGLISH_LOCAL_MODELS)}
+          </section>
+
+          {/* GPU Acceleration Section */}
+          <section className="apps-section mgr-section" aria-labelledby="speech-gpu-heading">
+            <h3 id="speech-gpu-heading" className="apps-section-title">
+              GPU Acceleration
+            </h3>
+
+            <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
+              <div className="mgr-list-card-wrapper">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label="NVIDIA CUDA"
+                  onClick={openCudaComingSoon}
+                  onKeyDown={(e) => activateOnEnterOrSpace(e, openCudaComingSoon)}
+                  className="mgr-list-card mgr-list-card-not-installed"
+                >
+                  <div className="app-row-left">
+                    <div className="mgr-list-card-logo-area mgr-gpu-logo-area">
+                      <CudaMonitorIcon size={18} />
+                    </div>
+                    <div className="mgr-list-card-content">
+                      <div className="mgr-list-card-name">NVIDIA CUDA</div>
+                      <div className="mgr-list-card-desc">
+                        RTX 2000+ · ~631 MB · No CUDA install needed
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mgr-list-card-action">
+                    <button
+                      type="button"
+                      className="mgr-gpu-download-btn"
+                      title="Download GPU acceleration"
+                      aria-label="Download GPU acceleration"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        openCudaComingSoon()
+                      }}
+                    >
+                      <DownloadIcon size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
 
       <GroqSpeechModal
         modelId={activeGroqModal}
@@ -671,6 +1047,44 @@ export function SpeechModelsPage({
         isDarkMode={isDarkMode}
         portal={portal}
       />
+
+      <ModelModalShell
+        isOpen={Boolean(comingSoonModal)}
+        title={comingSoonModal?.title ?? ''}
+        subtitle={comingSoonModal?.subtitle}
+        logoProvider={comingSoonModal?.logoProvider}
+        icon={comingSoonModal?.icon}
+        onClose={() => setComingSoonModal(null)}
+        isDarkMode={isDarkMode}
+        portal={portal}
+      >
+        {comingSoonModal && (
+          <>
+            <div className="mgr-expand-details">
+              {comingSoonModal.details.map((item) => (
+                <div key={item.label} className="mgr-expand-detail-item">
+                  <span className="mgr-expand-detail-label">{item.label}</span>
+                  <span className="mgr-expand-detail-value">{item.value}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mgr-expand-config">
+              <p className="mgr-expand-config-hint" style={{ marginTop: 0 }}>
+                {comingSoonModal.description}
+              </p>
+              <div className="mgr-expand-config-actions">
+                <button
+                  type="button"
+                  onClick={() => setComingSoonModal(null)}
+                  className="vx-btn vx-btn--primary vx-btn--small"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </ModelModalShell>
     </div>
   )
 }
