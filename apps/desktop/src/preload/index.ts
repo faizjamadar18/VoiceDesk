@@ -1,16 +1,29 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import {
   IPC,
+  type ConnectGroqLanguageModelInput,
+  type DisconnectSpeechProviderInput,
   type KestrelApi,
   type KestrelRuntimeState,
   type KestrelSettings,
+  type LanguageModelActionResult,
+  type LanguageModelStatus,
   type NotchActivity,
   type NotchAudioPayload,
   type NotchOpenResult,
   type NotchStartPayload,
   type NotchStatePayload,
+  type ParakeetDownloadCompletePayload,
+  type ParakeetDownloadErrorPayload,
+  type ParakeetDownloadProgressPayload,
+  type SaveCustomSpeechServerInput,
+  type SaveGroqSpeechKeyInput,
   type SaveSettingsResult,
+  type SettingsNavigationTab,
+  type SpeechActionResult,
   type SpeechChunkPayload,
+  type SpeechModelId,
+  type SpeechProviderStatus,
   type SpeechStreamDonePayload,
   type SpeechStreamErrorPayload,
   type AuthState,
@@ -145,7 +158,49 @@ const api: KestrelApi = {
     ipcRenderer.invoke(IPC.slackListChannels) as Promise<{
       success: boolean
       targets: NotchSlackTargetItem[]
-    }>
+    }>,
+  getSpeechStatus: () =>
+    ipcRenderer.invoke(IPC.speechGetStatus) as Promise<SpeechProviderStatus>,
+  saveGroqSpeechKey: (input: SaveGroqSpeechKeyInput) =>
+    ipcRenderer.invoke(IPC.speechSaveGroqKey, input) as Promise<SpeechActionResult>,
+  testAndSaveCustomSpeechServer: (input: SaveCustomSpeechServerInput) =>
+    ipcRenderer.invoke(
+      IPC.speechTestAndSaveCustomServer,
+      input
+    ) as Promise<SpeechActionResult>,
+  selectSpeechModel: (modelId: SpeechModelId) =>
+    ipcRenderer.invoke(IPC.speechSelectModel, modelId) as Promise<SpeechActionResult>,
+  disconnectSpeechProvider: (input: DisconnectSpeechProviderInput) =>
+    ipcRenderer.invoke(
+      IPC.speechDisconnectProvider,
+      input
+    ) as Promise<SpeechActionResult>,
+  onSpeechStatusChanged: (callback) =>
+    subscribe<SpeechProviderStatus>(IPC.speechStatusChanged, callback),
+  startParakeetDownload: () =>
+    ipcRenderer.invoke(IPC.parakeetStartDownload) as Promise<SpeechActionResult>,
+  cancelParakeetDownload: () =>
+    ipcRenderer.invoke(IPC.parakeetCancelDownload) as Promise<SpeechActionResult>,
+  deleteParakeetModel: () =>
+    ipcRenderer.invoke(IPC.parakeetDeleteModel) as Promise<SpeechActionResult>,
+  onParakeetDownloadProgress: (callback) =>
+    subscribe<ParakeetDownloadProgressPayload>(IPC.parakeetDownloadProgress, callback),
+  onParakeetDownloadComplete: (callback) =>
+    subscribe<ParakeetDownloadCompletePayload>(IPC.parakeetDownloadComplete, callback),
+  onParakeetDownloadError: (callback) =>
+    subscribe<ParakeetDownloadErrorPayload>(IPC.parakeetDownloadError, callback),
+  getLanguageModelStatus: () =>
+    ipcRenderer.invoke(IPC.languageModelGetStatus) as Promise<LanguageModelStatus>,
+  connectGroqLanguageModel: (input: ConnectGroqLanguageModelInput) =>
+    ipcRenderer.invoke(
+      IPC.languageModelConnectGroq,
+      input
+    ) as Promise<LanguageModelActionResult>,
+  disconnectGroqLanguageModel: () =>
+    ipcRenderer.invoke(IPC.languageModelDisconnectGroq) as Promise<LanguageModelActionResult>,
+  onLanguageModelChanged: (callback) =>
+    subscribe<LanguageModelStatus>(IPC.languageModelChanged, callback),
+  onNavigateTab: (callback) => subscribe<SettingsNavigationTab>(IPC.navigateTab, callback)
 }
 
 contextBridge.exposeInMainWorld('kestrel', api)
