@@ -31,7 +31,8 @@ import {
   type NotchOpenResult,
   type NotchSlackRecentMessage,
   type NotchSlackTargetItem,
-  type SaveSettingsResult
+  type SaveSettingsResult,
+  type SettingsNavigationTab
 } from '../shared/types'
 import { normalizeDictationSettings } from '../shared/dictation'
 import { deleteAccount } from './account/delete-account'
@@ -63,9 +64,15 @@ import { normalizeInteractiveRegion } from './interactive-region'
 import { startKeyHook, type KeyHookHandle } from './key-hook'
 import {
   FakeLiveTranscriber,
-  NemoStreamingTranscriber,
   type LiveTranscriber
 } from './live-asr'
+import { LanguageModelService, registerLanguageModelIpc } from './language-model-service'
+import {
+  TabNavigationCoordinator,
+  buildNonProviderSettingsPatch,
+  handleExternalWindowOpen,
+  resolveRuntimeAsrState
+} from './main-wiring'
 import { NativePasteService } from './native-paste'
 import {
   DictationCoordinator,
@@ -89,7 +96,8 @@ import { captureDisplay, cursorScreenPoint, displayUnderCursor } from './screen-
 import { OverlayScreenService } from './screen-service'
 import { createNativeSelectionCapture } from './selection-capture'
 import { DEFAULT_SETTINGS, SettingsStore, type AsrMode } from './settings-store'
-import { NemoServer, resolveNemoPaths } from './nemo-server'
+import { ProviderKeyStore } from './provider-key-store'
+import { SpeechService, registerSpeechIpc } from './speech/speech-service'
 import {
   KokoroSynthesizerEngine,
   SpeechSynthesizer,
@@ -119,10 +127,14 @@ let dictationKeyHook: KeyHookHandle | null = null
 let pillPresenter: ElectronPillWindowPresenter | null = null
 let pillController: PillWindowController | null = null
 let settingsStore: SettingsStore | null = null
+let providerKeyStore: ProviderKeyStore | null = null
+let languageModelService: LanguageModelService | null = null
+let speechService: SpeechService | null = null
 const selectionCapture = createNativeSelectionCapture()
 
 let settings: KestrelSettings = { ...DEFAULT_SETTINGS }
 let isQuitting = false
+let speechShutDown = false
 let hotkeyRegistered = false
 let hotkeyError: string | null = null
 let hookError: string | null = null
@@ -131,8 +143,6 @@ let lastTriggeredAt: number | null = null
 let hotkeyChanging = false
 let asrReady = false
 let asrError: string | null = null
-let asrGeneration = 0
-let nemoServer: NemoServer | null = null
 let transcriber: LiveTranscriber | null = null
 let authService: AuthService | null = null
 let assistantService: AssistantService | null = null
@@ -142,6 +152,10 @@ let assistantServer: AssistantServer | null = null
 let speechSynthesizer: SpeechSynthesizer | null = null
 let speechEngine: WorkerSpeechEngine | null = null
 let speechStreamBridge: SpeechStreamBridge | null = null
+let unregisterSpeechIpc: (() => void) | null = null
+let unregisterLanguageModelIpc: (() => void) | null = null
+let unregisterSpeechStatusSync: (() => void) | null = null
+let unregisterLanguageModelSync: (() => void) | null = null
 
 const PROTOCOL_SCHEME = 'voicedesk'
 
@@ -212,7 +226,20 @@ function sendToMain(channel: string, payload?: unknown): void {
   }
 }
 
+function liveBrowserWindows(): BrowserWindow[] {
+  return [mainWindow, sidebarWindow?.window ?? null, notchWindow].filter(
+    (win): win is BrowserWindow => win !== null && !win.isDestroyed()
+  )
+}
+
 function runtimeState(): KestrelRuntimeState {
+  const mode = effectiveAsrMode()
+  const runtimeAsr = resolveRuntimeAsrState({
+    asrMode: mode,
+    speechReady: speechService?.isReady() ?? false,
+    fakeReady: asrReady,
+    fakeError: asrError
+  })
   return {
     hotkey: settings.hotkey,
     hotkeyLabel: hotkeyLabel(settings.hotkey),
@@ -225,9 +252,9 @@ function runtimeState(): KestrelRuntimeState {
     hookRunning: keyHook !== null,
     hookError,
     settings,
-    asrMode: effectiveAsrMode(),
-    asrReady,
-    asrError,
+    asrMode: mode,
+    asrReady: runtimeAsr.asrReady,
+    asrError: runtimeAsr.asrError,
     apiUrl: apiBaseUrl()
   }
 }
@@ -238,6 +265,18 @@ function broadcastState(): void {
 
 function broadcastSettings(): void {
   sendToMain(IPC.settingsChanged, settings)
+}
+
+function syncSettingsFromStore(): void {
+  if (settingsStore) {
+    settings = settingsStore.load()
+  }
+  if (effectiveAsrMode() !== 'fake') {
+    asrReady = speechService?.isReady() ?? false
+    asrError = null
+  }
+  broadcastSettings()
+  broadcastState()
 }
 
 /** The signed-in user's id, or null when nobody is signed in. */
@@ -260,6 +299,16 @@ function showMainWindow(): void {
   win.show()
   win.focus()
   broadcastState()
+}
+
+const tabNavigator = new TabNavigationCoordinator<BrowserWindow>({
+  getMainWindow: () => mainWindow,
+  createMainWindow: () => createMainWindow(),
+  showMainWindow
+})
+
+function openMainWindowToTab(tab: SettingsNavigationTab): void {
+  tabNavigator.openToTab(tab)
 }
 
 function hideMainWindow(): void {
@@ -286,7 +335,7 @@ function updateTray(): void {
   )
 }
 
-function createMainWindow(): void {
+function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1080,
     height: 710,
@@ -321,16 +370,20 @@ function createMainWindow(): void {
   })
 
   win.on('closed', () => {
+    tabNavigator.clearPendingForWindow(win)
     if (mainWindow === win) mainWindow = null
   })
 
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.setWindowOpenHandler((details) =>
+    handleExternalWindowOpen(details.url, (url) => shell.openExternal(url))
+  )
   win.webContents.on('will-navigate', (event) => event.preventDefault())
   win.webContents.on('did-finish-load', () => {
     broadcastState()
     if (authService) {
       sendToMain(IPC.authStateChanged, authService.getState())
     }
+    tabNavigator.handleDidFinishLoad(win)
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -338,6 +391,8 @@ function createMainWindow(): void {
   } else {
     void win.loadFile(join(__dirname, '../renderer/index.html'))
   }
+
+  return win
 }
 
 function createTray(): void {
@@ -532,49 +587,34 @@ async function applyHotkey(nextHotkey: string): Promise<{ ok: boolean; error: st
 }
 
 async function restartAsr(): Promise<void> {
-  const generation = ++asrGeneration
   asrReady = false
   asrError = null
   transcriber = null
   broadcastState()
-
-  const oldServer = nemoServer
-  nemoServer = null
-  if (oldServer) await oldServer.stop()
 
   if (effectiveAsrMode() === 'fake') {
     transcriber = new FakeLiveTranscriber(
       process.env.KESTREL_FAKE_TRANSCRIPT?.trim() || DEFAULT_FAKE_TRANSCRIPT
     )
     asrReady = true
+    asrError = null
     console.log('[asr] fake transcriber ready')
     broadcastState()
     return
   }
 
-  const paths = resolveNemoPaths()
-  const server = new NemoServer(paths)
-  nemoServer = server
-
-  try {
-    const baseUrl = await server.start()
-    if (generation !== asrGeneration) {
-      await server.stop()
-      return
-    }
-    transcriber = new NemoStreamingTranscriber({ baseUrl, language: 'en' })
-    asrReady = true
-    asrError = null
-    console.log(`[asr] NVIDIA Nemotron ready at ${baseUrl}`)
-  } catch (error) {
-    if (generation !== asrGeneration) return
-    asrReady = false
-    asrError = error instanceof Error ? error.message : String(error)
-    console.error('[asr] NVIDIA Nemotron failed to start', asrError)
-    if (nemoServer === server) nemoServer = null
+  if (!speechService) {
+    broadcastState()
+    return
   }
 
+  transcriber = speechService.createLiveTranscriber()
+  asrReady = speechService.isReady()
+  asrError = null
   broadcastState()
+  void speechService.warmupActiveModel().catch((error) => {
+    console.warn('[asr] speech model warmup warning:', shellErrorMessage(error))
+  })
 }
 
 async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettingsResult> {
@@ -586,35 +626,47 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
     throw new Error('Unknown speech recognition mode.')
   }
 
-  const nextHotkey = patch.hotkey?.trim() || settings.hotkey
-  const nextAsrMode = patch.asrMode ?? settings.asrMode
+  const current = settingsStore.load()
+  settings = current
+  const nextHotkey = patch.hotkey?.trim() || current.hotkey
+  const nextAsrMode = patch.asrMode ?? current.asrMode
 
-  if (nextHotkey !== settings.hotkey) {
+  if (nextHotkey !== current.hotkey) {
     const result = await applyHotkey(nextHotkey)
     if (!result.ok) throw new Error(result.error ?? 'The shortcut could not be changed.')
   }
 
-  if (nextAsrMode !== settings.asrMode) {
+  if (nextAsrMode !== current.asrMode) {
     settings = { ...settings, asrMode: nextAsrMode }
     await restartAsr()
   }
 
+  let nextDictationHotkey = current.dictationHotkey
   if (patch.dictationHotkey !== undefined && typeof patch.dictationHotkey === 'string') {
-    const nextDictationHotkey = patch.dictationHotkey.trim()
-    if (nextDictationHotkey !== settings.dictationHotkey) {
+    const candidate = patch.dictationHotkey.trim()
+    if (candidate !== current.dictationHotkey) {
+      nextDictationHotkey = candidate
       settings = { ...settings, dictationHotkey: nextDictationHotkey }
       await ensureDictationKeyHook()
     }
   }
 
+  let nextDictation = current.dictation
   if (patch.dictation !== undefined) {
     if (typeof patch.dictation !== 'object' || patch.dictation === null || Array.isArray(patch.dictation)) {
       throw new Error('Invalid dictation settings.')
     }
-    settings = { ...settings, dictation: normalizeDictationSettings(patch.dictation) }
+    nextDictation = normalizeDictationSettings(patch.dictation)
   }
 
-  settingsStore.save(settings)
+  settings = settingsStore.save(
+    buildNonProviderSettingsPatch({
+      hotkey: settings.hotkey,
+      dictationHotkey: nextDictationHotkey,
+      asrMode: nextAsrMode,
+      dictation: nextDictation
+    })
+  )
   updateTray()
   broadcastSettings()
   broadcastState()
@@ -663,7 +715,7 @@ function getSlackCallTool(): CallTool | null {
 
 function registerIpc(): void {
   ipcMain.handle(IPC.getState, () => runtimeState())
-  ipcMain.handle(IPC.getSettings, () => settings)
+  ipcMain.handle(IPC.getSettings, () => (settingsStore ? settingsStore.load() : settings))
   ipcMain.handle(IPC.saveSettings, (_event, patch: Partial<KestrelSettings>) =>
     saveSettings(patch ?? {})
   )
@@ -919,6 +971,19 @@ function registerIpc(): void {
     if (typeof requestId !== 'string') return
     speechStreamBridge?.cancel(requestId)
   })
+
+  if (speechService) {
+    unregisterSpeechIpc?.()
+    unregisterSpeechIpc = registerSpeechIpc(ipcMain, speechService, liveBrowserWindows)
+  }
+  if (languageModelService) {
+    unregisterLanguageModelIpc?.()
+    unregisterLanguageModelIpc = registerLanguageModelIpc(
+      ipcMain,
+      languageModelService,
+      liveBrowserWindows
+    )
+  }
 }
 
 function createPushToTalk(): void {
@@ -944,15 +1009,20 @@ function createDictationPushToTalk(): void {
   dictationPushToTalk = new PushToTalk({
     onListeningStart: () => {
       console.log('[dictation-ptt] listening')
-      dictationCoordinator?.start().catch((err) => {
+      const startPromise = notchController
+        ? notchController.startDictation()
+        : dictationCoordinator?.start()
+      startPromise?.catch((err) => {
         console.error('[dictation-ptt] start error:', err)
       })
     },
     onListeningStop: (holdMs) => {
       console.log(`[dictation-ptt] stop holdMs=${holdMs}`)
-      dictationCoordinator
-        ?.stop()
-        .catch((err) => {
+      const stopPromise = notchController
+        ? notchController.stopDictation()
+        : dictationCoordinator?.stop()
+      stopPromise
+        ?.catch((err) => {
           console.error('[dictation-ptt] stop error:', err)
         })
         .finally(() => {
@@ -961,7 +1031,10 @@ function createDictationPushToTalk(): void {
         })
     },
     onCancel: () => {
-      dictationCoordinator?.cancel().catch((err) => {
+      const cancelPromise = notchController
+        ? notchController.cancelDictation()
+        : dictationCoordinator?.cancel()
+      cancelPromise?.catch((err) => {
         console.error('[dictation-ptt] cancel error:', err)
       })
     }
@@ -975,15 +1048,13 @@ function createDictationPill(): void {
 }
 
 /**
- * Build the Groq-backed cleanup client when a key is configured, so a missing
- * key degrades to rule-only polish instead of failing dictation.
+ * Build the Groq-backed cleanup client backed dynamically by LanguageModelService,
+ * so missing or disconnected credentials degrade to rule-only polish cleanly.
  */
-function createTranscriptPolisher(): TranscriptPolisher | null {
-  const apiKey =
-    (process.env.KESTREL_GROQ_API_KEY ?? '').trim() || (process.env.GROQ_API_KEY ?? '').trim()
-  if (!apiKey) return null
-  const model = (process.env.KESTREL_POLISH_MODEL ?? '').trim()
-  return new GroqTranscriptPolisher(model ? { apiKey, model } : { apiKey })
+function createTranscriptPolisher(): TranscriptPolisher {
+  return new GroqTranscriptPolisher({
+    getConfig: () => languageModelService?.getActiveConfig() ?? null
+  })
 }
 
 function createNotch(): void {
@@ -1003,7 +1074,7 @@ function createNotch(): void {
 
   const nativePaste = new NativePasteService()
   dictationAudioCapture = new NotchAudioCaptureProvider()
-  const transcriptPolisher = createTranscriptPolisher() ?? undefined
+  const transcriptPolisher = createTranscriptPolisher()
   getActiveWindowService().start()
 
   dictationCoordinator = new DictationCoordinator({
@@ -1045,6 +1116,8 @@ function createNotch(): void {
     screen: screenService,
     dictationCoordinator,
     dictationCapture: dictationAudioCapture,
+    ensureSpeechReady: () =>
+      effectiveAsrMode() === 'fake' || Boolean(speechService?.ensureReadyOrPrompt()),
     polishLlm: transcriptPolisher,
     getDictationSettings: () => settings.dictation,
     onActivity: (activity: NotchActivity) => sendToMain(IPC.notchActivity, activity),
@@ -1120,6 +1193,27 @@ async function initialize(): Promise<void> {
     filePath: process.env.KESTREL_DB_PATH ?? join(app.getPath('userData'), 'kestrel.db')
   })
 
+  const settingsPath =
+    process.env.KESTREL_SETTINGS_PATH?.trim() ||
+    join(app.getPath('userData'), 'kestrel-settings.json')
+  settingsStore = new SettingsStore(settingsPath)
+  settings = settingsStore.load()
+
+  providerKeyStore = new ProviderKeyStore(join(app.getPath('userData'), 'provider-keys.json'))
+  languageModelService = new LanguageModelService({
+    keyStore: providerKeyStore,
+    settingsStore
+  })
+  speechService = new SpeechService({
+    settingsStore,
+    keyStore: providerKeyStore,
+    onRequireSpeechSetup: () => openMainWindowToTab('speech-models')
+  })
+  unregisterSpeechStatusSync?.()
+  unregisterSpeechStatusSync = speechService.onStatusChange(syncSettingsFromStore)
+  unregisterLanguageModelSync?.()
+  unregisterLanguageModelSync = languageModelService.onChange(syncSettingsFromStore)
+
   // The assistant runs in-process, but the Supabase OAuth redirect and the
   // notch both need a real localhost URL, so host the same HTTP surface the
   // Python backend provided.
@@ -1145,6 +1239,8 @@ async function initialize(): Promise<void> {
     mcpConfigPath: join(app.getAppPath(), 'mcp_servers.json'),
     integrations: composioIntegration,
     history: historyStore,
+    getLanguageModelConfig: () => languageModelService?.getActiveConfig() ?? null,
+    allowEnvFallback: false,
     getActiveAppContext: () => {
       const activeWindow = getActiveWindowService().getActiveWindow()
       const appName = activeWindow?.appName || 'VoiceDesk'
@@ -1170,12 +1266,6 @@ async function initialize(): Promise<void> {
   } catch (error) {
     console.error('[assistant] failed to start the local API', error)
   }
-
-  const settingsPath =
-    process.env.KESTREL_SETTINGS_PATH?.trim() ||
-    join(app.getPath('userData'), 'kestrel-settings.json')
-  settingsStore = new SettingsStore(settingsPath)
-  settings = settingsStore.load()
 
   const authStorePath =
     process.env.KESTREL_AUTH_PATH?.trim() ||
@@ -1286,8 +1376,20 @@ if (!app.requestSingleInstanceLock()) {
     handleDeepLink(url)
   })
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
     isQuitting = true
+    if (!speechShutDown && speechService) {
+      event.preventDefault()
+      speechShutDown = true
+      void speechService
+        .shutdown()
+        .catch((error) => {
+          console.warn('[speech] shutdown failed:', shellErrorMessage(error))
+        })
+        .finally(() => {
+          app.quit()
+        })
+    }
   })
 
   app.on('will-quit', () => {
@@ -1317,8 +1419,21 @@ if (!app.requestSingleInstanceLock()) {
     assistantService = null
     void composioIntegration?.close()
     composioIntegration = null
-    void nemoServer?.stop()
-    nemoServer = null
+    unregisterSpeechIpc?.()
+    unregisterSpeechIpc = null
+    unregisterLanguageModelIpc?.()
+    unregisterLanguageModelIpc = null
+    unregisterSpeechStatusSync?.()
+    unregisterSpeechStatusSync = null
+    unregisterLanguageModelSync?.()
+    unregisterLanguageModelSync = null
+    if (!speechShutDown && speechService) {
+      speechShutDown = true
+      void speechService.shutdown()
+    }
+    speechService = null
+    languageModelService = null
+    providerKeyStore = null
     speechStreamBridge?.cancelAll()
     speechStreamBridge = null
     void speechEngine?.terminate()
