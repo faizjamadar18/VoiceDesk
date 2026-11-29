@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { JSX, MouseEvent } from 'react'
 import voiceOsWordmarkWhite from './assets/voiceos-wordmark.png'
 import voiceOsWordmarkBlack from './assets/voiceos-wordmark-black.png'
@@ -11,14 +11,18 @@ import type { HistoryRecord } from '../../shared/types'
 import { DictationPage } from './features/dictation/DictationPage'
 import { AgentPage } from './features/agent/AgentPage'
 import { AppsPage } from './features/apps/AppsPage'
+import { SpeechModelsPage } from './features/speech-models/SpeechModelsPage'
+import { LanguageModelsPage } from './features/language-models/LanguageModelsPage'
 import { ProfileDrawer } from './features/profile/ProfileDrawer'
 import { SettingsModal } from './features/profile/SettingsModal'
 import { HelpCenterModal } from './features/profile/HelpCenterModal'
 import { ChevronUpIcon } from './features/profile/icons'
 import type { SettingsTabId } from './features/profile/types'
+import type { TabId } from './components/Sidebar'
 import {
   AISparkleIcon,
   BlocksIcon,
+  BrainIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -28,7 +32,8 @@ import {
   HistoryIcon,
   HomeIcon,
   InsightsIcon,
-  MicIcon
+  MicIcon,
+  SpeechModelsIcon
 } from './components/dashboard-icons'
 import { ThemeProvider, useSystemTheme } from './context/ThemeContext'
 import { LoginPage } from './features/auth/LoginPage'
@@ -37,7 +42,6 @@ import { OnboardingFlow } from './features/onboarding/OnboardingFlow'
 import { InsightsTab } from './components/insights/InsightsTab'
 
 type WindowAction = 'minimize' | 'maximize' | 'close'
-type TabId = 'dashboard' | 'insights' | 'history' | 'dictation' | 'agent' | 'apps'
 
 interface NavItem {
   id: TabId
@@ -60,7 +64,9 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'history', label: 'History', icon: <HistoryIcon /> },
   { id: 'dictation', label: 'Dictation', icon: <MicIcon /> },
   { id: 'agent', label: 'Agent', icon: <AISparkleIcon /> },
-  { id: 'apps', label: 'Apps', icon: <BlocksIcon /> }
+  { id: 'apps', label: 'Apps', icon: <BlocksIcon /> },
+  { id: 'speech-models', label: 'Speech models', icon: <SpeechModelsIcon /> },
+  { id: 'language-models', label: 'Language models', icon: <BrainIcon /> }
 ]
 
 const STOPLIGHTS: Array<{ action: WindowAction; ariaLabel: string; color: string }> = [
@@ -198,7 +204,7 @@ function SidebarNavItem({
   )
 }
 
-function DashboardApp(): JSX.Element {
+export function DashboardApp(): JSX.Element {
   const { user, signOut } = useAuth()
   const userName = user?.name || user?.email?.split('@')[0] || 'Faiz'
   const userEmail = user?.email || 'faiz@voicedesk.app'
@@ -246,7 +252,7 @@ function DashboardApp(): JSX.Element {
 
   useEffect(
     () =>
-      window.kestrel.onHistoryChanged(() => {
+      window.kestrel?.onHistoryChanged?.(() => {
         void window.kestrel.listHistory().then(setHistoryRecords)
       }),
     []
@@ -260,6 +266,17 @@ function DashboardApp(): JSX.Element {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [settingsDefaultTab, setSettingsDefaultTab] = useState<SettingsTabId>('general')
   const [isHelpCenterOpen, setIsHelpCenterOpen] = useState(false)
+
+  useEffect(
+    () =>
+      window.kestrel?.onNavigateTab?.((tab) => {
+        setActiveTab(tab)
+        setIsProfileMenuOpen(false)
+        setIsSettingsOpen(false)
+        setIsHelpCenterOpen(false)
+      }),
+    []
+  )
 
   return (
     <div className="dashboard-root">
@@ -438,14 +455,22 @@ function DashboardApp(): JSX.Element {
           style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         >
           {NAV_ITEMS.map(({ id, label, icon }) => (
-            <SidebarNavItem
-              key={id}
-              icon={icon}
-              label={label}
-              isActive={activeTab === id}
-              isCollapsed={isSidebarCollapsed}
-              onClick={() => setActiveTab(id)}
-            />
+            <Fragment key={id}>
+              {id === 'speech-models' && (
+                <div
+                  role="separator"
+                  aria-hidden="true"
+                  className={`my-2 mx-2 h-px ${isDarkMode ? 'bg-white/10' : 'bg-black/10'}`}
+                />
+              )}
+              <SidebarNavItem
+                icon={icon}
+                label={label}
+                isActive={activeTab === id}
+                isCollapsed={isSidebarCollapsed}
+                onClick={() => setActiveTab(id)}
+              />
+            </Fragment>
           ))}
         </nav>
 
@@ -751,6 +776,10 @@ function DashboardApp(): JSX.Element {
                 {activeTab === 'agent' && <AgentPage />}
 
                 {activeTab === 'apps' && <AppsPage />}
+
+                {activeTab === 'speech-models' && <SpeechModelsPage />}
+
+                {activeTab === 'language-models' && <LanguageModelsPage />}
               </div>
             </div>
           </div>
