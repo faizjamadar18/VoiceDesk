@@ -15,11 +15,78 @@ export const HOTKEY_LABEL = hotkeyLabel(HOTKEY)
 
 export type AsrMode = 'nemo' | 'fake'
 
+export const SPEECH_MODEL_IDS = [
+  'parakeet-tdt-0.6b-v2',
+  'whisper-large-v3-turbo-groq',
+  'whisper-large-v3-groq',
+  'custom-server'
+] as const
+
+export type SpeechModelId = (typeof SPEECH_MODEL_IDS)[number]
+
+/** True when `value` is one of the supported Vowen-adapted speech model ids. */
+export function isSpeechModelId(value: unknown): value is SpeechModelId {
+  return (
+    typeof value === 'string' &&
+    (SPEECH_MODEL_IDS as readonly string[]).includes(value)
+  )
+}
+
+export type GroqSpeechModelId =
+  | 'whisper-large-v3-turbo-groq'
+  | 'whisper-large-v3-groq'
+
+export interface CustomSpeechServerConfig {
+  baseUrl: string
+  model: string
+  configured: boolean
+}
+
+export interface SpeechSettings {
+  activeModelId: SpeechModelId | null
+  customServer: CustomSpeechServerConfig
+}
+
+export type LanguageModelProviderId = 'groq'
+
+export interface LanguageModelOption {
+  id: string
+  label: string
+  description?: string
+}
+
+export const GROQ_LANGUAGE_MODELS: readonly LanguageModelOption[] = [
+  {
+    id: 'openai/gpt-oss-20b',
+    label: 'GPT-OSS 20B (Recommended)',
+    description: 'Fast, balanced Groq default model'
+  },
+  {
+    id: 'openai/gpt-oss-120b',
+    label: 'GPT-OSS 120B',
+    description: 'Higher capability Groq model'
+  },
+  {
+    id: 'qwen/qwen3.8-27b',
+    label: 'Qwen 3.8 27B',
+    description: 'Vision-capable Groq model'
+  }
+] as const
+
+export interface LanguageModelSettings {
+  provider: LanguageModelProviderId
+  connected: boolean
+  model: string
+  visionModel: string
+}
+
 export interface KestrelSettings {
   hotkey: string
   dictationHotkey?: string
   asrMode: AsrMode
   dictation: DictationSettings
+  speech: SpeechSettings
+  languageModel: LanguageModelSettings
 }
 
 
@@ -104,7 +171,24 @@ export const IPC = {
   speechStreamDone: 'speech:stream-done',
   speechStreamError: 'speech:stream-error',
   slackFetchMessages: 'kestrel:slack-fetch-messages',
-  slackListChannels: 'kestrel:slack-list-channels'
+  slackListChannels: 'kestrel:slack-list-channels',
+  speechGetStatus: 'kestrel:speech-get-status',
+  speechSaveGroqKey: 'kestrel:speech-save-groq-key',
+  speechTestAndSaveCustomServer: 'kestrel:speech-test-and-save-custom-server',
+  speechSelectModel: 'kestrel:speech-select-model',
+  speechDisconnectProvider: 'kestrel:speech-disconnect-provider',
+  speechStatusChanged: 'kestrel:speech-status-changed',
+  parakeetStartDownload: 'kestrel:parakeet-start-download',
+  parakeetCancelDownload: 'kestrel:parakeet-cancel-download',
+  parakeetDeleteModel: 'kestrel:parakeet-delete-model',
+  parakeetDownloadProgress: 'kestrel:parakeet-download-progress',
+  parakeetDownloadComplete: 'kestrel:parakeet-download-complete',
+  parakeetDownloadError: 'kestrel:parakeet-download-error',
+  languageModelGetStatus: 'kestrel:language-model-get-status',
+  languageModelConnectGroq: 'kestrel:language-model-connect-groq',
+  languageModelDisconnectGroq: 'kestrel:language-model-disconnect-groq',
+  languageModelChanged: 'kestrel:language-model-changed',
+  navigateTab: 'kestrel:navigate-tab'
 } as const
 
 /** Dedicated channels for the transparent screen overlay renderer. */
@@ -654,6 +738,110 @@ export interface DeleteAccountResult {
   error?: string
 }
 
+export interface ParakeetModelStatus {
+  downloaded: boolean
+  downloading: boolean
+  progress: number
+  downloadedMB: string
+  totalMB: string
+  sizeMB: number
+  error: string | null
+}
+
+export interface GroqSpeechProviderStatus {
+  configured: boolean
+  maskedKey: string | null
+}
+
+export interface CustomSpeechServerStatus {
+  configured: boolean
+  baseUrl: string
+  model: string
+  hasApiKey: boolean
+  maskedKey: string | null
+}
+
+export interface SpeechProviderStatus {
+  activeModelId: SpeechModelId | null
+  parakeet: ParakeetModelStatus
+  groqTurbo: GroqSpeechProviderStatus
+  groqV3: GroqSpeechProviderStatus
+  customServer: CustomSpeechServerStatus
+  hasReusableGroqKey: boolean
+}
+
+export interface SaveGroqSpeechKeyInput {
+  modelId: GroqSpeechModelId
+  apiKey?: string
+  reuseSavedGroqKey?: boolean
+  activate?: boolean
+}
+
+export interface SaveCustomSpeechServerInput {
+  baseUrl: string
+  model: string
+  apiKey?: string
+  activate?: boolean
+}
+
+export interface DisconnectSpeechProviderInput {
+  modelId: SpeechModelId
+  fallbackModelId?: SpeechModelId | null
+}
+
+export interface SpeechActionResult {
+  ok: boolean
+  status: SpeechProviderStatus
+  message?: string
+  error?: string
+}
+
+export interface ParakeetDownloadProgressPayload {
+  modelId: 'parakeet-tdt-0.6b-v2'
+  downloaded: number
+  total: number
+  progress: number
+  downloadedMB: string
+  totalMB: string
+}
+
+export interface ParakeetDownloadCompletePayload {
+  modelId: 'parakeet-tdt-0.6b-v2'
+  status: SpeechProviderStatus
+}
+
+export interface ParakeetDownloadErrorPayload {
+  modelId: 'parakeet-tdt-0.6b-v2'
+  error: string
+  cancelled?: boolean
+  status: SpeechProviderStatus
+}
+
+export interface LanguageModelStatus {
+  provider: LanguageModelProviderId
+  connected: boolean
+  model: string
+  availableModels: LanguageModelOption[]
+  maskedKey: string | null
+  visionModel: string
+  hasReusableSpeechGroqKey: boolean
+}
+
+export interface ConnectGroqLanguageModelInput {
+  apiKey?: string
+  model: string
+  reuseSavedGroqKey?: boolean
+}
+
+export interface LanguageModelActionResult {
+  ok: boolean
+  status: LanguageModelStatus
+  message?: string
+  error?: string
+}
+
+export type SettingsNavigationTab = 'speech-models' | 'language-models'
+
 export interface KestrelApi {
   getState: () => Promise<KestrelRuntimeState>
   retryHotkey: () => Promise<KestrelRuntimeState>
@@ -733,6 +921,35 @@ export interface KestrelApi {
     users: Record<string, { name: string; avatar?: string }>
   }>
   slackListChannels: () => Promise<{ success: boolean; targets: NotchSlackTargetItem[] }>
+  getSpeechStatus?: () => Promise<SpeechProviderStatus>
+  saveGroqSpeechKey?: (input: SaveGroqSpeechKeyInput) => Promise<SpeechActionResult>
+  testAndSaveCustomSpeechServer?: (
+    input: SaveCustomSpeechServerInput
+  ) => Promise<SpeechActionResult>
+  selectSpeechModel?: (modelId: SpeechModelId) => Promise<SpeechActionResult>
+  disconnectSpeechProvider?: (
+    input: DisconnectSpeechProviderInput
+  ) => Promise<SpeechActionResult>
+  onSpeechStatusChanged?: (callback: (status: SpeechProviderStatus) => void) => () => void
+  startParakeetDownload?: () => Promise<SpeechActionResult>
+  cancelParakeetDownload?: () => Promise<SpeechActionResult>
+  deleteParakeetModel?: () => Promise<SpeechActionResult>
+  onParakeetDownloadProgress?: (
+    callback: (payload: ParakeetDownloadProgressPayload) => void
+  ) => () => void
+  onParakeetDownloadComplete?: (
+    callback: (payload: ParakeetDownloadCompletePayload) => void
+  ) => () => void
+  onParakeetDownloadError?: (
+    callback: (payload: ParakeetDownloadErrorPayload) => void
+  ) => () => void
+  getLanguageModelStatus?: () => Promise<LanguageModelStatus>
+  connectGroqLanguageModel?: (
+    input: ConnectGroqLanguageModelInput
+  ) => Promise<LanguageModelActionResult>
+  disconnectGroqLanguageModel?: () => Promise<LanguageModelActionResult>
+  onLanguageModelChanged?: (callback: (status: LanguageModelStatus) => void) => () => void
+  onNavigateTab?: (callback: (tab: SettingsNavigationTab) => void) => () => void
 }
 
 /** One app's usage in the Insights top-apps list. */
