@@ -26,6 +26,8 @@ In plan mode, explain in as few words as possible, in plain and easy English, wi
 
 In build mode, do every task through subagents. The main session is a foreman: it plans, hands each task to a subagent, and reviews the result. Keep it from growing fat — let subagents do the reading, searching, and editing so the main context stays small.
 
+**Small tweaks.** For small, self-contained tweaks (UI, CSS, or minor fixes), edit directly without spawning subagents, skip TDD and verification runs, and hand the change straight back to the user.
+
 **Checkpoints.** A subagent must stop and return a question — never a guess — at any point that needs the user: any product, UX, scope, or risk decision. The foreman relays that question, then resumes the same subagent with the answer, so no work is lost. No other task needs a stop.
 
 **Tests run once.** The subagent that changes the code runs only the tests for its implementation (never the full suite) and reports the exact command and result. The foreman reviews that report and does not re-run tests; it re-runs only a specific affected test file if the evidence looks wrong.
