@@ -236,6 +236,8 @@ function setup(options: {
   screenResultVisibleMs?: number
   polishLlm?: TranscriptPolisher
   dictation?: DictationSettings
+  ensureSpeechReady?: () => boolean
+  dictationCoordinator?: ConstructorParameters<typeof NotchController>[0]['dictationCoordinator']
 } = {}) {
   const presenter = new FakePresenter()
   const transcriber = new FakeTranscriber()
@@ -251,6 +253,8 @@ function setup(options: {
     paste,
     fileService: files,
     screen: options.screen,
+    dictationCoordinator: options.dictationCoordinator,
+    ensureSpeechReady: options.ensureSpeechReady,
     screenResultVisibleMs: options.screenResultVisibleMs,
     polishLlm: options.polishLlm,
     getDictationSettings: () => options.dictation ?? DEFAULT_DICTATION_SETTINGS,
@@ -2094,6 +2098,55 @@ describe('NotchController escape & cancel', () => {
       context.controller.attachSelectedText('again')
       context.controller.cancel()
       expect(context.controller.selectedTextSnapshot).toEqual([])
+    })
+  })
+
+  describe('speech readiness guard', () => {
+    it('blocks command recording with "No speech model ready" error when ensureSpeechReady returns false', () => {
+      vi.useFakeTimers()
+      try {
+        const screen = new FakeScreenService()
+        const context = setup({
+          screen,
+          ensureSpeechReady: () => false
+        })
+        const startTurnSpy = vi.spyOn(context.transcriber, 'startTurn')
+        const hideSpy = vi.spyOn(context.presenter, 'hide')
+
+        context.controller.start()
+
+        expect(startTurnSpy).not.toHaveBeenCalled()
+        expect(screen.begins).toBe(0)
+        expect(context.activities).toEqual(['error'])
+        expect(context.turnCompletes()).toBe(1)
+        expect(JSON.stringify(context.presenter)).toContain('No speech model ready')
+        expect(hideSpy).not.toHaveBeenCalled()
+
+        vi.advanceTimersByTime(3_500)
+        expect(hideSpy).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('blocks dictation when ensureSpeechReady returns false and starts normally when true', async () => {
+      let ready = false
+      const dictationStart = vi.fn().mockResolvedValue(undefined)
+      const context = setup({
+        ensureSpeechReady: () => ready,
+        dictationCoordinator: { start: dictationStart } as unknown as NonNullable<
+          ConstructorParameters<typeof NotchController>[0]['dictationCoordinator']
+        >
+      })
+
+      await context.controller.startDictation()
+      expect(dictationStart).not.toHaveBeenCalled()
+      expect(context.activities).toEqual(['error'])
+      expect(context.turnCompletes()).toBe(1)
+
+      ready = true
+      await context.controller.startDictation()
+      expect(dictationStart).toHaveBeenCalledTimes(1)
     })
   })
 })

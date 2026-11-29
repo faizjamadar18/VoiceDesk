@@ -70,6 +70,8 @@ export interface NotchControllerOptions {
   screen?: ScreenService
   dictationCoordinator?: DictationCoordinator
   dictationCapture?: NotchAudioCaptureProvider
+  /** Pre-recording speech readiness guard; returning false aborts recording and surfaces an error. */
+  ensureSpeechReady?: () => boolean
   /** Groq cleanup client, absent when no key is configured. */
   polishLlm?: TranscriptPolisher
   /** Read per final transcript so display polish follows the live setting. */
@@ -215,6 +217,10 @@ export class NotchController {
   async startDictation(): Promise<void> {
     if (this.disposed) return
     if (this.session !== null) return
+    if (this.options.ensureSpeechReady && !this.options.ensureSpeechReady()) {
+      this.showSpeechNotReadyError()
+      return
+    }
     await this.options.dictationCoordinator?.start()
   }
 
@@ -282,9 +288,25 @@ export class NotchController {
     )
   }
 
+  private showSpeechNotReadyError(): void {
+    this.clearEscapeHideTimer()
+    this.clearHideTimer()
+    this.clearFileResults()
+    this.showPresenter()
+    this.emit('error', null, 'No speech model ready', 'error', {
+      spoken: 'No speech model ready'
+    })
+    this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
+    this.options.onTurnComplete?.()
+  }
+
   start(): void {
     if (this.disposed) return
     if (this.session !== null) return
+    if (this.options.ensureSpeechReady && !this.options.ensureSpeechReady()) {
+      this.showSpeechNotReadyError()
+      return
+    }
 
     this.clearEscapeHideTimer()
     this.clearHideTimer()
