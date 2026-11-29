@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -109,7 +109,9 @@ describe('SettingsStore', () => {
       hotkey: 'Alt+F8',
       dictationHotkey: 'Control+Shift',
       asrMode: 'fake',
-      dictation: DEFAULT_SETTINGS.dictation
+      dictation: DEFAULT_SETTINGS.dictation,
+      speech: DEFAULT_SETTINGS.speech,
+      languageModel: DEFAULT_SETTINGS.languageModel
     })
     expect(store.exists()).toBe(true)
     expect(new SettingsStore(file).load()).toEqual(saved)
@@ -213,5 +215,161 @@ describe('SettingsStore', () => {
     writeFileSync(file, JSON.stringify({ asrMode: 'whisper' }), 'utf8')
 
     expect(new SettingsStore(file).load().asrMode).toBe('nemo')
+  })
+
+  it('includes default speech and languageModel metadata', () => {
+    const { file } = setup()
+    const settings = new SettingsStore(file).load()
+
+    expect(settings.speech).toEqual({
+      activeModelId: null,
+      customServer: {
+        baseUrl: '',
+        model: '',
+        configured: false
+      }
+    })
+    expect(settings.languageModel).toEqual({
+      provider: 'groq',
+      connected: false,
+      model: 'openai/gpt-oss-20b',
+      visionModel: 'qwen/qwen3.8-27b'
+    })
+  })
+
+  it('does not share default speech or languageModel objects between loads', () => {
+    const { file } = setup()
+    const store = new SettingsStore(file)
+
+    const first = store.load()
+    first.speech.activeModelId = 'parakeet-tdt-0.6b-v2'
+    first.speech.customServer.baseUrl = 'http://localhost:8000'
+    first.languageModel.connected = true
+
+    const second = store.load()
+    expect(second.speech.activeModelId).toBeNull()
+    expect(second.speech.customServer.baseUrl).toBe('')
+    expect(second.languageModel.connected).toBe(false)
+  })
+
+  it('normalizes legacy settings files without speech or languageModel fields', () => {
+    const { file } = setup()
+    writeFileSync(
+      file,
+      JSON.stringify({ hotkey: 'Alt+F8', dictationHotkey: 'Alt+Shift', asrMode: 'fake' }),
+      'utf8'
+    )
+
+    const settings = new SettingsStore(file).load()
+
+    expect(settings.speech).toEqual(DEFAULT_SETTINGS.speech)
+    expect(settings.languageModel).toEqual(DEFAULT_SETTINGS.languageModel)
+  })
+
+  it('persists valid speech and languageModel non-secret fields and strips any stray secrets', () => {
+    const { file } = setup()
+    const store = new SettingsStore(file)
+
+    store.save({
+      speech: {
+        activeModelId: 'custom-server',
+        customServer: {
+          baseUrl: '  https://stt.example.com/v1/  ',
+          model: '  whisper-1  ',
+          configured: true
+        }
+      },
+      languageModel: {
+        provider: 'groq',
+        connected: true,
+        model: 'openai/gpt-oss-120b',
+        visionModel: 'qwen/qwen3.8-27b'
+      }
+    })
+
+    // Simulate stray plaintext API key written directly into the settings JSON.
+    const onDisk = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    ;(onDisk.speech as Record<string, unknown>).apiKey = 'gsk_leak'
+    ;((onDisk.speech as Record<string, unknown>).customServer as Record<string, unknown>).apiKey = 'secret'
+    ;(onDisk.languageModel as Record<string, unknown>).apiKey = 'gsk_leak_2'
+    writeFileSync(file, JSON.stringify(onDisk), 'utf8')
+
+    const reloaded = new SettingsStore(file).load()
+    expect(reloaded.speech).toEqual({
+      activeModelId: 'custom-server',
+      customServer: {
+        baseUrl: 'https://stt.example.com/v1',
+        model: 'whisper-1',
+        configured: true
+      }
+    })
+    expect(reloaded.languageModel).toEqual({
+      provider: 'groq',
+      connected: true,
+      model: 'openai/gpt-oss-120b',
+      visionModel: 'qwen/qwen3.8-27b'
+    })
+    expect('apiKey' in reloaded.speech).toBe(false)
+    expect('apiKey' in reloaded.speech.customServer).toBe(false)
+    expect('apiKey' in reloaded.languageModel).toBe(false)
+
+    // Saving an unrelated patch preserves normalized speech/languageModel without stray keys.
+    const resaved = store.save({ hotkey: 'Alt+F9' })
+    expect(resaved.speech.activeModelId).toBe('custom-server')
+    expect(resaved.languageModel.connected).toBe(true)
+    expect(readFileSync(file, 'utf8')).not.toContain('gsk_leak')
+  })
+
+  it('normalizes invalid speech model ids and corrupt speech/languageModel blocks', () => {
+    const { file } = setup()
+    writeFileSync(
+      file,
+      JSON.stringify({
+        speech: {
+          activeModelId: 'unknown-model',
+          customServer: 'bad'
+        },
+        languageModel: {
+          provider: 'anthropic',
+          connected: 'yes',
+          model: '   ',
+          visionModel: ''
+        }
+      }),
+      'utf8'
+    )
+
+    const settings = new SettingsStore(file).load()
+    expect(settings.speech).toEqual(DEFAULT_SETTINGS.speech)
+    expect(settings.languageModel).toEqual(DEFAULT_SETTINGS.languageModel)
+  })
+
+  it('allows configured speech custom server without requiring a model name', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kestrel-settings-'))
+    try {
+      const file = join(dir, 'settings.json')
+
+      const store = new SettingsStore(file)
+      const saved = store.save({
+        speech: {
+          activeModelId: 'custom-server',
+          customServer: {
+            baseUrl: 'http://127.0.0.1:8080/',
+            model: '',
+            configured: true
+          }
+        }
+      })
+
+      expect(saved.speech.customServer).toEqual({
+        baseUrl: 'http://127.0.0.1:8080',
+        model: '',
+        configured: true
+      })
+      expect(new SettingsStore(file).load().speech.customServer.configured).toBe(true)
+    } finally {
+      const { rmSync } = await import('node:fs')
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

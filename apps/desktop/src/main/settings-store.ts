@@ -1,17 +1,43 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DEFAULT_DICTATION_SETTINGS, normalizeDictationSettings } from '../shared/dictation'
-import { DEFAULT_DICTATION_HOTKEY } from '../shared/types'
-import type { AsrMode, KestrelSettings } from '../shared/types'
+import {
+  DEFAULT_DICTATION_HOTKEY,
+  isSpeechModelId,
+  type AsrMode,
+  type KestrelSettings,
+  type LanguageModelSettings,
+  type SpeechSettings
+} from '../shared/types'
+import { DEFAULT_GROQ_MODEL } from './assistant/groq'
+import { DEFAULT_VISION_MODEL } from './assistant/vision'
 import { parseHotkey } from './hotkey'
 
 export type { AsrMode, KestrelSettings }
+
+export const DEFAULT_SPEECH_SETTINGS: SpeechSettings = {
+  activeModelId: null,
+  customServer: {
+    baseUrl: '',
+    model: '',
+    configured: false
+  }
+}
+
+export const DEFAULT_LANGUAGE_MODEL_SETTINGS: LanguageModelSettings = {
+  provider: 'groq',
+  connected: false,
+  model: DEFAULT_GROQ_MODEL,
+  visionModel: DEFAULT_VISION_MODEL
+}
 
 export const DEFAULT_SETTINGS: KestrelSettings = {
   hotkey: 'Control+Alt',
   dictationHotkey: DEFAULT_DICTATION_HOTKEY,
   asrMode: 'nemo',
-  dictation: DEFAULT_DICTATION_SETTINGS
+  dictation: DEFAULT_DICTATION_SETTINGS,
+  speech: DEFAULT_SPEECH_SETTINGS,
+  languageModel: DEFAULT_LANGUAGE_MODEL_SETTINGS
 }
 
 /**
@@ -22,9 +48,52 @@ function migrateHotkey(hotkey: string): string {
   return hotkey === 'Control+Space' ? 'Control+Alt' : hotkey
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function normalizeSpeechSettings(raw: unknown): SpeechSettings {
+  const source = isRecord(raw) ? raw : {}
+  const rawCustom = isRecord(source.customServer) ? source.customServer : {}
+  const baseUrl =
+    typeof rawCustom.baseUrl === 'string'
+      ? rawCustom.baseUrl.trim().replace(/\/+$/, '')
+      : ''
+  const model = typeof rawCustom.model === 'string' ? rawCustom.model.trim() : ''
+  const configured = rawCustom.configured === true && baseUrl.length > 0
+
+  return {
+    activeModelId: isSpeechModelId(source.activeModelId) ? source.activeModelId : null,
+    customServer: {
+      baseUrl,
+      model,
+      configured
+    }
+  }
+}
+
+function normalizeLanguageModelSettings(raw: unknown): LanguageModelSettings {
+  const source = isRecord(raw) ? raw : {}
+  const model =
+    typeof source.model === 'string' && source.model.trim().length > 0
+      ? source.model.trim()
+      : DEFAULT_GROQ_MODEL
+  const visionModel =
+    typeof source.visionModel === 'string' && source.visionModel.trim().length > 0
+      ? source.visionModel.trim()
+      : DEFAULT_VISION_MODEL
+
+  return {
+    provider: 'groq',
+    connected: source.connected === true,
+    model,
+    visionModel
+  }
+}
+
 /**
- * Small JSON settings store. Only configuration is persisted here; audio and
- * transcripts stay in memory.
+ * Small JSON settings store. Only non-secret configuration is persisted here;
+ * API keys live in ProviderKeyStore, and audio/transcripts stay in memory.
  */
 export class SettingsStore {
   private readonly filePath: string
@@ -79,7 +148,9 @@ export class SettingsStore {
       hotkey,
       ...(dictationHotkey ? { dictationHotkey } : {}),
       asrMode,
-      dictation: normalizeDictationSettings(raw.dictation)
+      dictation: normalizeDictationSettings(raw.dictation),
+      speech: normalizeSpeechSettings(raw.speech),
+      languageModel: normalizeLanguageModelSettings(raw.languageModel)
     }
   }
 }
