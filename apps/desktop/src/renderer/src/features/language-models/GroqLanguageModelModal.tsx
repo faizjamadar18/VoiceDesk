@@ -5,8 +5,6 @@ import {
   type LanguageModelStatus
 } from '../../../../shared/types'
 import {
-  getModalInputStyle,
-  GroqBrandMark,
   GroqKeyHelpLink,
   ModelModalShell,
   ReuseGroqKeyControl
@@ -141,28 +139,27 @@ export function GroqLanguageModelModal({
       isOpen={isOpen}
       title="Groq"
       subtitle="Configure Groq for AI commands, Agent Mode, and polishing."
-      icon={<GroqBrandMark size="lg" isDarkMode={isDarkMode} />}
+      logoProvider="groq"
+      logoAlt="Groq"
       onClose={onClose}
       isDarkMode={isDarkMode}
       portal={portal}
       disableClose={busy}
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-        <div className="space-y-2">
+      <form onSubmit={(e) => void handleSubmit(e)} className="mgr-expand-config">
+        <div className="mgr-expand-config-form">
           <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="groq-language-api-key"
-              className={`block text-xs font-medium ${
-                isDarkMode ? 'text-gray-300' : 'text-gray-700'
-              }`}
-            >
+            <label htmlFor="groq-language-api-key" className="mgr-expand-config-label">
               API Key
             </label>
             {status.connected && status.maskedKey && (
               <span
-                className={`text-xs font-mono ${
-                  isDarkMode ? 'text-gray-400' : 'text-gray-500'
-                }`}
+                className="font-mono"
+                style={{
+                  fontSize: 'var(--vx-fs-caption)',
+                  color: 'var(--vx-muted)',
+                  marginBottom: 6
+                }}
               >
                 Saved: {status.maskedKey}
               </span>
@@ -190,12 +187,7 @@ export function GroqLanguageModelModal({
                   ? '••••••••••••••••'
                   : 'Enter your Groq API key'
             }
-            className={`w-full h-10 px-3 rounded-lg text-sm outline-none transition-colors ${
-              isDarkMode
-                ? 'text-gray-100 placeholder:text-gray-500'
-                : 'text-gray-900 placeholder:text-gray-400'
-            }`}
-            style={getModalInputStyle(isDarkMode)}
+            className="mgr-expand-config-input masked-key-input"
           />
 
           <ReuseGroqKeyControl
@@ -211,17 +203,14 @@ export function GroqLanguageModelModal({
             onClearReuse={() => setReuseSavedKey(false)}
           />
 
-          <div className="pt-0.5">
-            <GroqKeyHelpLink isDarkMode={isDarkMode} />
-          </div>
-        </div>
+          <p className="mgr-expand-config-hint">
+            <GroqKeyHelpLink />
+          </p>
 
-        <div className="space-y-1.5">
           <label
             htmlFor="groq-language-model-select"
-            className={`block text-xs font-medium ${
-              isDarkMode ? 'text-gray-300' : 'text-gray-700'
-            }`}
+            className="mgr-expand-config-label"
+            style={{ marginTop: 12 }}
           >
             Model
           </label>
@@ -233,26 +222,14 @@ export function GroqLanguageModelModal({
               setSelectedOption(e.target.value)
               if (error) setError(null)
             }}
-            className={`w-full h-10 px-3 rounded-lg text-sm outline-none transition-colors ${
-              isDarkMode ? 'text-gray-100' : 'text-gray-900'
-            }`}
-            style={getModalInputStyle(isDarkMode)}
+            className="mgr-expand-config-input mgr-expand-config-select"
           >
             {modelOptions.map((option) => (
-              <option
-                key={option.id}
-                value={option.id}
-                className={isDarkMode ? 'bg-zinc-900 text-gray-100' : 'bg-white text-gray-900'}
-              >
+              <option key={option.id} value={option.id}>
                 {option.label}
               </option>
             ))}
-            <option
-              value={CUSTOM_MODEL_OPTION}
-              className={isDarkMode ? 'bg-zinc-900 text-gray-100' : 'bg-white text-gray-900'}
-            >
-              Custom model...
-            </option>
+            <option value={CUSTOM_MODEL_OPTION}>Custom model...</option>
           </select>
 
           {isCustomSelected && (
@@ -269,113 +246,76 @@ export function GroqLanguageModelModal({
               }}
               placeholder="e.g., llama-3.3-70b-versatile"
               aria-label="Custom model ID"
-              className={`w-full h-10 px-3 mt-2 rounded-lg text-sm outline-none transition-colors ${
-                isDarkMode
-                  ? 'text-gray-100 placeholder:text-gray-500'
-                  : 'text-gray-900 placeholder:text-gray-400'
-              }`}
-              style={getModalInputStyle(isDarkMode)}
+              className="mgr-expand-config-input"
+              style={{ marginTop: 8 }}
             />
           )}
 
-          <p className={`text-xs pt-1 ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+          <p className="mgr-expand-config-hint">
             Screen Q&amp;A automatically uses <span className="font-mono">{visionModel}</span> on
             this same Groq key.
           </p>
-        </div>
 
-        {error && (
-          <div
-            role="alert"
-            className={`rounded-lg px-3 py-2 text-xs border ${
-              isDarkMode
-                ? 'bg-red-500/10 border-red-500/30 text-red-300'
-                : 'bg-red-50 border-red-200 text-red-700'
-            }`}
-          >
-            {error}
-          </div>
-        )}
-
-        {confirmingDisconnect && status.connected && (
-          <div
-            className={`rounded-xl p-3.5 border space-y-3 ${
-              isDarkMode
-                ? 'bg-red-500/10 border-red-500/25 text-gray-100'
-                : 'bg-red-50 border-red-200 text-gray-900'
-            }`}
-          >
-            <div className="text-xs leading-relaxed">
-              Disconnect <span className="font-semibold">Groq</span>? AI polishing, Screen Q&amp;A,
-              and Agent Mode will pause until you reconnect a key.
+          {error && (
+            <div role="alert" className="ai-error-container">
+              <span className="test-result error">{error}</span>
             </div>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setConfirmingDisconnect(false)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                  isDarkMode
-                    ? 'border-white/15 text-gray-300 hover:bg-white/5'
-                    : 'border-gray-300 text-gray-700 hover:bg-gray-100'
-                }`}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleConfirmDisconnect()}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                {isDisconnecting ? 'Disconnecting...' : 'Confirm Disconnect'}
-              </button>
+          )}
+
+          {confirmingDisconnect && status.connected && (
+            <div className="disconnect-modal-panel">
+              <p className="disconnect-modal-message">
+                Disconnect <span className="font-semibold">Groq</span>? AI polishing, Screen
+                Q&amp;A, and Agent Mode will pause until you reconnect a key.
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setConfirmingDisconnect(false)}
+                  className="vx-btn vx-btn--secondary vx-btn--small"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleConfirmDisconnect()}
+                  className="vx-btn vx-btn--danger vx-btn--small"
+                >
+                  {isDisconnecting ? 'Disconnecting...' : 'Confirm Disconnect'}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        <div className="flex items-center justify-between gap-3 pt-2">
-          <div>
-            {status.connected && !confirmingDisconnect && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setConfirmingDisconnect(true)}
-                className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
-                  isDarkMode
-                    ? 'border-red-500/30 text-red-400 hover:bg-red-500/10'
-                    : 'border-red-200 text-red-600 hover:bg-red-50'
-                }`}
-              >
-                Disconnect
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
+          <div className="mgr-expand-config-actions">
             <button
               type="button"
               disabled={busy}
               onClick={onClose}
-              className={`px-4 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
-                isDarkMode
-                  ? 'border-white/15 text-gray-300 hover:bg-white/5'
-                  : 'border-gray-300 text-gray-700 hover:bg-gray-100'
-              }`}
+              className="vx-btn vx-btn--secondary vx-btn--small"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={busy}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                isDarkMode
-                  ? 'bg-white text-zinc-900 hover:bg-gray-200'
-                  : 'bg-zinc-900 text-white hover:bg-zinc-800'
-              }`}
+              className="vx-btn vx-btn--primary vx-btn--small"
             >
               {isConnecting ? 'Connecting...' : 'Connect'}
             </button>
+            {status.connected && !confirmingDisconnect && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmingDisconnect(true)}
+                className="vx-btn vx-btn--secondary vx-btn--small"
+                style={{ marginLeft: 'auto' }}
+              >
+                Disconnect
+              </button>
+            )}
           </div>
         </div>
       </form>
