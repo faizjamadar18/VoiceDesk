@@ -1,12 +1,10 @@
 import { useEffect, useState, type FormEvent, type JSX } from 'react'
-import { ServerIcon } from '../../components/dashboard-icons'
 import type {
   SpeechActionResult,
   SpeechModelId,
   SpeechProviderStatus
 } from '../../../../shared/types'
 import {
-  getModalInputStyle,
   getReadySpeechFallbackOptions,
   ModelModalShell,
   SpeechDisconnectConfirm,
@@ -156,40 +154,23 @@ export function CustomSpeechServerModal({
       isOpen={isOpen}
       title="Custom Server"
       subtitle="Connect to any OpenAI-compatible transcription server running locally (e.g., FastFlowLM, LocalAI, Ollama) or in the Cloud"
-      icon={
-        <span
-          aria-hidden="true"
-          className={`inline-flex items-center justify-center w-11 h-11 rounded-xl shrink-0 border ${
-            isDarkMode
-              ? 'bg-white/5 border-white/10 text-gray-200'
-              : 'bg-gray-100 border-gray-200 text-gray-700'
-          }`}
-        >
-          <ServerIcon size={20} />
-        </span>
-      }
+      logoProvider="custom-server"
+      logoAlt="Custom Server"
       onClose={onClose}
       isDarkMode={isDarkMode}
       portal={portal}
       disableClose={busy}
     >
-      <div
-        className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 mb-5 text-xs ${
-          isDarkMode ? 'bg-white/5 text-gray-300' : 'bg-gray-100 text-gray-700'
-        }`}
-      >
-        <span className={isDarkMode ? 'text-gray-400' : 'text-gray-500'}>Languages</span>
-        <span className="font-medium">Auto</span>
+      <div className="mgr-expand-details">
+        <div className="mgr-expand-detail-item">
+          <span className="mgr-expand-detail-label">Languages</span>
+          <span className="mgr-expand-detail-value">Auto</span>
+        </div>
       </div>
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-        <div className="space-y-1.5">
-          <label
-            htmlFor="custom-speech-server-url"
-            className={`block text-xs font-medium ${
-              isDarkMode ? 'text-gray-300' : 'text-gray-700'
-            }`}
-          >
+      <form onSubmit={(e) => void handleSubmit(e)} className="mgr-expand-config">
+        <div className="mgr-expand-config-form">
+          <label htmlFor="custom-speech-server-url" className="mgr-expand-config-label">
             Server URL
           </label>
           <input
@@ -204,21 +185,13 @@ export function CustomSpeechServerModal({
               if (error) setError(null)
             }}
             placeholder="e.g., http://127.0.0.1:52625"
-            className={`w-full h-10 px-3 rounded-lg text-sm outline-none transition-colors ${
-              isDarkMode
-                ? 'text-gray-100 placeholder:text-gray-500'
-                : 'text-gray-900 placeholder:text-gray-400'
-            }`}
-            style={getModalInputStyle(isDarkMode)}
+            className="mgr-expand-config-input"
           />
-        </div>
 
-        <div className="space-y-1.5">
           <label
             htmlFor="custom-speech-server-model"
-            className={`block text-xs font-medium ${
-              isDarkMode ? 'text-gray-300' : 'text-gray-700'
-            }`}
+            className="mgr-expand-config-label"
+            style={{ marginTop: 12 }}
           >
             Model Name (optional)
           </label>
@@ -235,32 +208,18 @@ export function CustomSpeechServerModal({
               if (error) setError(null)
             }}
             placeholder="e.g., whisper-large-v3"
-            className={`w-full h-10 px-3 rounded-lg text-sm outline-none transition-colors ${
-              isDarkMode
-                ? 'text-gray-100 placeholder:text-gray-500'
-                : 'text-gray-900 placeholder:text-gray-400'
-            }`}
-            style={getModalInputStyle(isDarkMode)}
+            className="mgr-expand-config-input"
           />
-          <p
-            id="custom-speech-server-model-hint"
-            className={`text-xs leading-relaxed ${
-              isDarkMode ? 'text-gray-400' : 'text-gray-500'
-            }`}
-          >
+          <p id="custom-speech-server-model-hint" className="mgr-expand-config-hint">
             Leave blank for single-model local servers, or enter the exact model ID from the
             server&apos;s /v1/models endpoint.
           </p>
-        </div>
 
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="custom-speech-server-apikey"
-              className={`block text-xs font-medium ${
-                isDarkMode ? 'text-gray-300' : 'text-gray-700'
-              }`}
-            >
+          <div
+            className="flex items-center justify-between gap-2"
+            style={{ marginTop: 12 }}
+          >
+            <label htmlFor="custom-speech-server-apikey" className="mgr-expand-config-label">
               API Key (optional)
             </label>
             {customServer.hasApiKey && !clearSavedApiKey && !apiKey.trim() && (
@@ -268,9 +227,12 @@ export function CustomSpeechServerModal({
                 type="button"
                 disabled={busy}
                 onClick={() => setClearSavedApiKey(true)}
-                className={`text-xs underline-offset-2 hover:underline cursor-pointer ${
-                  isDarkMode ? 'text-gray-400 hover:text-gray-200' : 'text-gray-500 hover:text-gray-800'
-                }`}
+                className="mgr-expand-config-link"
+                style={{
+                  fontSize: 'var(--vx-fs-meta)',
+                  color: 'var(--vx-muted)',
+                  marginBottom: 6
+                }}
               >
                 Remove saved key
               </button>
@@ -280,9 +242,11 @@ export function CustomSpeechServerModal({
                 type="button"
                 disabled={busy}
                 onClick={() => setClearSavedApiKey(false)}
-                className={`text-xs underline-offset-2 hover:underline cursor-pointer ${
-                  isDarkMode ? 'text-blue-400 hover:text-blue-300' : 'text-blue-600 hover:text-blue-700'
-                }`}
+                className="mgr-expand-config-link"
+                style={{
+                  fontSize: 'var(--vx-fs-meta)',
+                  marginBottom: 6
+                }}
               >
                 Keep existing key
               </button>
@@ -308,95 +272,65 @@ export function CustomSpeechServerModal({
                 ? (customServer.maskedKey ?? '••••••••••••••••')
                 : 'Enter your API key'
             }
-            className={`w-full h-10 px-3 rounded-lg text-sm outline-none transition-colors ${
-              isDarkMode
-                ? 'text-gray-100 placeholder:text-gray-500'
-                : 'text-gray-900 placeholder:text-gray-400'
-            }`}
-            style={getModalInputStyle(isDarkMode)}
+            className="mgr-expand-config-input masked-key-input"
           />
 
           {customServer.hasApiKey && !clearSavedApiKey && !apiKey.trim() && (
-            <p className={`text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-              Leave blank to keep your existing API key.
-            </p>
+            <p className="mgr-expand-config-hint">Leave blank to keep your existing API key.</p>
           )}
           {clearSavedApiKey && (
-            <p className={`text-xs ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
+            <p className="mgr-expand-config-hint" style={{ color: 'var(--vx-warn)' }}>
               Saved API key will be cleared when you save.
             </p>
           )}
-        </div>
 
-        {error && (
-          <div
-            role="alert"
-            className={`rounded-lg px-3 py-2 text-xs border ${
-              isDarkMode
-                ? 'bg-red-500/10 border-red-500/30 text-red-300'
-                : 'bg-red-50 border-red-200 text-red-700'
-            }`}
-          >
-            {error}
-          </div>
-        )}
+          {error && (
+            <div role="alert" className="ai-error-container">
+              <span className="test-result error">{error}</span>
+            </div>
+          )}
 
-        {confirmingDisconnect && customServer.configured && (
-          <SpeechDisconnectConfirm
-            providerLabel={SPEECH_MODEL_LABELS['custom-server']}
-            isActive={isActive}
-            fallbackOptions={fallbackOptions}
-            selectedFallback={selectedFallback}
-            onChangeFallback={setSelectedFallback}
-            onCancel={() => setConfirmingDisconnect(false)}
-            onConfirm={() => void handleConfirmDisconnect()}
-            busy={isDisconnecting}
-            isDarkMode={isDarkMode}
-          />
-        )}
+          {confirmingDisconnect && customServer.configured && (
+            <SpeechDisconnectConfirm
+              providerLabel={SPEECH_MODEL_LABELS['custom-server']}
+              isActive={isActive}
+              fallbackOptions={fallbackOptions}
+              selectedFallback={selectedFallback}
+              onChangeFallback={setSelectedFallback}
+              onCancel={() => setConfirmingDisconnect(false)}
+              onConfirm={() => void handleConfirmDisconnect()}
+              busy={isDisconnecting}
+              isDarkMode={isDarkMode}
+            />
+          )}
 
-        <div className="flex items-center justify-between gap-3 pt-2">
-          <div>
-            {customServer.configured && !confirmingDisconnect && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setConfirmingDisconnect(true)}
-                className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
-                  isDarkMode
-                    ? 'border-red-500/30 text-red-400 hover:bg-red-500/10'
-                    : 'border-red-200 text-red-600 hover:bg-red-50'
-                }`}
-              >
-                Disconnect
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
+          <div className="mgr-expand-config-actions">
             <button
               type="button"
               disabled={busy}
               onClick={onClose}
-              className={`px-4 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
-                isDarkMode
-                  ? 'border-white/15 text-gray-300 hover:bg-white/5'
-                  : 'border-gray-300 text-gray-700 hover:bg-gray-100'
-              }`}
+              className="vx-btn vx-btn--secondary vx-btn--small"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={busy}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                isDarkMode
-                  ? 'bg-white text-zinc-900 hover:bg-gray-200'
-                  : 'bg-zinc-900 text-white hover:bg-zinc-800'
-              }`}
+              className="vx-btn vx-btn--primary vx-btn--small"
             >
               {isSubmitting ? 'Connecting...' : 'Save'}
             </button>
+            {customServer.configured && !confirmingDisconnect && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmingDisconnect(true)}
+                className="vx-btn vx-btn--secondary vx-btn--small"
+                style={{ marginLeft: 'auto' }}
+              >
+                Disconnect
+              </button>
+            )}
           </div>
         </div>
       </form>
