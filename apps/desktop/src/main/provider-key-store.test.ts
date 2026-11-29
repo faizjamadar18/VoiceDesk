@@ -1,0 +1,189 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  ENCRYPTED_VALUE_PREFIX,
+  ProviderKeyStore,
+  type ProviderKeyStoreOptions
+} from './provider-key-store'
+
+const directories: string[] = []
+
+function setup(): { directory: string; file: string } {
+  const directory = mkdtempSync(join(tmpdir(), 'kestrel-provider-keys-'))
+  directories.push(directory)
+  return { directory, file: join(directory, 'provider-keys.json') }
+}
+
+/** Deterministic stand-in for Electron's safeStorage. */
+function createStore(
+  filePath: string,
+  options: ProviderKeyStoreOptions = {}
+): ProviderKeyStore {
+  return new ProviderKeyStore(filePath, {
+    encrypt: (plain) => Buffer.from(`cipher:${plain}`, 'utf8').toString('base64'),
+    decrypt: (cipher) => {
+      const decoded = Buffer.from(cipher, 'base64').toString('utf8')
+      if (!decoded.startsWith('cipher:')) {
+        throw new Error('invalid ciphertext')
+      }
+      return decoded.slice('cipher:'.length)
+    },
+    ...options
+  })
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  for (const directory of directories.splice(0)) {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+describe('ProviderKeyStore', () => {
+  it('encrypts and round-trips keys independently per scoped slot with the enc: prefix', () => {
+    const { file } = setup()
+    const keys = createStore(file)
+
+    keys.setKey('speech:whisper-large-v3-turbo-groq', '  gsk_turbo_secret  ')
+    keys.setKey('speech:whisper-large-v3-groq', 'gsk_v3_secret')
+    keys.setKey('speech:custom-server', 'custom_bearer_secret')
+    keys.setKey('language:groq', 'gsk_llm_secret')
+
+    expect(keys.getKey('speech:whisper-large-v3-turbo-groq')).toBe('gsk_turbo_secret')
+    expect(keys.getKey('speech:whisper-large-v3-groq')).toBe('gsk_v3_secret')
+    expect(keys.getKey('speech:custom-server')).toBe('custom_bearer_secret')
+    expect(keys.getKey('language:groq')).toBe('gsk_llm_secret')
+
+    const disk = JSON.parse(readFileSync(file, 'utf8')) as {
+      version: number
+      slots: Record<string, string>
+    }
+    expect(disk.version).toBe(1)
+    for (const value of Object.values(disk.slots)) {
+      expect(value.startsWith(ENCRYPTED_VALUE_PREFIX)).toBe(true)
+    }
+    const rawText = readFileSync(file, 'utf8')
+    expect(rawText).not.toContain('gsk_turbo_secret')
+    expect(rawText).not.toContain('gsk_v3_secret')
+    expect(rawText).not.toContain('custom_bearer_secret')
+    expect(rawText).not.toContain('gsk_llm_secret')
+  })
+
+  it('keeps speech Groq keys and language Groq key strictly isolated', () => {
+    const { file } = setup()
+    const keys = createStore(file)
+
+    keys.setKey('language:groq', 'gsk_llm_only')
+    expect(keys.hasKey('language:groq')).toBe(true)
+    expect(keys.hasKey('speech:whisper-large-v3-turbo-groq')).toBe(false)
+    expect(keys.hasKey('speech:whisper-large-v3-groq')).toBe(false)
+
+    keys.setKey('speech:whisper-large-v3-turbo-groq', 'gsk_speech_turbo')
+    keys.clearKey('language:groq')
+
+    expect(keys.getKey('language:groq')).toBeNull()
+    expect(keys.getKey('speech:whisper-large-v3-turbo-groq')).toBe('gsk_speech_turbo')
+  })
+
+  it('finds a reusable Groq key only from other Groq slots', () => {
+    const { file } = setup()
+    const keys = createStore(file)
+
+    keys.setKey('speech:custom-server', 'custom_secret_not_groq')
+    expect(keys.findReusableGroqKey('language:groq')).toBeNull()
+    expect(keys.findReusableGroqKey('speech:custom-server')).toBeNull()
+
+    keys.setKey('language:groq', 'gsk_llm_key')
+    expect(keys.findReusableGroqKey('language:groq')).toBeNull()
+    expect(keys.findReusableGroqKey('speech:whisper-large-v3-turbo-groq')).toBe('gsk_llm_key')
+    expect(keys.findReusableGroqKey('speech:whisper-large-v3-groq')).toBe('gsk_llm_key')
+
+    keys.setKey('speech:whisper-large-v3-turbo-groq', 'gsk_turbo_key')
+    expect(keys.findReusableGroqKey('speech:whisper-large-v3-groq')).toBe('gsk_turbo_key')
+    expect(keys.findReusableGroqKey('language:groq')).toBe('gsk_turbo_key')
+
+    keys.clearKey('speech:whisper-large-v3-turbo-groq')
+    keys.setKey('speech:whisper-large-v3-groq', 'gsk_v3_key')
+    expect(keys.findReusableGroqKey('language:groq')).toBe('gsk_v3_key')
+    expect(keys.findReusableGroqKey('speech:whisper-large-v3-turbo-groq')).toBe('gsk_v3_key')
+  })
+
+  it('handles missing files, corrupt JSON, and single-slot decryption errors gracefully', () => {
+    const { file } = setup()
+    const keys = createStore(file)
+
+    expect(keys.getKey('language:groq')).toBeNull()
+    expect(keys.hasKey('language:groq')).toBe(false)
+
+    writeFileSync(file, '{broken', 'utf8')
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(keys.getKey('language:groq')).toBeNull()
+    expect(warnSpy).toHaveBeenCalled()
+
+    warnSpy.mockClear()
+    writeFileSync(
+      file,
+      JSON.stringify({
+        version: 1,
+        slots: {
+          'language:groq': 'enc:not-valid-base64-cipher',
+          'speech:whisper-large-v3-turbo-groq': `enc:${Buffer.from('cipher:gsk_good', 'utf8').toString('base64')}`
+        }
+      }),
+      'utf8'
+    )
+
+    expect(keys.getKey('language:groq')).toBeNull()
+    expect(keys.getKey('speech:whisper-large-v3-turbo-groq')).toBe('gsk_good')
+    expect(warnSpy).toHaveBeenCalled()
+  })
+
+  it('clears individual slots and removes the file once empty', () => {
+    const { file } = setup()
+    const keys = createStore(file)
+
+    expect(() => keys.clearKey('language:groq')).not.toThrow()
+
+    keys.setKey('language:groq', 'gsk_one')
+    keys.setKey('speech:custom-server', 'custom_two')
+    expect(existsSync(file)).toBe(true)
+
+    keys.clearKey('language:groq')
+    expect(existsSync(file)).toBe(true)
+    expect(keys.getKey('language:groq')).toBeNull()
+    expect(keys.getKey('speech:custom-server')).toBe('custom_two')
+
+    keys.clearKey('speech:custom-server')
+    expect(existsSync(file)).toBe(false)
+  })
+
+  it('rejects empty keys and returns masked previews without leaking short keys', () => {
+    const { file } = setup()
+    const keys = createStore(file)
+
+    expect(() => keys.setKey('language:groq', '')).toThrow('Enter an API key.')
+    expect(() => keys.setKey('language:groq', '   ')).toThrow('Enter an API key.')
+    expect(keys.getMaskedKey('language:groq')).toBeNull()
+
+    keys.setKey('language:groq', 'gsk_123456789xyz')
+    expect(keys.getMaskedKey('language:groq')).toBe('gsk_••••9xyz')
+
+    keys.setKey('speech:custom-server', 'abcd')
+    expect(keys.getMaskedKey('speech:custom-server')).toBe('••••')
+  })
+
+  it('falls back to plain storage when safeStorage is unavailable', () => {
+    const { file } = setup()
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const keys = new ProviderKeyStore(file, {
+      isEncryptionAvailable: () => false
+    })
+
+    keys.setKey('language:groq', 'gsk_plain_fallback')
+
+    expect(warnSpy).toHaveBeenCalled()
+    expect(keys.getKey('language:groq')).toBe('gsk_plain_fallback')
+  })
+})
