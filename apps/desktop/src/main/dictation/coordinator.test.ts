@@ -226,4 +226,24 @@ describe('DictationCoordinator dictation settings', () => {
     expect(transcribingIdx).toBeGreaterThan(-1)
     expect(successIdx).toBeGreaterThan(transcribingIdx)
   })
+
+  it('skips polishLlm and falls back to rules when polishLlm.isConfigured returns false', async () => {
+    const polishSpy = vi.fn(async () => 'should not be used')
+    const harness = createHarness(
+      baseSettings({ polishStyle: 'polished' }),
+      { processName: 'slack.exe', windowTitle: 'Slack' },
+      {
+        polishLlm: {
+          isConfigured: () => false,
+          polish: polishSpy
+        }
+      }
+    )
+
+    const polished = await harness.run()
+
+    expect(polishSpy).not.toHaveBeenCalled()
+    expect(polished).toBe('So https://cal.com/me for Cal.com is ready')
+    expect(harness.meta()?.polishedBy).toBe('rules')
+  })
 })

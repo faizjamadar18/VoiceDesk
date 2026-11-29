@@ -337,7 +337,7 @@ export class DictationCoordinator {
     // The LLM cleans the spoken language (fillers, self-corrections); the rule
     // layer below then applies deterministic per-app formatting. A failed or
     // unusable polish must never block the paste, so every error keeps `draft`.
-    if (this.polishLlm && style !== 'none') {
+    if (this.polishLlm && this.polishLlm.isConfigured?.() !== false && style !== 'none') {
       try {
         const candidate = await this.polishLlm.polish({
           text: transcriptResult.text,
