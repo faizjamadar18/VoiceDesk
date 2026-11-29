@@ -1,0 +1,710 @@
+// @ts-expect-error min-document lacks types
+import minDocument from 'min-document'
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type {
+  DisconnectSpeechProviderInput,
+  KestrelApi,
+  ParakeetDownloadCompletePayload,
+  ParakeetDownloadErrorPayload,
+  ParakeetDownloadProgressPayload,
+  SaveCustomSpeechServerInput,
+  SaveGroqSpeechKeyInput,
+  SpeechActionResult,
+  SpeechModelId,
+  SpeechProviderStatus
+} from '../../../../shared/types'
+import { DEFAULT_SPEECH_STATUS, SpeechModelsPage } from './SpeechModelsPage'
+
+interface MockDomNode {
+  childNodes?: MockDomNode[]
+  nodeName?: string
+  tagName?: string
+  textContent?: string
+  data?: string
+  attributes?: Record<string, string>
+  getAttribute?: (name: string) => string | null
+  [key: string]: unknown
+}
+
+function setupMockDom(): void {
+  const doc = minDocument as unknown as {
+    body: MockDomNode
+    documentElement: { classList?: { add: () => void; remove: () => void } }
+    createElement: (tag: string) => MockDomNode
+    createTextNode: (text: string) => MockDomNode
+  }
+  if (!doc.documentElement.classList) {
+    doc.documentElement.classList = {
+      add: () => {},
+      remove: () => {}
+    }
+  }
+  const sampleTextProto = Object.getPrototypeOf(doc.createTextNode('')) as Record<string, unknown>
+  if (!Object.getOwnPropertyDescriptor(sampleTextProto, 'nodeValue')) {
+    Object.defineProperty(sampleTextProto, 'nodeValue', {
+      get() {
+        return (this as { data?: string }).data ?? ''
+      },
+      set(val: unknown) {
+        ;(this as { data: string; length: number }).data = String(val ?? '')
+        ;(this as { data: string; length: number }).length = String(val ?? '').length
+      }
+    })
+  }
+  const origCreateElement = doc.createElement
+  doc.createElement = function wrappedCreateElement(tag: string): MockDomNode {
+    const el = origCreateElement.call(this, tag)
+    if (tag.toLowerCase() === 'select') {
+      el.options = el.childNodes
+    } else if (tag.toLowerCase() === 'video') {
+      el.play = () => Promise.resolve()
+    }
+    return el
+  }
+  if (typeof globalThis.document === 'undefined') {
+    ;(globalThis as unknown as { document: unknown }).document = minDocument
+  }
+  if (typeof globalThis.window === 'undefined') {
+    ;(globalThis as unknown as { window: unknown }).window = {
+      document: globalThis.document,
+      innerWidth: 1024,
+      innerHeight: 768,
+      HTMLIFrameElement: class HTMLIFrameElement {},
+      SVGElement: class SVGElement {},
+      Element: class Element {},
+      HTMLElement: class HTMLElement {},
+      Node: class Node {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      open: vi.fn(),
+      matchMedia: () => ({
+        matches: true,
+        addEventListener: () => {},
+        removeEventListener: () => {}
+      })
+    }
+  } else {
+    ;(globalThis.window as unknown as { open: unknown }).open = vi.fn()
+  }
+  const globals = globalThis as unknown as Record<string, unknown>
+  if (!globals.HTMLIFrameElement) globals.HTMLIFrameElement = class HTMLIFrameElement {}
+  if (!globals.SVGElement) globals.SVGElement = class SVGElement {}
+  if (!globals.Element) globals.Element = class Element {}
+  if (!globals.HTMLElement) globals.HTMLElement = class HTMLElement {}
+  if (!globals.Node) globals.Node = class Node {}
+  if (typeof globalThis.requestAnimationFrame === 'undefined') {
+    globals.requestAnimationFrame = (cb: FrameRequestCallback) =>
+      setTimeout(cb, 0) as unknown as number
+    globals.cancelAnimationFrame = (id: number) => clearTimeout(id)
+  }
+  ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+}
+
+setupMockDom()
+
+function getProps(node: MockDomNode): Record<string, unknown> | null {
+  const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'))
+  return key ? (node[key] as Record<string, unknown>) : null
+}
+
+function getAttr(node: MockDomNode, attr: string): string | undefined {
+  if (typeof node.getAttribute === 'function') {
+    const val = node.getAttribute(attr)
+    if (val !== null && val !== undefined) return val
+  }
+  const props = getProps(node)
+  if (props && typeof props[attr] === 'string') {
+    return props[attr] as string
+  }
+  return undefined
+}
+
+function findNode(
+  node: MockDomNode,
+  predicate: (n: MockDomNode) => boolean
+): MockDomNode | null {
+  if (predicate(node)) return node
+  if (node.childNodes) {
+    for (const child of node.childNodes) {
+      const match = findNode(child, predicate)
+      if (match) return match
+    }
+  }
+  return null
+}
+
+function findAllNodes(
+  node: MockDomNode,
+  predicate: (n: MockDomNode) => boolean
+): MockDomNode[] {
+  const results: MockDomNode[] = []
+  if (predicate(node)) results.push(node)
+  if (node.childNodes) {
+    for (const child of node.childNodes) {
+      results.push(...findAllNodes(child, predicate))
+    }
+  }
+  return results
+}
+
+function getNodeText(node?: MockDomNode | null): string {
+  if (!node) return ''
+  let text = node.textContent || node.data || ''
+  if (node.childNodes) {
+    for (const child of node.childNodes) {
+      text += ' ' + getNodeText(child)
+    }
+  }
+  return text.replace(/\s+/g, ' ').trim()
+}
+
+function isTag(node: MockDomNode, tag: string): boolean {
+  const name = (node.nodeName || node.tagName || '').toLowerCase()
+  return name === tag.toLowerCase()
+}
+
+function findButtonByText(root: MockDomNode, text: string): MockDomNode {
+  const btn = findNode(
+    root,
+    (n) => isTag(n, 'button') && getNodeText(n).includes(text)
+  )
+  if (!btn) {
+    throw new Error(`Button with text "${text}" not found in: ${getNodeText(root)}`)
+  }
+  return btn
+}
+
+async function clickNode(node: MockDomNode): Promise<void> {
+  const props = getProps(node)
+  const onClick = props?.onClick
+  if (typeof onClick === 'function') {
+    await act(async () => {
+      ;(onClick as (e: { stopPropagation: () => void }) => void)({
+        stopPropagation: () => {}
+      })
+    })
+  }
+}
+
+async function changeInput(node: MockDomNode, value: string): Promise<void> {
+  const props = getProps(node)
+  const onChange = props?.onChange
+  if (typeof onChange === 'function') {
+    await act(async () => {
+      ;(onChange as (e: { target: { value: string }; stopPropagation: () => void }) => void)({
+        target: { value },
+        stopPropagation: () => {}
+      })
+    })
+  }
+}
+
+async function submitForm(root: MockDomNode): Promise<void> {
+  const form = findNode(root, (n) => isTag(n, 'form'))
+  if (!form) {
+    throw new Error('Form not found')
+  }
+  const props = getProps(form)
+  const onSubmit = props?.onSubmit
+  if (typeof onSubmit === 'function') {
+    await act(async () => {
+      await (onSubmit as (e: { preventDefault: () => void }) => Promise<void> | void)({
+        preventDefault: () => {}
+      })
+    })
+  }
+}
+
+function cloneStatus(overrides: Partial<SpeechProviderStatus> = {}): SpeechProviderStatus {
+  return {
+    ...DEFAULT_SPEECH_STATUS,
+    ...overrides,
+    parakeet: {
+      ...DEFAULT_SPEECH_STATUS.parakeet,
+      ...overrides.parakeet
+    },
+    groqTurbo: {
+      ...DEFAULT_SPEECH_STATUS.groqTurbo,
+      ...overrides.groqTurbo
+    },
+    groqV3: {
+      ...DEFAULT_SPEECH_STATUS.groqV3,
+      ...overrides.groqV3
+    },
+    customServer: {
+      ...DEFAULT_SPEECH_STATUS.customServer,
+      ...overrides.customServer
+    }
+  }
+}
+
+interface SpeechMockRig {
+  api: Partial<KestrelApi>
+  saveGroqSpeechKey: ReturnType<typeof vi.fn<(input: SaveGroqSpeechKeyInput) => Promise<SpeechActionResult>>>
+  testAndSaveCustomSpeechServer: ReturnType<typeof vi.fn<(input: SaveCustomSpeechServerInput) => Promise<SpeechActionResult>>>
+  selectSpeechModel: ReturnType<typeof vi.fn<(modelId: SpeechModelId) => Promise<SpeechActionResult>>>
+  disconnectSpeechProvider: ReturnType<typeof vi.fn<(input: DisconnectSpeechProviderInput) => Promise<SpeechActionResult>>>
+  startParakeetDownload: ReturnType<typeof vi.fn<() => Promise<SpeechActionResult>>>
+  cancelParakeetDownload: ReturnType<typeof vi.fn<() => Promise<SpeechActionResult>>>
+  deleteParakeetModel: ReturnType<typeof vi.fn<() => Promise<SpeechActionResult>>>
+  emitProgress: (payload: ParakeetDownloadProgressPayload) => Promise<void>
+  emitComplete: (payload: ParakeetDownloadCompletePayload) => Promise<void>
+  emitError: (payload: ParakeetDownloadErrorPayload) => Promise<void>
+}
+
+function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
+  let progressCb: ((payload: ParakeetDownloadProgressPayload) => void) | null = null
+  let completeCb: ((payload: ParakeetDownloadCompletePayload) => void) | null = null
+  let errorCb: ((payload: ParakeetDownloadErrorPayload) => void) | null = null
+
+  const saveGroqSpeechKey = vi.fn(async (input: SaveGroqSpeechKeyInput): Promise<SpeechActionResult> => ({
+    ok: true,
+    status: cloneStatus({
+      ...initial,
+      activeModelId: input.modelId,
+      groqTurbo:
+        input.modelId === 'whisper-large-v3-turbo-groq'
+          ? { configured: true, maskedKey: 'gsk_••••1234' }
+          : initial.groqTurbo,
+      groqV3:
+        input.modelId === 'whisper-large-v3-groq'
+          ? { configured: true, maskedKey: 'gsk_••••1234' }
+          : initial.groqV3
+    })
+  }))
+
+  const testAndSaveCustomSpeechServer = vi.fn(
+    async (input: SaveCustomSpeechServerInput): Promise<SpeechActionResult> => ({
+      ok: true,
+      status: cloneStatus({
+        ...initial,
+        activeModelId: 'custom-server',
+        customServer: {
+          configured: true,
+          baseUrl: input.baseUrl,
+          model: input.model,
+          hasApiKey: Boolean(input.apiKey),
+          maskedKey: input.apiKey ? 'sk-c••••9999' : null
+        }
+      })
+    })
+  )
+
+  const selectSpeechModel = vi.fn(async (modelId: SpeechModelId): Promise<SpeechActionResult> => ({
+    ok: true,
+    status: cloneStatus({ ...initial, activeModelId: modelId })
+  }))
+
+  const disconnectSpeechProvider = vi.fn(
+    async (input: DisconnectSpeechProviderInput): Promise<SpeechActionResult> => ({
+      ok: true,
+      status: cloneStatus({
+        ...initial,
+        activeModelId: input.fallbackModelId ?? null
+      })
+    })
+  )
+
+  const startParakeetDownload = vi.fn(async (): Promise<SpeechActionResult> => ({
+    ok: true,
+    status: cloneStatus({
+      ...initial,
+      parakeet: {
+        ...initial.parakeet,
+        downloading: true,
+        progress: 0,
+        downloadedMB: '0.0',
+        error: null
+      }
+    })
+  }))
+
+  const cancelParakeetDownload = vi.fn(async (): Promise<SpeechActionResult> => ({
+    ok: true,
+    status: cloneStatus({
+      ...initial,
+      parakeet: {
+        ...initial.parakeet,
+        downloading: false,
+        progress: 0,
+        error: null
+      }
+    })
+  }))
+
+  const deleteParakeetModel = vi.fn(async (): Promise<SpeechActionResult> => ({
+    ok: true,
+    status: cloneStatus({
+      ...initial,
+      activeModelId: initial.activeModelId === 'parakeet-tdt-0.6b-v2' ? null : initial.activeModelId,
+      parakeet: {
+        ...initial.parakeet,
+        downloaded: false,
+        downloading: false,
+        progress: 0
+      }
+    })
+  }))
+
+  const api: Partial<KestrelApi> = {
+    getSpeechStatus: vi.fn(async () => initial),
+    saveGroqSpeechKey,
+    testAndSaveCustomSpeechServer,
+    selectSpeechModel,
+    disconnectSpeechProvider,
+    onSpeechStatusChanged: vi.fn(() => () => {}),
+    startParakeetDownload,
+    cancelParakeetDownload,
+    deleteParakeetModel,
+    onParakeetDownloadProgress: vi.fn((cb) => {
+      progressCb = cb
+      return () => {
+        progressCb = null
+      }
+    }),
+    onParakeetDownloadComplete: vi.fn((cb) => {
+      completeCb = cb
+      return () => {
+        completeCb = null
+      }
+    }),
+    onParakeetDownloadError: vi.fn((cb) => {
+      errorCb = cb
+      return () => {
+        errorCb = null
+      }
+    })
+  }
+
+  ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel = api
+
+  return {
+    api,
+    saveGroqSpeechKey,
+    testAndSaveCustomSpeechServer,
+    selectSpeechModel,
+    disconnectSpeechProvider,
+    startParakeetDownload,
+    cancelParakeetDownload,
+    deleteParakeetModel,
+    emitProgress: async (payload) => {
+      await act(async () => {
+        progressCb?.(payload)
+      })
+    },
+    emitComplete: async (payload) => {
+      await act(async () => {
+        completeCb?.(payload)
+      })
+    },
+    emitError: async (payload) => {
+      await act(async () => {
+        errorCb?.(payload)
+      })
+    }
+  }
+}
+
+describe('SpeechModelsPage interactive flows', () => {
+  let container: MockDomNode
+  let root: Root
+
+  beforeEach(() => {
+    container = (minDocument as unknown as { createElement: (t: string) => MockDomNode }).createElement('div')
+    root = createRoot(container as unknown as HTMLElement)
+  })
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount()
+    })
+    delete (globalThis.window as unknown as { kestrel?: unknown }).kestrel
+  })
+
+  async function renderPage(initial?: SpeechProviderStatus): Promise<void> {
+    await act(async () => {
+      root.render(createElement(SpeechModelsPage, { initialStatus: initial, isDarkMode: true, portal: false }))
+    })
+    // Allow initial mount effects to settle
+    await act(async () => {
+      await Promise.resolve()
+    })
+  }
+
+  it('reuses a saved Groq key in Groq speech setup without requiring re-entry', async () => {
+    const initial = cloneStatus({
+      hasReusableGroqKey: true,
+      groqTurbo: { configured: false, maskedKey: null }
+    })
+    const rig = createSpeechMock(initial)
+    await renderPage()
+
+    const turboCard = findNode(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Groq Whisper Large v3 Turbo'
+    )
+    expect(turboCard).not.toBeNull()
+    const setupBtn = findButtonByText(turboCard!, 'Setup')
+    await clickNode(setupBtn)
+
+    // Blank submission without reuse shows inline validation error
+    await submitForm(container)
+    expect(getNodeText(container)).toContain('Groq API key is required.')
+    expect(rig.saveGroqSpeechKey).not.toHaveBeenCalled()
+
+    // Clicking "Reuse saved Groq key" arms reuse mode and saves on submit
+    const reuseBtn = findButtonByText(container, 'Reuse saved Groq key')
+    await clickNode(reuseBtn)
+    expect(getNodeText(container)).toContain('Using saved Groq key')
+
+    await submitForm(container)
+    expect(rig.saveGroqSpeechKey).toHaveBeenCalledWith({
+      modelId: 'whisper-large-v3-turbo-groq',
+      apiKey: undefined,
+      reuseSavedGroqKey: true,
+      activate: true
+    })
+    // Modal closes and active badge appears
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+    expect(findNode(container, (n) => getAttr(n, 'aria-label') === 'Active')).not.toBeNull()
+  })
+
+  it('switches active speech model on configured card click and disconnects with fallback', async () => {
+    const initial = cloneStatus({
+      activeModelId: 'whisper-large-v3-turbo-groq',
+      groqTurbo: { configured: true, maskedKey: 'gsk_••••1111' },
+      groqV3: { configured: true, maskedKey: 'gsk_••••2222' }
+    })
+    const rig = createSpeechMock(initial)
+    await renderPage()
+
+    // Clicking inactive configured Whisper Large v3 card activates it immediately
+    const v3Card = findNode(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Groq Whisper Large v3'
+    )
+    await clickNode(v3Card!)
+    expect(rig.selectSpeechModel).toHaveBeenCalledWith('whisper-large-v3-groq')
+
+    // Clicking gear on Turbo opens modal without calling selectSpeechModel again
+    const turboGear = findNode(
+      container,
+      (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Configure Groq Whisper Large v3 Turbo'
+    )
+    await clickNode(turboGear!)
+    expect(rig.selectSpeechModel).toHaveBeenCalledTimes(1)
+
+    const disconnectBtn = findButtonByText(container, 'Disconnect')
+    await clickNode(disconnectBtn)
+    const confirmDisconnect = findButtonByText(container, 'Confirm Disconnect')
+    await clickNode(confirmDisconnect)
+
+    expect(rig.disconnectSpeechProvider).toHaveBeenCalledWith({
+      modelId: 'whisper-large-v3-turbo-groq',
+      fallbackModelId: undefined
+    })
+  })
+
+  it('validates Custom Server URL, shows Connecting state, and preserves or clears saved API key', async () => {
+    const initial = cloneStatus()
+    const rig = createSpeechMock(initial)
+    let resolveTest: ((res: SpeechActionResult) => void) | null = null
+    rig.testAndSaveCustomSpeechServer.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveTest = resolve
+        })
+    )
+
+    await renderPage()
+
+    const customCard = findNode(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Local / Self-hosted Custom Server'
+    )
+    await clickNode(findButtonByText(customCard!, 'Setup'))
+
+    expect(getNodeText(container)).toContain(
+      "Leave blank for single-model local servers, or enter the exact model ID from the server's /v1/models endpoint."
+    )
+
+    // Empty URL validation
+    await submitForm(container)
+    expect(getNodeText(container)).toContain('Server URL is required.')
+    expect(rig.testAndSaveCustomSpeechServer).not.toHaveBeenCalled()
+
+    // Invalid URL validation
+    const urlInput = findNode(
+      container,
+      (n) => isTag(n, 'input') && getAttr(n, 'id') === 'custom-speech-server-url'
+    )!
+    await changeInput(urlInput, 'localhost:52625')
+    await submitForm(container)
+    expect(getNodeText(container)).toContain('Include http:// or https://')
+    expect(rig.testAndSaveCustomSpeechServer).not.toHaveBeenCalled()
+
+    // Valid URL triggers live connection check and shows "Connecting..."
+    await changeInput(urlInput, 'http://127.0.0.1:52625')
+    const modelInput = findNode(
+      container,
+      (n) => isTag(n, 'input') && getAttr(n, 'id') === 'custom-speech-server-model'
+    )!
+    await changeInput(modelInput, 'whisper-large-v3')
+
+    const form = findNode(container, (n) => isTag(n, 'form'))!
+    const onSubmit = getProps(form)!.onSubmit as (e: { preventDefault: () => void }) => void
+    act(() => {
+      onSubmit({ preventDefault: () => {} })
+    })
+    expect(getNodeText(container)).toContain('Connecting...')
+    expect(rig.testAndSaveCustomSpeechServer).toHaveBeenCalledWith({
+      baseUrl: 'http://127.0.0.1:52625',
+      model: 'whisper-large-v3',
+      apiKey: undefined,
+      activate: true
+    })
+
+    // Failure keeps modal open with returned error
+    await act(async () => {
+      resolveTest?.({
+        ok: false,
+        status: initial,
+        error: 'Nothing is listening at http://127.0.0.1:52625.'
+      })
+    })
+    expect(getNodeText(container)).toContain('Nothing is listening at http://127.0.0.1:52625.')
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).not.toBeNull()
+
+    // Second attempt succeeds
+    rig.testAndSaveCustomSpeechServer.mockResolvedValueOnce({
+      ok: true,
+      status: cloneStatus({
+        activeModelId: 'custom-server',
+        customServer: {
+          configured: true,
+          baseUrl: 'http://127.0.0.1:52625',
+          model: 'whisper-large-v3',
+          hasApiKey: true,
+          maskedKey: 'sk-c••••1234'
+        }
+      })
+    })
+    await submitForm(container)
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+    expect(getNodeText(container)).toContain('http://127.0.0.1:52625 · whisper-large-v3')
+
+    // Re-open with saved key and click "Remove saved key" -> passes apiKey: ''
+    const customGear = findNode(
+      container,
+      (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Configure Local / Self-hosted Custom Server'
+    )!
+    await clickNode(customGear)
+    await clickNode(findButtonByText(container, 'Remove saved key'))
+    rig.testAndSaveCustomSpeechServer.mockResolvedValueOnce({
+      ok: true,
+      status: cloneStatus({
+        activeModelId: 'custom-server',
+        customServer: {
+          configured: true,
+          baseUrl: 'http://127.0.0.1:52625',
+          model: 'whisper-large-v3',
+          hasApiKey: false,
+          maskedKey: null
+        }
+      })
+    })
+    await submitForm(container)
+    expect(rig.testAndSaveCustomSpeechServer).toHaveBeenLastCalledWith({
+      baseUrl: 'http://127.0.0.1:52625',
+      model: 'whisper-large-v3',
+      apiKey: '',
+      activate: true
+    })
+  })
+
+  it('tracks Parakeet download progress, error/retry, cancel, and delete confirmation', async () => {
+    const initial = cloneStatus()
+    const rig = createSpeechMock(initial)
+    await renderPage()
+
+    expect(getNodeText(container)).toContain('451 MB')
+
+    // Start download
+    await clickNode(findButtonByText(container, 'Download'))
+    expect(rig.startParakeetDownload).toHaveBeenCalledTimes(1)
+    expect(getNodeText(container)).toContain('Cancel')
+
+    // Live progress event updates bar and MB text
+    await rig.emitProgress({
+      modelId: 'parakeet-tdt-0.6b-v2',
+      downloaded: 200_000_000,
+      total: 473_166_028,
+      progress: 42,
+      downloadedMB: '190.7',
+      totalMB: '451.2'
+    })
+    expect(getNodeText(container)).toContain('42% · 190.7 / 451.2 MB')
+
+    // Cancel download
+    await clickNode(findButtonByText(container, 'Cancel'))
+    expect(rig.cancelParakeetDownload).toHaveBeenCalledTimes(1)
+
+    // Download error surfaces retry button
+    await rig.emitError({
+      modelId: 'parakeet-tdt-0.6b-v2',
+      error: 'Checksum mismatch',
+      cancelled: false,
+      status: cloneStatus({
+        parakeet: {
+          ...DEFAULT_SPEECH_STATUS.parakeet,
+          downloading: false,
+          error: 'Checksum mismatch'
+        }
+      })
+    })
+    expect(getNodeText(container)).toContain('Checksum mismatch')
+    expect(findButtonByText(container, 'Retry')).toBeDefined()
+
+    // Download completion updates to downloaded + active and supports Delete confirmation
+    await rig.emitComplete({
+      modelId: 'parakeet-tdt-0.6b-v2',
+      status: cloneStatus({
+        activeModelId: 'parakeet-tdt-0.6b-v2',
+        parakeet: {
+          ...DEFAULT_SPEECH_STATUS.parakeet,
+          downloaded: true,
+          downloading: false,
+          progress: 100
+        }
+      })
+    })
+
+    const deleteBtn = findNode(
+      container,
+      (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Delete Parakeet V2'
+    )!
+    await clickNode(deleteBtn)
+    expect(getNodeText(container)).toContain('Delete Parakeet V2 (451 MB) from disk?')
+
+    // Cancelling confirmation does not delete
+    const confirmCancel = findAllNodes(
+      container,
+      (n) => isTag(n, 'button') && getNodeText(n) === 'Cancel'
+    )[0]
+    await clickNode(confirmCancel)
+    expect(rig.deleteParakeetModel).not.toHaveBeenCalled()
+
+    // Re-open and confirm delete
+    await clickNode(
+      findNode(
+        container,
+        (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Delete Parakeet V2'
+      )!
+    )
+    await clickNode(findButtonByText(container, 'Confirm Delete'))
+    expect(rig.deleteParakeetModel).toHaveBeenCalledTimes(1)
+    expect(getNodeText(container)).toContain('Download')
+  })
+})
