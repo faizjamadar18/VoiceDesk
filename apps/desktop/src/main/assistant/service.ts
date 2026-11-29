@@ -29,8 +29,12 @@ import type { SqliteHistoryStore } from '../history/sqlite-store'
 import { WindowsActionExecutor } from './actions'
 import type { ComposioIntegration } from './composio/integration'
 import { DirectFileSearch, FileOps } from './files'
-import { DEFAULT_GROQ_MODEL, resilientFromEnv } from './groq'
+import { DEFAULT_GROQ_MODEL, resilientForConfig, resilientFromEnv, type FetchLike } from './groq'
 import { loadServerConfigs } from './mcp/config'
+import {
+  GROQ_LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE,
+  type ActiveLanguageModelConfig
+} from '../language-model-service'
 import { McpManager } from './mcp/registry'
 import { PendingStore } from './pending'
 import { FallbackPlanner, GroqPlanner, RulePlanner } from './planner'
@@ -138,6 +142,12 @@ export interface AssistantServiceOptions {
   onHistoryRecorded?: (record: HistoryRecord) => void
   /** Optional resolver for the currently active window's app name and icon. */
   getActiveAppContext?: () => { appName?: string | null; appIcon?: string | null }
+  /** Dynamic BYOK Language Model configuration resolver (ignores .env keys when supplied). */
+  getLanguageModelConfig?: () => ActiveLanguageModelConfig | null
+  /** Set false to disable `.env` `GROQ_API_KEY` fallback even without `getLanguageModelConfig`. */
+  allowEnvFallback?: boolean
+  /** Optional fetch implementation for dynamically created Groq/Vision clients. */
+  groqFetch?: FetchLike
 }
 
 export interface HealthResponse {
@@ -277,6 +287,9 @@ export class AssistantService {
   private readonly pending: PendingStore
   private readonly executor: ActionExecutor
   private readonly history: SqliteHistoryStore | null
+  private readonly recentContext: () => ChatTurn[]
+  private readonly dynamicMode: boolean
+  private cachedDynamic: { key: string; client: LlmClient; planner: Planner } | null = null
   private readonly planner: Planner
   private readonly client: LlmClient | null
   readonly plannerProvider: string
@@ -319,21 +332,31 @@ export class AssistantService {
 
     this.integrations = options.integrations ?? null
     this.history = options.history ?? null
-    this.planner = buildPlanner(
-      options.planner,
-      this.registry,
-      this.clock,
-      () =>
-        this.history
-          ? buildRecentContext(this.history.list(), this.clock())
-          : [],
-      options.client
-    )
-    this.client =
-      options.client ??
-      extractLlmClient(this.planner) ??
-      (groqKeyPresent() ? resilientFromEnv() : null)
-    this.plannerProvider = plannerProvider(this.planner)
+    this.recentContext = () =>
+      this.history ? buildRecentContext(this.history.list(), this.clock()) : []
+    this.dynamicMode =
+      options.planner === undefined &&
+      options.client === undefined &&
+      (options.getLanguageModelConfig !== undefined || options.allowEnvFallback === false)
+
+    if (this.dynamicMode) {
+      this.planner = new RulePlanner(this.clock)
+      this.client = null
+      this.plannerProvider = 'groq'
+    } else {
+      this.planner = buildPlanner(
+        options.planner,
+        this.registry,
+        this.clock,
+        this.recentContext,
+        options.client
+      )
+      this.client =
+        options.client ??
+        extractLlmClient(this.planner) ??
+        (groqKeyPresent() ? resilientFromEnv() : null)
+      this.plannerProvider = plannerProvider(this.planner)
+    }
   }
 
   /**
@@ -363,7 +386,15 @@ export class AssistantService {
     selectedText?: string | null
   ): Promise<ActionResponse> {
     const response = await this.runAct(transcript, selectedText)
-    this.recordTurn(transcript, response)
+    if (
+      !(
+        response.status === 'error' &&
+        response.action === 'none' &&
+        response.message === GROQ_LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE
+      )
+    ) {
+      this.recordTurn(transcript, response)
+    }
     return response
   }
 
@@ -401,7 +432,21 @@ export class AssistantService {
     selectedText?: string | null
   ): Promise<ActionResponse> {
     const dryRun = actionDryRun()
-    const directive: Directive = await this.planner.plan(transcript, {
+    let activePlanner = this.planner
+    if (this.dynamicMode) {
+      const bundle = this.resolveDynamicBundle()
+      if (bundle === null) {
+        return actionResponse({
+          status: 'error',
+          action: 'none',
+          message: GROQ_LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE,
+          spokenResponse: GROQ_LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE,
+          dryRun
+        })
+      }
+      activePlanner = bundle.planner
+    }
+    const directive: Directive = await activePlanner.plan(transcript, {
       selectedText: selectedText ?? null
     })
 
@@ -590,10 +635,28 @@ export class AssistantService {
     const mimeType = detectImageType(input.imageBase64)
     const started = performance.now()
 
+    const useDynamicVision =
+      this.options.visionClient === undefined &&
+      (this.options.getLanguageModelConfig !== undefined ||
+        this.options.allowEnvFallback === false)
+    let resolvedVision: VisionClient | undefined = this.options.visionClient
     let answer: string
     try {
-      const vision = this.options.visionClient ?? GroqVisionClient.fromEnv()
-      answer = await vision.answer({
+      if (resolvedVision === undefined) {
+        if (useDynamicVision) {
+          const config = this.options.getLanguageModelConfig?.() ?? null
+          if (!config || !config.apiKey.trim()) {
+            throw new VisionNotConfiguredError(GROQ_LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE)
+          }
+          resolvedVision = new GroqVisionClient(config.apiKey.trim(), {
+            model: config.visionModel.trim() || DEFAULT_VISION_MODEL,
+            fetch: this.options.groqFetch
+          })
+        } else {
+          resolvedVision = GroqVisionClient.fromEnv()
+        }
+      }
+      answer = await resolvedVision.answer({
         question: input.question,
         imageBase64: input.imageBase64,
         mimeType,
@@ -637,7 +700,7 @@ export class AssistantService {
     const latencyMs = Math.max(0, Math.floor(performance.now() - started))
     return {
       answer: cleaned,
-      model: visionModel(this.options.visionClient),
+      model: useDynamicVision ? visionModel(resolvedVision) : visionModel(this.options.visionClient),
       latencyMs
     }
   }
@@ -654,6 +717,14 @@ export class AssistantService {
   }
 
   plannerStatus(): PlannerStatusResponse {
+    if (this.dynamicMode) {
+      const config = this.options.getLanguageModelConfig?.() ?? null
+      return {
+        provider: 'groq',
+        configured: Boolean(config && config.apiKey.trim()),
+        model: config?.model.trim() || DEFAULT_GROQ_MODEL
+      }
+    }
     return {
       provider: this.plannerProvider,
       configured: true,
@@ -904,22 +975,55 @@ export class AssistantService {
     return false
   }
 
+  private resolveDynamicBundle(): { client: LlmClient; planner: Planner } | null {
+    const config = this.options.getLanguageModelConfig?.() ?? null
+    const apiKey = config?.apiKey.trim() ?? ''
+    if (!config || !apiKey) {
+      this.cachedDynamic = null
+      return null
+    }
+    const model = config.model.trim() || DEFAULT_GROQ_MODEL
+    const key = `${apiKey}\0${model}`
+    if (this.cachedDynamic?.key === key) {
+      return this.cachedDynamic
+    }
+    const client = resilientForConfig({
+      apiKey,
+      model,
+      fetch: this.options.groqFetch
+    })
+    const planner = new FallbackPlanner(
+      new GroqPlanner(this.registry, client, this.recentContext),
+      new RulePlanner(this.clock)
+    )
+    this.cachedDynamic = { key, client, planner }
+    return this.cachedDynamic
+  }
+
+  private currentLlmClient(): LlmClient | null {
+    if (this.dynamicMode) {
+      return this.resolveDynamicBundle()?.client ?? null
+    }
+    return this.client
+  }
+
   private async synthesizeReadResult(
     transcript: string,
     toolName: string,
     toolOutput: string
   ): Promise<string | null> {
     const prompt = `The user asked: ${transcript}. The tool '${toolName}' returned: ${toolOutput}. Provide a concise, clear spoken answer and response directly answering the user based on the tool result.`
+    const client = this.currentLlmClient()
 
-    if (this.client) {
+    if (client) {
       try {
-        const reply = await this.client.choose(prompt, [])
+        const reply = await client.choose(prompt, [])
         const content = reply.content?.trim()
         if (content) return content
       } catch {
         return null
       }
-    } else if (this.planner) {
+    } else if (!this.dynamicMode && this.planner) {
       try {
         const directive = await this.planner.plan(prompt)
         if (directive.kind === 'answer' && directive.message.trim()) {
@@ -940,7 +1044,8 @@ export class AssistantService {
   private async composeEmailReply(
     input: EmailReplyRequest
   ): Promise<string | null> {
-    if (this.client === null) return null
+    const client = this.currentLlmClient()
+    if (client === null) return null
 
     const instruction = input.instruction.trim()
     const draft = input.draft.trim()
@@ -963,7 +1068,7 @@ export class AssistantService {
       .join('\n\n')
 
     try {
-      const reply = await this.client.choose(prompt, [])
+      const reply = await client.choose(prompt, [])
       const content = reply.content?.trim() ?? ''
       return content === '' ? null : content
     } catch {

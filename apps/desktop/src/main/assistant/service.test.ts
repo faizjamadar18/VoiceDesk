@@ -848,3 +848,118 @@ describe('AssistantService selected-text rewriting', () => {
     expect(response.spokenResponse).toBe(response.message)
   })
 })
+
+describe('AssistantService dynamic BYOK language model config', () => {
+  it('blocks agent mode and screen Q&A when disconnected even if .env GROQ_API_KEY is set', async () => {
+    vi.stubEnv('GROQ_API_KEY', 'gsk_env_should_be_ignored')
+    vi.stubEnv('KESTREL_GROQ_API_KEY', 'gsk_kestrel_env_should_be_ignored')
+
+    const fetchSpy = vi.fn()
+    const service = new AssistantService({
+      registry: new ToolRegistry(),
+      getLanguageModelConfig: () => null,
+      groqFetch: fetchSpy as unknown as typeof fetch
+    })
+
+    const actResult = await service.act('open notepad')
+
+    expect(actResult.status).toBe('error')
+    expect(actResult.action).toBe('none')
+    expect(actResult.message).toBe(
+      'Groq Language Model is not connected. Open Language models and connect your Groq API key first.'
+    )
+    expect(actResult.spokenResponse).toBe(actResult.message)
+    expect(service.plannerStatus()).toEqual({
+      provider: 'groq',
+      configured: false,
+      model: 'openai/gpt-oss-20b'
+    })
+    await expect(
+      service.askScreen({
+        question: 'what is on screen?',
+        imageBase64: PNG_BASE64,
+        marked: false
+      })
+    ).rejects.toMatchObject({
+      status: 503,
+      detail:
+        'Groq Language Model is not connected. Open Language models and connect your Groq API key first.'
+    })
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('picks up newly connected Groq key and model updates without restart, and uses qwen/qwen3.8-27b for vision', async () => {
+    vi.stubEnv('GROQ_API_KEY', 'gsk_env_should_be_ignored')
+    let activeConfig: { apiKey: string; model: string; visionModel: string } | null = null
+    const seenRequests: Array<{ auth: string; model: string }> = []
+
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const headers = init.headers as Record<string, string>
+      const body = JSON.parse(String(init.body)) as { model: string }
+      seenRequests.push({ auth: headers.Authorization, model: body.model })
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'Dynamic answer.' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    })
+
+    const service = new AssistantService({
+      registry: new ToolRegistry(),
+      getLanguageModelConfig: () => activeConfig,
+      groqFetch: fetchImpl as unknown as typeof fetch
+    })
+
+    // Initially disconnected.
+    const blocked = await service.act('hello')
+    expect(blocked.status).toBe('error')
+
+    // Connect with gpt-oss-120b without recreating AssistantService.
+    activeConfig = {
+      apiKey: 'gsk_dynamic_1',
+      model: 'openai/gpt-oss-120b',
+      visionModel: 'qwen/qwen3.8-27b'
+    }
+
+    const first = await service.act('hello')
+    expect(first.status).toBe('ok')
+    expect(first.message).toBe('Dynamic answer.')
+    expect(service.plannerStatus()).toEqual({
+      provider: 'groq',
+      configured: true,
+      model: 'openai/gpt-oss-120b'
+    })
+
+    // Screen Q&A uses visionModel (qwen/qwen3.8-27b) on the same Groq key.
+    const screen = await service.askScreen({
+      question: 'what error?',
+      imageBase64: PNG_BASE64,
+      marked: false
+    })
+    expect(screen.answer).toBe('Dynamic answer.')
+    expect(screen.model).toBe('qwen/qwen3.8-27b')
+
+    expect(seenRequests).toEqual([
+      { auth: 'Bearer gsk_dynamic_1', model: 'openai/gpt-oss-120b' },
+      { auth: 'Bearer gsk_dynamic_1', model: 'qwen/qwen3.8-27b' }
+    ])
+
+    // Disconnect at runtime and confirm immediate re-gating.
+    activeConfig = null
+    const afterDisconnect = await service.act('open notepad')
+    expect(afterDisconnect.status).toBe('error')
+    expect(afterDisconnect.message).toContain('Groq Language Model is not connected')
+
+    // Reconnect with a different key and model without restart.
+    activeConfig = {
+      apiKey: 'gsk_dynamic_2',
+      model: 'openai/gpt-oss-20b',
+      visionModel: 'qwen/qwen3.8-27b'
+    }
+    const afterReconnect = await service.act('hello again')
+    expect(afterReconnect.status).toBe('ok')
+    expect(seenRequests[2]).toEqual({
+      auth: 'Bearer gsk_dynamic_2',
+      model: 'openai/gpt-oss-20b'
+    })
+  })
+})
