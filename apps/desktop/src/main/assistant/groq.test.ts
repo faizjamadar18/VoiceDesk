@@ -12,6 +12,8 @@ import {
   contentFromResponse,
   formatLocalTimestamp,
   modelChainFromEnv,
+  modelChainFor,
+  resilientForConfig,
   resilientFromEnv,
   toolCallsFromResponse
 } from './groq'
@@ -659,6 +661,62 @@ describe('GroqClient', () => {
     expect(() => GroqClient.fromEnv()).toThrow(
       'No Groq API key found in environment.'
     )
+  })
+
+  it('tests connection using Vowen OK prompt and max_tokens 10', async () => {
+    const { fetch, calls } = recordingFetch(() =>
+      jsonResponse({ choices: [{ message: { content: 'OK' } }] })
+    )
+    const client = new GroqClient('gsk_test', {
+      fetch,
+      model: 'openai/gpt-oss-120b'
+    })
+
+    const reply = await client.testConnection()
+
+    expect(reply).toBe('OK')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].url).toBe(`${DEFAULT_GROQ_BASE_URL}/chat/completions`)
+    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe(
+      'Bearer gsk_test'
+    )
+    const body = bodyOf(calls[0])
+    expect(body).toMatchObject({
+      model: 'openai/gpt-oss-120b',
+      max_tokens: 10,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are a test assistant. Respond with only "OK" to confirm the connection is working.'
+        },
+        {
+          role: 'user',
+          content: 'Please confirm the connection is working by responding with "OK".'
+        }
+      ]
+    })
+  })
+})
+
+describe('modelChainFor & resilientForConfig', () => {
+  it('places the selected model first and ignores environment overrides', () => {
+    vi.stubEnv('KESTREL_GROQ_API_KEY', 'gsk_env_ignored')
+    vi.stubEnv('KESTREL_GROQ_MODEL', 'env/ignored')
+
+    expect(modelChainFor('openai/gpt-oss-120b')).toEqual([
+      'openai/gpt-oss-120b',
+      'qwen/qwen3.8-27b'
+    ])
+
+    const client = resilientForConfig({
+      apiKey: 'gsk_byok',
+      model: 'openai/gpt-oss-120b'
+    })
+    expect(client.models).toEqual([
+      'openai/gpt-oss-120b',
+      'qwen/qwen3.8-27b'
+    ])
   })
 })
 

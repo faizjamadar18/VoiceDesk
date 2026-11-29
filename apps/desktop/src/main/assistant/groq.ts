@@ -67,9 +67,10 @@ interface FunctionTool {
 interface ChatBody {
   model: string
   messages: ChatMessage[]
-  tools: FunctionTool[]
-  tool_choice: 'auto'
+  tools?: FunctionTool[]
+  tool_choice?: 'auto'
   temperature: number
+  max_tokens?: number
 }
 
 export class GroqClient implements LlmClient {
@@ -133,6 +134,54 @@ export class GroqClient implements LlmClient {
       throw new GroqError('Groq planner request failed (no response).')
     }
 
+    const data = await this.parseResponseJson(response, 'Groq planner failed')
+
+    const usage = usageFrom(data)
+    console.info(
+      `[groq] ${this.model} prompt=${usage.prompt} completion=${usage.completion} in ${elapsedMs}ms`
+    )
+
+    return replyFromResponse(data)
+  }
+
+  /**
+   * Perform Vowen's live connection check against Groq chat completions.
+   * Throws `GroqQuotaError` on HTTP 429 and `GroqError` on auth/HTTP/network failures.
+   */
+  async testConnection(): Promise<string> {
+    const url = `${this.baseUrl}/chat/completions`
+    const headers = {
+      Authorization: `Bearer ${this.apiKey}`,
+      'Content-Type': 'application/json'
+    }
+    const body: ChatBody = {
+      model: this.model,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are a test assistant. Respond with only "OK" to confirm the connection is working.'
+        },
+        {
+          role: 'user',
+          content: 'Please confirm the connection is working by responding with "OK".'
+        }
+      ],
+      max_tokens: 10,
+      temperature: 0.7
+    }
+
+    const response = await this.post(url, headers, body, 'connection')
+    const data = await this.parseResponseJson(response, 'Groq connection test failed')
+
+    if (choicesFrom(data) === null) {
+      throw new GroqError('Groq response did not include any choices.')
+    }
+
+    return contentFromResponse(data) ?? ''
+  }
+
+  private async parseResponseJson(response: Response, errorPrefix: string): Promise<unknown> {
     if (response.status === 429) {
       throw new GroqQuotaError(
         `Groq quota exhausted for ${this.model} (HTTP 429).`,
@@ -142,24 +191,16 @@ export class GroqClient implements LlmClient {
 
     if (response.status >= 400) {
       throw new GroqError(
-        `Groq planner failed with HTTP ${response.status}: ${await errorSnippet(response)}`,
+        `${errorPrefix} with HTTP ${response.status}: ${await errorSnippet(response)}`,
         { status: response.status }
       )
     }
 
-    let data: unknown
     try {
-      data = await response.json()
+      return await response.json()
     } catch {
       throw new GroqError('Groq response was not valid JSON.')
     }
-
-    const usage = usageFrom(data)
-    console.info(
-      `[groq] ${this.model} prompt=${usage.prompt} completion=${usage.completion} in ${elapsedMs}ms`
-    )
-
-    return replyFromResponse(data)
   }
 
   private buildBody(
@@ -248,7 +289,8 @@ export class GroqClient implements LlmClient {
   private async post(
     url: string,
     headers: Record<string, string>,
-    body: ChatBody
+    body: ChatBody,
+    kind: 'planner' | 'connection' = 'planner'
   ): Promise<Response> {
     try {
       return await this.fetchImpl(url, {
@@ -259,7 +301,7 @@ export class GroqClient implements LlmClient {
       })
     } catch (error) {
       throw new GroqError(
-        `Groq planner request failed (${errorName(error)}).`
+        `Groq ${kind} request failed (${errorName(error)}).`
       )
     }
   }
@@ -479,8 +521,9 @@ function baseUrlFromEnv(): string {
   return url || DEFAULT_GROQ_BASE_URL
 }
 
-export function modelChainFromEnv(): string[] {
-  const preferred = process.env.KESTREL_GROQ_MODEL || DEFAULT_GROQ_MODEL
+/** Build a deduplicated Groq model fallback chain starting with `preferredModel`. */
+export function modelChainFor(preferredModel: string): string[] {
+  const preferred = preferredModel.trim() || DEFAULT_GROQ_MODEL
   const chain = [preferred]
   for (const model of GROQ_FALLBACK_MODELS) {
     if (!chain.includes(model)) {
@@ -488,6 +531,10 @@ export function modelChainFromEnv(): string[] {
     }
   }
   return chain
+}
+
+export function modelChainFromEnv(): string[] {
+  return modelChainFor(process.env.KESTREL_GROQ_MODEL || DEFAULT_GROQ_MODEL)
 }
 
 export interface ResilientLlmClientOptions {
@@ -600,15 +647,40 @@ export class ResilientLlmClient implements LlmClient {
   }
 }
 
+export function resilientForConfig(
+  config: {
+    apiKey: string
+    model?: string
+    baseUrl?: string
+    fetch?: FetchLike
+  },
+  options: Omit<ResilientLlmClientOptions, 'clock' | 'sleep'> = {}
+): ResilientLlmClient {
+  const baseUrl = config.baseUrl ?? DEFAULT_GROQ_BASE_URL
+  return new ResilientLlmClient(
+    modelChainFor(config.model ?? DEFAULT_GROQ_MODEL).map(
+      (model) =>
+        new GroqClient(config.apiKey, {
+          baseUrl,
+          model,
+          fetch: config.fetch
+        })
+    ),
+    options
+  )
+}
+
 export function resilientFromEnv(
   options: Omit<ResilientLlmClientOptions, 'clock' | 'sleep'> = {}
 ): ResilientLlmClient {
   const apiKey = apiKeyFromEnv()
   const baseUrl = baseUrlFromEnv()
-  return new ResilientLlmClient(
-    modelChainFromEnv().map(
-      (model) => new GroqClient(apiKey, { baseUrl, model })
-    ),
+  return resilientForConfig(
+    {
+      apiKey,
+      baseUrl,
+      model: process.env.KESTREL_GROQ_MODEL || DEFAULT_GROQ_MODEL
+    },
     options
   )
 }
