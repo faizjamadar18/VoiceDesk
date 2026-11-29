@@ -2,14 +2,24 @@ import { useRef, type JSX, type MouseEvent } from 'react'
 import {
   AISparkleIcon,
   BlocksIcon,
+  BrainIcon,
   HistoryIcon,
   HomeIcon,
   InsightsIcon,
-  MicIcon
+  MicIcon,
+  SpeechModelsIcon
 } from './dashboard-icons'
 import { useSystemTheme } from '../context/ThemeContext'
 
-export type TabId = 'dashboard' | 'insights' | 'history' | 'dictation' | 'agent' | 'apps'
+export type TabId =
+  | 'dashboard'
+  | 'insights'
+  | 'history'
+  | 'dictation'
+  | 'agent'
+  | 'apps'
+  | 'speech-models'
+  | 'language-models'
 
 export interface NavItemConfig {
   id: TabId
@@ -23,7 +33,9 @@ export const SIDEBAR_NAV_ITEMS: NavItemConfig[] = [
   { id: 'history', label: 'History', icon: <HistoryIcon /> },
   { id: 'dictation', label: 'Dictation', icon: <MicIcon /> },
   { id: 'agent', label: 'Agent', icon: <AISparkleIcon /> },
-  { id: 'apps', label: 'Apps', icon: <BlocksIcon /> }
+  { id: 'apps', label: 'Apps', icon: <BlocksIcon /> },
+  { id: 'speech-models', label: 'Speech models', icon: <SpeechModelsIcon /> },
+  { id: 'language-models', label: 'Language models', icon: <BrainIcon /> }
 ]
 
 export interface SidebarNavItemProps {
