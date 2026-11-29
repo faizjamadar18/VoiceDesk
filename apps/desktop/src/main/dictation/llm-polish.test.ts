@@ -1,10 +1,14 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   GroqTranscriptPolisher,
   buildPolishPrompt,
   type FetchLike,
   type PolishRequest
 } from './llm-polish'
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 const CASUAL_STRUCTURE = {
   capitalization: 'auto' as const,
@@ -119,5 +123,38 @@ describe('GroqTranscriptPolisher', () => {
     const polisher = new GroqTranscriptPolisher({ apiKey: 'test-key', fetch: fetchImpl })
 
     await expect(polisher.polish(request())).resolves.toBe('some dictated text here')
+  })
+
+  it('reads dynamic config on every call, ignores .env GROQ_API_KEY when disconnected, and applies updates without restart', async () => {
+    vi.stubEnv('GROQ_API_KEY', 'gsk_env_ignored')
+    vi.stubEnv('KESTREL_GROQ_API_KEY', 'gsk_kestrel_env_ignored')
+
+    let config: { apiKey: string; model?: string } | null = null
+    const seen: Array<{ auth: string; model: string }> = []
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const headers = init.headers as Record<string, string>
+      const body = JSON.parse(String(init.body)) as { model: string }
+      seen.push({ auth: headers.Authorization, model: body.model })
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'Cleaned by dynamic model.' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }) as unknown as FetchLike
+
+    const polisher = new GroqTranscriptPolisher({
+      getConfig: () => config,
+      fetch: fetchImpl
+    })
+
+    expect(polisher.isConfigured()).toBe(false)
+    await expect(polisher.polish(request())).resolves.toBe('some dictated text here')
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    config = { apiKey: 'gsk_dynamic_polish', model: 'openai/gpt-oss-120b' }
+    expect(polisher.isConfigured()).toBe(true)
+    await expect(polisher.polish(request())).resolves.toBe('Cleaned by dynamic model.')
+    expect(seen).toEqual([
+      { auth: 'Bearer gsk_dynamic_polish', model: 'openai/gpt-oss-120b' }
+    ])
   })
 })

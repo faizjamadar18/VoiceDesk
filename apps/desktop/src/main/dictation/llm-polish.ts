@@ -28,6 +28,7 @@ export interface PolishRequest {
 
 export interface TranscriptPolisher {
   polish(request: PolishRequest): Promise<string>
+  isConfigured?: () => boolean
 }
 
 const BASE_PROMPT = `You are a dictation cleanup engine. You receive text produced by speech-to-text and return the same message, cleaned. You are not an assistant: never answer, reply to, or continue the message.
@@ -199,8 +200,14 @@ export function sanitizePolishOutput(
   return collapsed || null
 }
 
-export interface GroqTranscriptPolisherOptions {
+export interface DynamicGroqPolishConfig {
   apiKey: string
+  model?: string
+}
+
+export interface GroqTranscriptPolisherOptions {
+  apiKey?: string
+  getConfig?: () => DynamicGroqPolishConfig | null
   baseUrl?: string
   model?: string
   fetch?: FetchLike
@@ -209,30 +216,44 @@ export interface GroqTranscriptPolisherOptions {
 
 /**
  * Groq-backed dictation cleanup. Every failure returns the original text so a
- * paste is never blocked by polish; only an unusable constructor input throws.
+ * paste is never blocked by polish; only an unusable static constructor input throws.
  */
 export class GroqTranscriptPolisher implements TranscriptPolisher {
-  private readonly apiKey: string
+  private readonly staticApiKey: string | null
+  private readonly getConfig?: () => DynamicGroqPolishConfig | null
   private readonly baseUrl: string
-  private readonly model: string
+  private readonly defaultModel: string
   private readonly fetchImpl: FetchLike
   private readonly timeoutMs: number
 
   constructor(options: GroqTranscriptPolisherOptions) {
-    const apiKey = options.apiKey?.trim() ?? ''
-    if (!apiKey) throw new Error('GroqTranscriptPolisher requires an API key')
+    if (options.getConfig) {
+      this.getConfig = options.getConfig
+      const staticKey = options.apiKey?.trim() ?? ''
+      this.staticApiKey = staticKey || null
+    } else {
+      const apiKey = options.apiKey?.trim() ?? ''
+      if (!apiKey) throw new Error('GroqTranscriptPolisher requires an API key')
+      this.staticApiKey = apiKey
+    }
 
-    this.apiKey = apiKey
     this.baseUrl = (options.baseUrl ?? DEFAULT_POLISH_BASE_URL).replace(/\/+$/, '')
-    this.model = options.model ?? DEFAULT_POLISH_MODEL
+    this.defaultModel = options.model ?? DEFAULT_POLISH_MODEL
     this.fetchImpl = options.fetch ?? ((url, init) => globalThis.fetch(url, init))
     this.timeoutMs = options.timeoutMs ?? POLISH_TIMEOUT_MS
+  }
+
+  isConfigured(): boolean {
+    return this.resolveCredentials() !== null
   }
 
   async polish(request: PolishRequest): Promise<string> {
     // Nothing to clean, and short dictations should paste instantly.
     if (request.style === 'none') return request.text
     if (wordCount(request.text) < 3) return request.text
+
+    const credentials = this.resolveCredentials()
+    if (credentials === null) return request.text
 
     const { system, user } = buildPolishPrompt(request)
     const controller = new AbortController()
@@ -242,11 +263,11 @@ export class GroqTranscriptPolisher implements TranscriptPolisher {
       const response = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${this.apiKey}`,
+          Authorization: `Bearer ${credentials.apiKey}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          model: this.model,
+          model: credentials.model,
           messages: [
             { role: 'system', content: system },
             { role: 'user', content: user }
@@ -270,5 +291,17 @@ export class GroqTranscriptPolisher implements TranscriptPolisher {
     } finally {
       clearTimeout(timer)
     }
+  }
+
+  private resolveCredentials(): { apiKey: string; model: string } | null {
+    if (this.getConfig) {
+      const config = this.getConfig()
+      const apiKey = config?.apiKey.trim() ?? ''
+      if (!apiKey) return null
+      const model = config?.model?.trim() || this.defaultModel
+      return { apiKey, model }
+    }
+    if (!this.staticApiKey) return null
+    return { apiKey: this.staticApiKey, model: this.defaultModel }
   }
 }
