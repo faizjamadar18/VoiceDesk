@@ -816,7 +816,9 @@ kbd {
 .agent-page,
 .history-page,
 .dictation-page,
-.insights-page {
+.insights-page,
+.speech-models-page,
+.language-models-page {
   container-type: inline-size;
 }
 
@@ -7896,3 +7898,680 @@ html:not(.dark) .app-action-pill--inactive:hover,
 .composio-key-card-input { width: 220px; }
 .composio-key-card-link { background: none; border-color: transparent; }
 .composio-key-card-error { margin: 12px 0 0; font-size: 12px; color: #f87171; }
+
+/* ==========================================================================
+   Models Tabs (Speech & Language Models) & Modals — Aligned to Dashboard Theme
+   ========================================================================== */
+
+.speech-models-page,
+.language-models-page {
+  width: 100%;
+  padding-bottom: 32px;
+}
+
+.vowen-models-scope,
+.vowen-modal-scope {
+  --vx-u: 1px;
+  --vx-font: var(--dashboard-font);
+  --vx-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --vx-fs-micro: 11px;
+  --vx-fs-caption: 11.5px;
+  --vx-fs-meta: 12px;
+  --vx-fs-body: 13px;
+  --vx-fs-ui: 13.5px;
+  --vx-fs-h3: 14px;
+  --vx-fs-h2: 15px;
+  --vx-fs-title: 20px;
+  --vx-fs-metric: 24px;
+  --vx-lh-meta: 16px;
+  --vx-lh-body: 18px;
+  --vx-lh-ui: 20px;
+  --vx-lh-h3: 20px;
+  --vx-lh-title: 24px;
+  --vx-track-title: -0.02em;
+  --vx-track-ui: -0.01em;
+  --vx-s1: 2px;
+  --vx-s2: 4px;
+  --vx-s3: 6px;
+  --vx-s4: 8px;
+  --vx-s5: 10px;
+  --vx-s6: 12px;
+  --vx-s7: 14px;
+  --vx-s8: 16px;
+  --vx-s9: 20px;
+  --vx-s10: 24px;
+  --vx-s11: 32px;
+  --vx-s12: 40px;
+  --vx-s13: 48px;
+  --vx-h-xs: 24px;
+  --vx-h-sm: 28px;
+  --vx-h-md: 32px;
+  --vx-h-input: 38px;
+  --vx-h-nav: 30px;
+  --vx-h-row: 58px;
+  --vx-h-row-dense: 44px;
+  --vx-r-xs: 5px;
+  --vx-r-tag: 6px;
+  --vx-r-item: 8px;
+  --vx-r-field: 8px;
+  --vx-r-btn: 8px;
+  --vx-r-pop: 10px;
+  --vx-r-card: 12px;
+  --vx-r-card-lg: 16px;
+  --vx-r-tray: 18px;
+  --vx-r-tray-lg: 20px;
+  --vx-r-pill: 9999px;
+  --vx-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --vx-ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --vx-dur-hover: 0.15s;
+  --vx-dur-ui: 0.2s;
+  --vx-dur-glide: 0.2s;
+  --vx-dur-layout: 0.3s;
+  --vx-icon: 16px;
+  --vx-icon-sm: 14px;
+  --vx-page: var(--dashboard-bg, #f5f6f7);
+  --vx-panel: #ffffff;
+  --vx-tray: rgba(0, 0, 0, 0.045);
+  --vx-card: #ffffff;
+  --vx-subtle: rgba(0, 0, 0, 0.035);
+  --vx-chip: #f3f4f6;
+  --vx-chip-hover: #e5e7eb;
+  --vx-hover: rgba(0, 0, 0, 0.035);
+  --vx-select: rgba(18, 111, 246, 0.08);
+  --vx-press: rgba(0, 0, 0, 0.06);
+  --vx-line: rgba(0, 0, 0, 0.08);
+  --vx-line-soft: rgba(0, 0, 0, 0.06);
+  --vx-line-strong: rgba(0, 0, 0, 0.14);
+  --vx-line-control: rgba(0, 0, 0, 0.1);
+  --vx-ink: #111827;
+  --vx-text: #374151;
+  --vx-muted: #6b7280;
+  --vx-faint: #9ca3af;
+  --vx-accent: #126ff6;
+  --vx-button: #007aff;
+  --vx-button-hover: #0066d6;
+  --vx-on-button: #ffffff;
+  --vx-switch-off: rgba(0, 0, 0, 0.14);
+  --vx-switch-on: #126ff6;
+  --vx-disabled: #d1d5db;
+  --vx-scrim: rgba(0, 0, 0, 0.38);
+  --vx-ok: #15803d;
+  --vx-ok-bg: rgba(34, 197, 94, 0.12);
+  --vx-warn: #b45309;
+  --vx-warn-bg: rgba(245, 158, 11, 0.12);
+  --vx-danger: #dc2626;
+  --vx-danger-bg: rgba(239, 68, 68, 0.1);
+  --vx-info: #374151;
+  --vx-info-bg: rgba(0, 0, 0, 0.04);
+  --vx-focus: rgba(0, 122, 255, 0.35);
+  --vx-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --vx-ring: 0 0 0 1px var(--vx-line);
+  --vx-ring-control: 0 0 0 1px var(--vx-line), 0 1px 2px rgba(0, 0, 0, 0.03);
+  --vx-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.05);
+  --vx-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.15);
+  --vx-shadow-modal: 0 25px 50px -12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.9);
+  --vx-shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --vx-shadow-pill: 0 1px 3px rgba(0, 0, 0, 0.1);
+  --vx-btn-primary-edge: 0 1px 2px rgba(0, 122, 255, 0.25);
+  font-family: var(--vx-font);
+  color: var(--vx-text);
+  color-scheme: light;
+}
+
+.vowen-models-scope.is-dark,
+.vowen-modal-scope.is-dark,
+.dark .vowen-models-scope,
+.dark .vowen-modal-scope {
+  --vx-page: var(--dashboard-bg, #16171a);
+  --vx-panel: var(--dark-modal-background, #1a1b1e);
+  --vx-tray: rgba(255, 255, 255, 0.06);
+  --vx-card: var(--dashboard-card, #222327);
+  --vx-subtle: rgba(255, 255, 255, 0.055);
+  --vx-chip: rgba(255, 255, 255, 0.06);
+  --vx-chip-hover: rgba(255, 255, 255, 0.12);
+  --vx-hover: rgba(255, 255, 255, 0.055);
+  --vx-select: rgba(18, 111, 246, 0.14);
+  --vx-press: rgba(255, 255, 255, 0.09);
+  --vx-line: rgba(255, 255, 255, 0.08);
+  --vx-line-soft: rgba(255, 255, 255, 0.06);
+  --vx-line-strong: rgba(255, 255, 255, 0.15);
+  --vx-line-control: rgba(255, 255, 255, 0.1);
+  --vx-ink: #ffffff;
+  --vx-text: #f3f4f6;
+  --vx-muted: rgba(255, 255, 255, 0.5);
+  --vx-faint: rgba(255, 255, 255, 0.45);
+  --vx-accent: #126ff6;
+  --vx-button: #007aff;
+  --vx-button-hover: #0066d6;
+  --vx-on-button: #ffffff;
+  --vx-switch-off: rgba(255, 255, 255, 0.16);
+  --vx-switch-on: #126ff6;
+  --vx-disabled: rgba(255, 255, 255, 0.18);
+  --vx-scrim: rgba(0, 0, 0, 0.7);
+  --vx-ok: #4ade80;
+  --vx-ok-bg: rgba(74, 222, 128, 0.12);
+  --vx-warn: #fbbf24;
+  --vx-warn-bg: rgba(251, 191, 36, 0.12);
+  --vx-danger: #ef4444;
+  --vx-danger-bg: rgba(239, 68, 68, 0.12);
+  --vx-info: #f3f4f6;
+  --vx-info-bg: rgba(255, 255, 255, 0.05);
+  --vx-focus: rgba(56, 189, 248, 0.5);
+  --vx-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --vx-ring-control: 0 0 0 1px var(--vx-line);
+  --vx-shadow-card: 0 1px 6px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(239, 241, 245, 0.025);
+  --vx-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --vx-shadow-modal: 0 24px 64px -20px #000000d1, 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --vx-shadow-knob: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --vx-shadow-pill: 0 1px 3px rgba(0, 0, 0, 0.2);
+  --vx-btn-primary-edge: 0 1px 2px rgba(0, 0, 0, 0.3);
+  color-scheme: dark;
+}
+
+/* ---- Buttons (.vx-btn) ---- */
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  height: var(--vx-h-md);
+  min-height: 0;
+  padding: 0 calc(12 * var(--vx-u));
+  gap: calc(6 * var(--vx-u));
+  border: none;
+  border-radius: var(--vx-r-btn);
+  font-family: var(--vx-font);
+  font-size: var(--vx-fs-body);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: var(--vx-track-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  text-decoration: none;
+  outline: none;
+  transition:
+    background-color var(--vx-dur-hover) ease,
+    color var(--vx-dur-hover) ease,
+    box-shadow var(--vx-dur-hover) ease,
+    transform var(--vx-dur-hover) var(--vx-ease);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn:focus-visible {
+  outline: 2px solid var(--vx-focus);
+  outline-offset: 2px;
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn svg {
+  width: var(--vx-icon-sm);
+  height: var(--vx-icon-sm);
+  flex-shrink: 0;
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--tiny {
+  height: var(--vx-h-xs);
+  padding: 0 calc(8 * var(--vx-u));
+  font-size: var(--vx-fs-meta);
+  border-radius: var(--vx-r-item);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--small {
+  height: var(--vx-h-sm);
+  padding: 0 calc(10 * var(--vx-u));
+  font-size: var(--vx-fs-body);
+  border-radius: var(--vx-r-field);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--medium {
+  height: var(--vx-h-md);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--large {
+  height: calc(36 * var(--vx-u));
+  padding: 0 calc(14 * var(--vx-u));
+  font-size: var(--vx-fs-ui);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--primary,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--dark,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--model-download {
+  background: var(--vx-button);
+  color: var(--vx-on-button);
+  box-shadow: var(--vx-btn-primary-edge);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--primary:hover:not(:disabled),
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--dark:hover:not(:disabled),
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--model-download:hover:not(:disabled) {
+  background: var(--vx-button-hover);
+  color: var(--vx-on-button);
+  box-shadow: var(--vx-btn-primary-edge);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--secondary,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--gray-outline,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--gray,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--light,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--cancel-download {
+  background: var(--vx-card);
+  color: var(--vx-ink);
+  box-shadow: var(--vx-ring-control);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--secondary:hover:not(:disabled),
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--gray-outline:hover:not(:disabled),
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--gray:hover:not(:disabled),
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--light:hover:not(:disabled),
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--cancel-download:hover:not(:disabled) {
+  background: var(--vx-subtle);
+  color: var(--vx-ink);
+  box-shadow: 0 0 0 1px var(--vx-line-strong), 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--secondary,
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--gray-outline,
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--gray,
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--light,
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--cancel-download {
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.9);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--secondary:hover:not(:disabled),
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--gray-outline:hover:not(:disabled),
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--gray:hover:not(:disabled),
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--light:hover:not(:disabled),
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--cancel-download:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--text,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--ghost,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--transparent {
+  background: transparent;
+  color: var(--vx-muted);
+  box-shadow: none;
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--text:hover:not(:disabled),
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--ghost:hover:not(:disabled),
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--transparent:hover:not(:disabled) {
+  background: var(--vx-hover);
+  color: var(--vx-ink);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--danger {
+  background: var(--vx-danger);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.18), 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--vx-danger) 88%, #000000);
+  color: #ffffff;
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--danger-outline {
+  background: var(--vx-card);
+  color: var(--vx-danger);
+  box-shadow: var(--vx-ring-control);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--danger-outline:hover:not(:disabled) {
+  background: var(--vx-danger-bg);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-danger,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-success,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--dismiss {
+  width: var(--vx-h-sm);
+  height: var(--vx-h-sm);
+  padding: 0;
+  background: transparent;
+  color: var(--vx-muted);
+  box-shadow: none;
+  border-radius: var(--vx-r-item);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-bordered {
+  width: var(--vx-h-md);
+  height: var(--vx-h-md);
+  padding: 0;
+  background: var(--vx-card);
+  color: var(--vx-text);
+  box-shadow: var(--vx-ring-control);
+  border-radius: var(--vx-r-field);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon:hover:not(:disabled),
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--dismiss:hover:not(:disabled),
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-bordered:hover:not(:disabled) {
+  background: var(--vx-hover);
+  color: var(--vx-ink);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-danger:hover:not(:disabled) {
+  background: var(--vx-danger-bg);
+  color: var(--vx-danger);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-success:hover:not(:disabled) {
+  background: var(--vx-ok-bg);
+  color: var(--vx-ok);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-only.vx-btn--small,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--squared.vx-btn--small {
+  width: var(--vx-h-sm);
+  padding: 0;
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-only.vx-btn--medium,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--squared.vx-btn--medium {
+  width: var(--vx-h-md);
+  padding: 0;
+}
+
+/* ---- Tags, Pro Tag, & Shimmer ---- */
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-tag {
+  display: inline-flex;
+  align-items: center;
+  height: calc(20 * var(--vx-u));
+  padding: 0 calc(7 * var(--vx-u));
+  border-radius: var(--vx-r-pill);
+  background: var(--vx-chip);
+  box-shadow: inset 0 0 0 1px var(--vx-line);
+  font-size: calc(11.5 * var(--vx-u));
+  font-weight: 500;
+  color: var(--vx-text);
+  white-space: nowrap;
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-pro-chip,
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-pro-tag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.06);
+  font-family: var(--vx-font);
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #6b7280;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-pro-chip,
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-pro-tag {
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.65);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-pro-tag {
+  gap: 3px;
+  padding: 0 7px 0 6px;
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-pro-tag svg {
+  width: 10px;
+  height: 10px;
+  color: currentColor;
+  flex-shrink: 0;
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--vx-faint) 0%,
+    var(--vx-faint) 40%,
+    var(--vx-ink) 50%,
+    var(--vx-faint) 60%,
+    var(--vx-faint) 100%
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: vx-shimmer 2.2s linear infinite;
+}
+
+/* ---- Speech & Language Page Shells ---- */
+.vowen-models-scope .models-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.vowen-models-scope .models-status-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.025);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.vowen-models-scope.is-dark .models-status-banner,
+.dark .vowen-models-scope .models-status-banner {
+  background: rgba(255, 255, 255, 0.035);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.vowen-models-scope .models-status-banner--stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px 18px;
+}
+
+.vowen-models-scope .models-status-banner-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vowen-models-scope .models-status-banner-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--vx-ink);
+  line-height: 1.35;
+}
+
+.vowen-models-scope .models-status-banner-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--vx-muted);
+  max-width: 560px;
+}
+
+.vowen-models-scope .models-toast-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--vx-ok-bg);
+  border: 1px solid color-mix(in srgb, var(--vx-ok) 25%, transparent);
+  color: var(--vx-ok);
+  font-size: 12px;
+}
+
+.vowen-models-scope .locked-feature-card-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--vx-muted);
+  flex-shrink: 0;
+}
+
+.vowen-models-scope .locked-feature-card-cta {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+
+/* ---- Sections & Grid (.mgr-section / .mgr-list-grid) ---- */
+.vowen-models-scope .mgr-section {
+  width: 100%;
+}
+
+.vowen-models-scope .mgr-subsection-title {
+  display: flex;
+  align-items: center;
+  margin: 16px 0 6px;
+  font-family: var(--vx-font);
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--vx-muted);
+}
+
+.vowen-models-scope .mgr-subsection-title:first-of-type {
+  margin-top: 0;
+}
+
+.vowen-models-scope .mgr-list-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  row-gap: 2px;
+  margin: 0;
+}
+
+@container (min-width: 600px) {
+  .vowen-models-scope .mgr-list-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 48px;
+  }
+}
+
+.vowen-models-scope .mgr-list-card-wrapper {
+  position: relative;
+  min-width: 0;
+}
+
+.vowen-models-scope .mgr-list-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding: 10px 8px;
+  gap: 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  opacity: 1;
+  overflow: visible;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.vowen-models-scope .mgr-list-card:hover {
+  background: var(--vx-hover);
+  border: none;
+}
+
+.vowen-models-scope .mgr-list-card:hover .app-row-separator,
+.vowen-models-scope .mgr-list-card-active .app-row-separator {
+  opacity: 0;
+}
+
+.vowen-models-scope .mgr-list-card-active,
+.vowen-models-scope .mgr-list-card-active:hover {
+  background: rgba(18, 111, 246, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(18, 111, 246, 0.28);
+}
+
+.vowen-models-scope.is-dark .mgr-list-card-active,
+.vowen-models-scope.is-dark .mgr-list-card-active:hover,
+.dark .vowen-models-scope .mgr-list-card-active,
+.dark .vowen-models-scope .mgr-list-card-active:hover {
+  background: rgba(18, 111, 246, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(18, 111, 246, 0.38);
+}
+
+.vowen-models-scope .mgr-list-card-not-installed,
+.vowen-models-scope .mgr-list-card-not-installed:hover {
+  opacity: 1;
+}
+
+.vowen-models-scope .mgr-list-card-logo-area,
+.vowen-models-scope .mgr-list-card-active .mgr-list-card-logo-area,
+.vowen-models-scope .mgr-list-card-logo-openai,
+.vowen-models-scope .mgr-list-card-active .mgr-list-card-logo-openai {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: #f3f4f6;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.03);
+  color: #4b5563;
+}
+
+.vowen-models-scope.is-dark .mgr-list-card-logo-area,
+.vowen-models-scope.is-dark .mgr-list-card-active .mgr-list-card-logo-area,
+.vowen-models-scope.is-dark .mgr-list-card-logo-openai,
+.vowen-models-scope.is-dark .mgr-list-card-active .mgr-list-card-logo-openai,
+.dark .vowen-models-scope .mgr-list-card-logo-area,
+.dark .vowen-models-scope .mgr-list-card-active .mgr-list-card-logo-area,
+.dark .vowen-models-scope .mgr-list-card-logo-openai,
+.dark .vowen-models-scope .mgr-list-card-active .mgr-list-card-logo-openai {
+  background: #1d1d1f;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.05);
+  color: #d1d5db;
+}
+
+.vowen-models-scope .mgr-list-card-logo {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  opacity: 1;
+}
+
+.vowen-models-scope .mgr-list-card-logo-inactive {
+  opacity: 1;
+}
+
+.vowen-models-scope .mgr-list-card-logo-fallback {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--vx-faint);
+  user-select: none;
+  -webkit-user-select: none;
+}
