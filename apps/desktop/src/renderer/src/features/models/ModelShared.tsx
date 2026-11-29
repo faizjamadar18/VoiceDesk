@@ -1,7 +1,10 @@
-import { useEffect, type JSX, type ReactNode } from 'react'
+import { useEffect, type CSSProperties, type JSX, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { CheckIcon, ExternalLinkIcon, XIcon } from '../../components/dashboard-icons'
+import { CheckIcon, ExternalLinkIcon } from '../../components/dashboard-icons'
 import type { SpeechModelId, SpeechProviderStatus } from '../../../../shared/types'
+import { ActiveCheckTag, CloseXIcon, ProviderLogo } from './ProviderLogos'
+
+export { ActiveCheckTag, ProviderLogo }
 
 export const GROQ_CONSOLE_KEYS_URL = 'https://console.groq.com/keys'
 
@@ -45,75 +48,65 @@ export function GroqBrandMark({
   size?: 'sm' | 'md' | 'lg'
   isDarkMode?: boolean
 }): JSX.Element {
-  const sizeClass =
-    size === 'sm' ? 'w-7 h-7 rounded-lg' : size === 'lg' ? 'w-11 h-11 rounded-xl' : 'w-9 h-9 rounded-xl'
-  const svgSize = size === 'sm' ? 16 : size === 'lg' ? 22 : 18
+  const boxSize = size === 'sm' ? 28 : size === 'lg' ? 40 : 32
+  const logoSize = size === 'sm' ? 16 : size === 'lg' ? 22 : 18
 
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex items-center justify-center shrink-0 border ${sizeClass} ${
-        isDarkMode
-          ? 'bg-orange-500/15 border-orange-400/25 text-orange-400'
-          : 'bg-orange-50 border-orange-200 text-orange-600'
-      }`}
+      className="inline-flex items-center justify-center shrink-0"
+      style={{
+        width: boxSize,
+        height: boxSize,
+        borderRadius: 9,
+        background: isDarkMode ? '#232326' : '#ffffff',
+        boxShadow: isDarkMode
+          ? '0 0 0 1px #29292d'
+          : '0 0 0 1px #ebebeb, 0 1px 2px rgba(0, 0, 0, 0.04)'
+      }}
     >
-      <svg
-        width={svgSize}
-        height={svgSize}
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M12 4a8 8 0 1 0 7.75 10H13" />
-        <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
-      </svg>
+      <ProviderLogo provider="groq" variant="raw" size={logoSize} isDarkMode={isDarkMode} />
     </span>
   )
 }
 
-export function ActiveCheckBadge({ isDarkMode }: { isDarkMode: boolean }): JSX.Element {
+export function ActiveCheckBadge({ isDarkMode: _isDarkMode }: { isDarkMode: boolean }): JSX.Element {
   return (
     <span
       aria-label="Active"
-      className={`inline-flex items-center justify-center w-6 h-6 rounded-full shrink-0 shadow-sm ${
-        isDarkMode ? 'bg-white text-zinc-900' : 'bg-zinc-900 text-white'
-      }`}
+      className="inline-flex items-center justify-center w-5 h-5 rounded-full shrink-0 bg-[#126ff6] text-white"
     >
-      <CheckIcon size={14} />
+      <CheckIcon size={12} />
     </span>
   )
 }
 
-export function getModelCardStyle(isActive: boolean, isDarkMode: boolean): React.CSSProperties {
+export function getModelCardStyle(isActive: boolean, isDarkMode: boolean): CSSProperties {
   if (isDarkMode) {
     return {
-      background: 'var(--dark-dashboard-card-background, #222327)',
-      border: isActive
-        ? '1px solid rgba(255, 255, 255, 0.45)'
-        : '1px solid var(--dark-border-subtle, rgba(223, 226, 232, 0.06))',
+      background: isActive ? 'var(--vx-card, #1b1b1e)' : 'transparent',
+      border: 'none',
       boxShadow: isActive
-        ? '0 4px 16px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08)'
-        : '0 1px 6px rgba(0, 0, 0, 0.2), inset 0 1px 0 var(--dark-surface-highlight, rgba(239, 241, 245, 0.02))'
+        ? 'inset 0 0 0 1.67px var(--vx-ink, #f4f4f5), var(--vx-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.4))'
+        : 'none'
     }
   }
 
   return {
-    background: 'linear-gradient(165deg, rgb(252, 252, 252), rgb(248, 248, 248))',
-    border: isActive ? '1px solid rgba(17, 24, 39, 0.35)' : '1px solid #ffffff',
-    boxShadow: isActive ? '0 4px 14px rgba(0, 0, 0, 0.08)' : '0 1px 3px rgba(0, 0, 0, 0.05)'
+    background: isActive ? 'var(--vx-card, #ffffff)' : 'transparent',
+    border: 'none',
+    boxShadow: isActive
+      ? 'inset 0 0 0 1.67px var(--vx-ink, #171717), var(--vx-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.05))'
+      : 'none'
   }
 }
 
-export function getModalInputStyle(isDarkMode: boolean): React.CSSProperties {
+export function getModalInputStyle(isDarkMode: boolean): CSSProperties {
   return {
-    backgroundColor: isDarkMode ? 'var(--dark-modal-elevated, #1f2024)' : '#ffffff',
-    border: isDarkMode
-      ? '1px solid var(--dark-modal-control-border, rgba(223, 226, 232, 0.12))'
-      : '1px solid rgba(0, 0, 0, 0.14)'
+    backgroundColor: isDarkMode ? 'var(--vx-chip, #232326)' : 'var(--vx-card, #ffffff)',
+    boxShadow: isDarkMode
+      ? '0 0 0 1px var(--vx-line, #29292d)'
+      : '0 0 0 1px var(--vx-line, #ebebeb), 0 1px 2px rgba(0, 0, 0, 0.03)'
   }
 }
 
@@ -122,6 +115,8 @@ export interface ModelModalShellProps {
   title: string
   subtitle?: string
   icon?: ReactNode
+  logoProvider?: string
+  logoAlt?: string
   onClose: () => void
   isDarkMode: boolean
   portal?: boolean
@@ -134,6 +129,8 @@ export function ModelModalShell({
   title,
   subtitle,
   icon,
+  logoProvider,
+  logoAlt = '',
   onClose,
   isDarkMode,
   portal = true,
@@ -155,9 +152,20 @@ export function ModelModalShell({
 
   if (!isOpen) return null
 
+  const headerLogo = logoProvider ? (
+    <ProviderLogo
+      provider={logoProvider}
+      variant="modal"
+      alt={logoAlt}
+      isDarkMode={isDarkMode}
+    />
+  ) : (
+    icon
+  )
+
   const modalNode = (
     <div
-      className="modal-backdrop"
+      className={`vowen-modal-scope${isDarkMode ? ' is-dark' : ''} ai-modal-overlay`}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -166,41 +174,14 @@ export function ModelModalShell({
       }}
     >
       <div
-        className={`w-full max-w-lg rounded-2xl p-6 shadow-2xl ${
-          isDarkMode ? 'text-gray-100' : 'text-gray-900'
-        }`}
+        className="mgr-expand-panel"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          backgroundColor: isDarkMode ? 'var(--dark-modal-background, #1a1b1e)' : '#ffffff',
-          border: isDarkMode
-            ? '1px solid var(--dark-modal-border, rgba(223, 226, 232, 0.08))'
-            : '1px solid rgba(0, 0, 0, 0.08)',
-          boxShadow: isDarkMode
-            ? 'var(--dark-modal-shadow, 0 24px 64px -20px #000000d1)'
-            : '0 24px 64px -20px rgba(0, 0, 0, 0.2)'
-        }}
       >
-        <div className="flex items-start justify-between gap-3 mb-5">
-          <div className="flex items-start gap-3 min-w-0">
-            {icon}
-            <div className="min-w-0">
-              <h2
-                className={`text-lg font-semibold leading-snug ${
-                  isDarkMode ? 'text-white' : 'text-gray-900'
-                }`}
-              >
-                {title}
-              </h2>
-              {subtitle && (
-                <p
-                  className={`text-xs mt-1 leading-relaxed ${
-                    isDarkMode ? 'text-gray-400' : 'text-gray-600'
-                  }`}
-                >
-                  {subtitle}
-                </p>
-              )}
-            </div>
+        <div className="mgr-expand-header">
+          {headerLogo}
+          <div className="mgr-expand-header-text">
+            <h2 className="mgr-expand-title">{title}</h2>
+            {subtitle && <p className="mgr-expand-desc">{subtitle}</p>}
           </div>
 
           <button
@@ -208,11 +189,9 @@ export function ModelModalShell({
             aria-label="Close"
             disabled={disableClose}
             onClick={onClose}
-            className={`modal-close-btn shrink-0 ${
-              isDarkMode ? 'text-gray-400 hover:text-white' : 'text-gray-500 hover:text-gray-900'
-            }`}
+            className="mgr-expand-close"
           >
-            <XIcon size={18} />
+            <CloseXIcon size={16} />
           </button>
         </div>
 
@@ -228,15 +207,13 @@ export function ModelModalShell({
   return modalNode
 }
 
-export function GroqKeyHelpLink({ isDarkMode }: { isDarkMode: boolean }): JSX.Element {
+export function GroqKeyHelpLink(): JSX.Element {
   return (
     <button
       type="button"
       onClick={() => openExternalUrl(GROQ_CONSOLE_KEYS_URL)}
       title={GROQ_CONSOLE_KEYS_URL}
-      className={`inline-flex items-center gap-1.5 text-xs font-medium underline-offset-2 hover:underline cursor-pointer ${
-        isDarkMode ? 'text-blue-400 hover:text-blue-300' : 'text-blue-600 hover:text-blue-700'
-      }`}
+      className="mgr-expand-config-link inline-flex items-center gap-1.5"
     >
       <span>Get your Groq API key</span>
       <ExternalLinkIcon size={12} />
@@ -257,7 +234,6 @@ export function ReuseGroqKeyControl({
   canReuse,
   isReusing,
   disabled = false,
-  isDarkMode,
   onUseSaved,
   onClearReuse
 }: ReuseGroqKeyControlProps): JSX.Element | null {
@@ -266,20 +242,23 @@ export function ReuseGroqKeyControl({
   if (isReusing) {
     return (
       <div
-        className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs border ${
-          isDarkMode
-            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-        }`}
+        className="flex items-center justify-between gap-2 mt-2.5"
+        style={{
+          padding: '8px 12px',
+          borderRadius: 10,
+          background: 'var(--vx-ok-bg)',
+          border: '1px solid color-mix(in srgb, var(--vx-ok) 25%, transparent)',
+          color: 'var(--vx-ok)',
+          fontSize: 'var(--vx-fs-meta)'
+        }}
       >
         <span className="font-medium">Using saved Groq key</span>
         <button
           type="button"
           disabled={disabled}
           onClick={onClearReuse}
-          className={`text-xs font-medium underline-offset-2 hover:underline cursor-pointer ${
-            isDarkMode ? 'text-gray-300 hover:text-white' : 'text-gray-700 hover:text-gray-900'
-          }`}
+          className="mgr-expand-config-link"
+          style={{ color: 'var(--vx-ink)' }}
         >
           Use different key
         </button>
@@ -288,16 +267,12 @@ export function ReuseGroqKeyControl({
   }
 
   return (
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex items-center justify-between gap-2 mt-2.5">
       <button
         type="button"
         disabled={disabled}
         onClick={onUseSaved}
-        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-          isDarkMode
-            ? 'bg-white/5 border-white/15 text-gray-200 hover:bg-white/10 hover:text-white'
-            : 'bg-gray-100 border-gray-300 text-gray-800 hover:bg-gray-200'
-        }`}
+        className="vx-btn vx-btn--secondary vx-btn--small"
       >
         Reuse saved Groq key
       </button>
@@ -325,55 +300,32 @@ export function SpeechDisconnectConfirm({
   onChangeFallback,
   onCancel,
   onConfirm,
-  busy = false,
-  isDarkMode
+  busy = false
 }: SpeechDisconnectConfirmProps): JSX.Element {
   return (
-    <div
-      className={`rounded-xl p-3.5 border space-y-3 ${
-        isDarkMode
-          ? 'bg-red-500/10 border-red-500/25 text-gray-100'
-          : 'bg-red-50 border-red-200 text-gray-900'
-      }`}
-    >
-      <div className="text-xs leading-relaxed">
+    <div className="disconnect-modal-panel">
+      <p className="disconnect-modal-message">
         Disconnect <span className="font-semibold">{providerLabel}</span>? Its saved credentials will
         be removed.
-      </div>
+      </p>
 
       {isActive && fallbackOptions.length > 0 && (
-        <label className="block space-y-1">
-          <span
-            className={`block text-xs font-medium ${
-              isDarkMode ? 'text-gray-300' : 'text-gray-700'
-            }`}
-          >
+        <label className="block">
+          <span className="disconnect-modal-section-label">
             Switch active transcription model to
           </span>
           <select
             value={selectedFallback}
             disabled={busy}
             onChange={(e) => onChangeFallback(e.target.value as SpeechModelId | '')}
-            className={`w-full h-9 px-2.5 rounded-lg text-xs outline-none ${
-              isDarkMode ? 'text-gray-100' : 'text-gray-900'
-            }`}
-            style={getModalInputStyle(isDarkMode)}
+            className="mgr-expand-config-input mgr-expand-config-select"
           >
             {fallbackOptions.map((option) => (
-              <option
-                key={option.id}
-                value={option.id}
-                className={isDarkMode ? 'bg-zinc-900 text-gray-100' : 'bg-white text-gray-900'}
-              >
+              <option key={option.id} value={option.id}>
                 {option.label}
               </option>
             ))}
-            <option
-              value=""
-              className={isDarkMode ? 'bg-zinc-900 text-gray-100' : 'bg-white text-gray-900'}
-            >
-              None (disable transcription)
-            </option>
+            <option value="">None (disable transcription)</option>
           </select>
         </label>
       )}
@@ -383,11 +335,7 @@ export function SpeechDisconnectConfirm({
           type="button"
           disabled={busy}
           onClick={onCancel}
-          className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-            isDarkMode
-              ? 'border-white/15 text-gray-300 hover:bg-white/5'
-              : 'border-gray-300 text-gray-700 hover:bg-gray-100'
-          }`}
+          className="vx-btn vx-btn--secondary vx-btn--small"
         >
           Cancel
         </button>
@@ -395,7 +343,7 @@ export function SpeechDisconnectConfirm({
           type="button"
           disabled={busy}
           onClick={onConfirm}
-          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors cursor-pointer disabled:opacity-50"
+          className="vx-btn vx-btn--danger vx-btn--small"
         >
           {busy ? 'Disconnecting...' : 'Confirm Disconnect'}
         </button>
