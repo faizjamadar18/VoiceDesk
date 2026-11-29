@@ -8575,3 +8575,320 @@ html:not(.dark) .app-action-pill--inactive:hover,
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* Dark mode logo inversions (both explicit utility classes and filename selectors) */
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-logo-dark-invert,
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="openai.svg"],
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="xai.svg"],
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="anthropic.svg"],
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="custom-server.svg"],
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="nvidia.svg"],
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="deepgram.svg"],
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="elevenlabs.svg"],
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="sarvam.svg"],
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="vercel.svg"],
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="github.svg"],
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="computer-use.svg"] {
+  filter: invert(1) brightness(1.1);
+}
+
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-logo-dark-invert-hue,
+:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="aws.svg"] {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+.vowen-models-scope .mgr-list-card-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.vowen-models-scope .mgr-list-card-name,
+.vowen-models-scope .mgr-list-card-active .mgr-list-card-name {
+  font-family: var(--vx-font);
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--vx-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vowen-models-scope .mgr-list-card-desc,
+.vowen-models-scope .mgr-list-card-active .mgr-list-card-desc {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--vx-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vowen-models-scope .mgr-list-card-desc.mgr-list-card-desc-warn {
+  color: var(--vx-warn);
+}
+
+.vowen-models-scope .mgr-list-card-desc.vx-shimmer {
+  color: transparent;
+}
+
+.vowen-models-scope .mgr-list-card-action,
+.vowen-models-scope .mgr-list-card-active .mgr-list-card-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  color: var(--vx-faint);
+}
+
+.vowen-models-scope .mgr-list-card-config-btn,
+.vowen-models-scope .mgr-list-card-delete-btn,
+.vowen-models-scope .mgr-list-card-active .mgr-list-card-config-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--vx-faint);
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.vowen-models-scope .mgr-list-card-config-btn svg,
+.vowen-models-scope .mgr-list-card-delete-btn svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.75;
+}
+
+.vowen-models-scope .mgr-list-card-config-btn:hover,
+.vowen-models-scope .mgr-list-card-active .mgr-list-card-config-btn:hover {
+  background: var(--vx-hover);
+  color: var(--vx-ink);
+}
+
+.vowen-models-scope .mgr-list-card-delete-btn:hover {
+  background: var(--vx-danger-bg);
+  color: var(--vx-danger);
+}
+
+.vowen-models-scope .mgr-list-card-config-btn:active,
+.vowen-models-scope .mgr-list-card-delete-btn:active {
+  transform: scale(0.97);
+}
+
+.vowen-models-scope .mgr-list-card-badge-setup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #374151;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: linear-gradient(to bottom, #ffffff, rgba(0, 0, 0, 0.02));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.vowen-models-scope .mgr-list-card:hover .mgr-list-card-badge-setup {
+  border-color: rgba(0, 0, 0, 0.14);
+  color: #111827;
+  background: #f9fafb;
+}
+
+.vowen-models-scope.is-dark .mgr-list-card-badge-setup,
+.dark .vowen-models-scope .mgr-list-card-badge-setup {
+  color: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.08),
+    rgba(255, 255, 255, 0.02)
+  );
+  box-shadow: none;
+}
+
+.vowen-models-scope.is-dark .mgr-list-card:hover .mgr-list-card-badge-setup,
+.dark .vowen-models-scope .mgr-list-card:hover .mgr-list-card-badge-setup {
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-tag.mgr-tag-active {
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-right: 2px;
+  padding: 0;
+  border-radius: 9999px;
+  background: #126ff6;
+  box-shadow: none;
+  font-size: 0;
+  line-height: 0;
+  color: transparent;
+  overflow: hidden;
+}
+
+:is(.vowen-models-scope, .vowen-modal-scope) .vx-tag.mgr-tag-active:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 10.2l2.7 2.7L14 7.4'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 10.2l2.7 2.7L14 7.4'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+
+.vowen-models-scope .mgr-list-card-download-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11px;
+  border-radius: 8px;
+}
+
+/* ---- Download Progress Indicator (.mgr-dl) ---- */
+.vowen-models-scope .mgr-dl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vowen-models-scope .mgr-dl-track {
+  position: relative;
+  width: 68px;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+}
+
+.vowen-models-scope.is-dark .mgr-dl-track,
+.dark .vowen-models-scope .mgr-dl-track {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.vowen-models-scope .mgr-dl-fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: #126ff6;
+  transition: width 200ms var(--vx-ease);
+}
+
+.vowen-models-scope .mgr-dl.is-pending .mgr-dl-fill {
+  width: 32%;
+  animation: mgr-dl-indeterminate 1.2s var(--vx-ease) infinite;
+}
+
+.vowen-models-scope .mgr-dl-pct {
+  min-width: 28px;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 500;
+  text-align: right;
+  color: var(--vx-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.vowen-models-scope .mgr-dl.is-pending .mgr-dl-pct {
+  min-width: 0;
+}
+
+.vowen-models-scope .mgr-dl-cancel {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--vx-faint);
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.vowen-models-scope .mgr-dl-cancel:hover {
+  background: var(--vx-hover);
+  color: var(--vx-ink);
+}
+
+.vowen-models-scope .mgr-dl-cancel:active {
+  transform: scale(0.97);
+}
+
+/* ---- Add Custom API Row (.cu-create-card) ---- */
+.vowen-models-scope .cu-create-tile {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px dashed var(--vx-line-strong);
+  color: var(--vx-muted);
+  background: transparent;
+  transition:
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.vowen-models-scope .mgr-list-card.cu-create-card:hover .cu-create-tile {
+  border-color: var(--vx-muted);
+  color: var(--vx-ink);
+}
+
+/* ---- GPU Acceleration Section (.mgr-gpu-*) ---- */
+.vowen-models-scope .mgr-gpu-logo-area {
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.25);
+  color: #16a34a;
+}
+
+.vowen-models-scope.is-dark .mgr-gpu-logo-area,
+.dark .vowen-models-scope .mgr-gpu-logo-area {
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(74, 222, 128, 0.2);
+  color: #4ade80;
+}
+
+.vowen-models-scope .mgr-gpu-download-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--vx-faint);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.vowen-models-scope .mgr-gpu-download-btn:hover {
+  background: var(--vx-hover);
+  color: var(--vx-ink);
+}
