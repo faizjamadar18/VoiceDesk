@@ -1,0 +1,453 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type {
+  ParakeetDownloadCompletePayload,
+  ParakeetDownloadErrorPayload,
+  ParakeetDownloadProgressPayload,
+  SpeechProviderStatus
+} from '../../shared/types'
+import { ProviderKeyStore } from '../provider-key-store'
+import { SettingsStore } from '../settings-store'
+import type { SpeechFetchLike } from './groq-stt'
+import { ParakeetOnnxRunner } from './parakeet-daemon'
+import { ParakeetDownloader } from './parakeet-downloader'
+import { resampleAudioTo16k, SpeechService } from './speech-service'
+
+const tempDirs: string[] = []
+
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  tempDirs.push(dir)
+  return dir
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' }
+  })
+}
+
+function installFakeParakeetModel(downloader: ParakeetDownloader): void {
+  const modelDir = downloader.getModelDir()
+  mkdirSync(modelDir, { recursive: true })
+  writeFileSync(join(modelDir, 'encoder-model.int8.onnx'), 'onnx')
+}
+
+interface SpeechHarness {
+  dir: string
+  settingsStore: SettingsStore
+  keyStore: ProviderKeyStore
+  downloader: ParakeetDownloader
+  runner: ParakeetOnnxRunner
+  setDaemonRunning: (running: boolean) => void
+  startDaemonSpy: ReturnType<typeof vi.spyOn>
+  stopDaemonSpy: ReturnType<typeof vi.spyOn>
+  transcribeWavSpy: ReturnType<typeof vi.spyOn>
+  onNotReadyNotice: ReturnType<typeof vi.fn<(message: string) => void>>
+  onRequireSpeechSetup: ReturnType<typeof vi.fn<() => void>>
+  service: SpeechService
+}
+
+function makeHarness(options: { fetch?: SpeechFetchLike } = {}): SpeechHarness {
+  const dir = makeTempDir('kestrel-speech-svc-')
+  const settingsStore = new SettingsStore(join(dir, 'settings.json'))
+  const keyStore = new ProviderKeyStore(join(dir, 'provider-keys.json'), {
+    encrypt: (plain) => Buffer.from(plain, 'utf8').toString('base64'),
+    decrypt: (cipher) => Buffer.from(cipher, 'base64').toString('utf8')
+  })
+  const downloader = new ParakeetDownloader({
+    modelsRoot: join(dir, 'models'),
+    expectedSize: 1024,
+    expectedSha256: ''
+  })
+  const runner = new ParakeetOnnxRunner({
+    binaryPaths: {
+      parakeetCliPath: join(dir, 'parakeet-cli.exe'),
+      onnxruntimePath: join(dir, 'onnxruntime.dll'),
+      libPath: dir
+    }
+  })
+
+  let daemonRunning = false
+  vi.spyOn(runner.daemon, 'isRunning').mockImplementation(() => daemonRunning)
+  const startDaemonSpy = vi.spyOn(runner, 'startDaemon').mockImplementation(async () => {
+    daemonRunning = true
+  })
+  const stopDaemonSpy = vi.spyOn(runner, 'stopDaemon').mockImplementation(async () => {
+    daemonRunning = false
+  })
+  const transcribeWavSpy = vi.spyOn(runner, 'transcribeWav').mockResolvedValue('parakeet result')
+
+  const onNotReadyNotice = vi.fn<(message: string) => void>()
+  const onRequireSpeechSetup = vi.fn<() => void>()
+
+  const service = new SpeechService({
+    settingsStore,
+    keyStore,
+    downloader,
+    parakeetRunner: runner,
+    fetch: options.fetch,
+    onNotReadyNotice,
+    onRequireSpeechSetup
+  })
+
+  return {
+    dir,
+    settingsStore,
+    keyStore,
+    downloader,
+    runner,
+    setDaemonRunning: (running: boolean) => {
+      daemonRunning = running
+    },
+    startDaemonSpy,
+    stopDaemonSpy,
+    transcribeWavSpy,
+    onNotReadyNotice,
+    onRequireSpeechSetup,
+    service
+  }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+describe('SpeechService readiness and prompting', () => {
+  it('reports readiness accurately and prompts setup when no active model is ready', () => {
+    const h = makeHarness()
+
+    expect(h.service.isReady()).toBe(false)
+    expect(h.service.ensureReadyOrPrompt()).toBe(false)
+    expect(h.onNotReadyNotice).toHaveBeenCalledWith('No speech model ready')
+    expect(h.onRequireSpeechSetup).toHaveBeenCalledTimes(1)
+
+    h.keyStore.setKey('speech:whisper-large-v3-turbo-groq', 'gsk_turbo_12345')
+    h.settingsStore.save({
+      speech: {
+        activeModelId: 'whisper-large-v3-turbo-groq',
+        customServer: { baseUrl: '', model: '', configured: false }
+      }
+    })
+
+    expect(h.service.isReady()).toBe(true)
+    expect(h.service.ensureReadyOrPrompt()).toBe(true)
+    expect(h.onNotReadyNotice).toHaveBeenCalledTimes(1)
+    expect(h.onRequireSpeechSetup).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('SpeechService Groq keys, model selection, and disconnection', () => {
+  it('stores manual Groq keys in separate model slots and supports reuseSavedGroqKey', async () => {
+    const h = makeHarness()
+    h.setDaemonRunning(true)
+
+    const statuses: SpeechProviderStatus[] = []
+    h.service.onStatusChange((status) => statuses.push(status))
+
+    expect(
+      h.service.saveGroqKey({ modelId: 'whisper-large-v3-turbo-groq', apiKey: '   ' })
+    ).toMatchObject({ ok: false, error: 'Groq API key is required.' })
+
+    // Missing reusable key fails cleanly and ignores custom-server key
+    h.keyStore.setKey('speech:custom-server', 'custom_secret')
+    expect(
+      h.service.saveGroqKey({ modelId: 'whisper-large-v3-turbo-groq', reuseSavedGroqKey: true })
+    ).toMatchObject({ ok: false, error: 'No saved Groq API key found.' })
+
+    const saveTurbo = h.service.saveGroqKey({
+      modelId: 'whisper-large-v3-turbo-groq',
+      apiKey: '  gsk_turbo_11112222  '
+    })
+    expect(saveTurbo.ok).toBe(true)
+    expect(h.keyStore.getKey('speech:whisper-large-v3-turbo-groq')).toBe('gsk_turbo_11112222')
+    expect(h.keyStore.getKey('speech:whisper-large-v3-groq')).toBeNull()
+    expect(h.service.getActiveModelId()).toBe('whisper-large-v3-turbo-groq')
+    expect(h.stopDaemonSpy).toHaveBeenCalledTimes(1)
+
+    // Reuse saved key from Turbo slot into Whisper v3 slot without activating
+    const reuseV3 = h.service.saveGroqKey({
+      modelId: 'whisper-large-v3-groq',
+      reuseSavedGroqKey: true,
+      activate: false
+    })
+    expect(reuseV3.ok).toBe(true)
+    expect(h.keyStore.getKey('speech:whisper-large-v3-groq')).toBe('gsk_turbo_11112222')
+    expect(h.service.getActiveModelId()).toBe('whisper-large-v3-turbo-groq')
+    expect(statuses.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('starts and stops the Parakeet daemon when switching active models', async () => {
+    const h = makeHarness()
+    expect(await h.service.selectModel('parakeet-tdt-0.6b-v2')).toMatchObject({
+      ok: false,
+      error: 'Selected speech model is not configured or downloaded.'
+    })
+
+    installFakeParakeetModel(h.downloader)
+    h.keyStore.setKey('speech:whisper-large-v3-turbo-groq', 'gsk_turbo_9999')
+
+    const selectParakeet = await h.service.selectModel('parakeet-tdt-0.6b-v2')
+    expect(selectParakeet.ok).toBe(true)
+    expect(h.service.getActiveModelId()).toBe('parakeet-tdt-0.6b-v2')
+    expect(h.startDaemonSpy).toHaveBeenCalledWith(h.downloader.getModelDir())
+
+    const selectGroq = await h.service.selectModel('whisper-large-v3-turbo-groq')
+    expect(selectGroq.ok).toBe(true)
+    expect(h.service.getActiveModelId()).toBe('whisper-large-v3-turbo-groq')
+    expect(h.stopDaemonSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('disconnects providers, clears credentials, and switches to fallback when ready', async () => {
+    const h = makeHarness()
+    installFakeParakeetModel(h.downloader)
+    h.keyStore.setKey('speech:whisper-large-v3-turbo-groq', 'gsk_turbo_1')
+    h.keyStore.setKey('speech:whisper-large-v3-groq', 'gsk_v3_2')
+    h.keyStore.setKey('speech:custom-server', 'sk_custom_3')
+    h.settingsStore.save({
+      speech: {
+        activeModelId: 'whisper-large-v3-turbo-groq',
+        customServer: { baseUrl: 'http://127.0.0.1:52625', model: '', configured: true }
+      }
+    })
+
+    // Disconnect active Groq Turbo with Parakeet fallback -> clears only Turbo key and starts daemon
+    const res1 = await h.service.disconnectProvider({
+      modelId: 'whisper-large-v3-turbo-groq',
+      fallbackModelId: 'parakeet-tdt-0.6b-v2'
+    })
+    expect(res1.ok).toBe(true)
+    expect(h.keyStore.getKey('speech:whisper-large-v3-turbo-groq')).toBeNull()
+    expect(h.keyStore.getKey('speech:whisper-large-v3-groq')).toBe('gsk_v3_2')
+    expect(h.service.getActiveModelId()).toBe('parakeet-tdt-0.6b-v2')
+    expect(h.startDaemonSpy).toHaveBeenCalledTimes(1)
+
+    // Disconnect custom-server while Parakeet stays active -> clears customServer & key
+    const res2 = await h.service.disconnectProvider({ modelId: 'custom-server' })
+    expect(res2.ok).toBe(true)
+    expect(h.keyStore.getKey('speech:custom-server')).toBeNull()
+    expect(h.settingsStore.load().speech.customServer).toEqual({
+      baseUrl: '',
+      model: '',
+      configured: false
+    })
+    expect(h.service.getActiveModelId()).toBe('parakeet-tdt-0.6b-v2')
+
+    // Disconnect Parakeet with no fallback -> stops daemon and sets activeModelId to null
+    const res3 = await h.service.disconnectProvider({
+      modelId: 'parakeet-tdt-0.6b-v2',
+      fallbackModelId: null
+    })
+    expect(res3.ok).toBe(true)
+    expect(h.stopDaemonSpy).toHaveBeenCalled()
+    expect(h.service.getActiveModelId()).toBeNull()
+  })
+})
+
+describe('SpeechService Parakeet download, cancel, and delete', () => {
+  it('emits download progress and completion, activates Parakeet, and supports delete', async () => {
+    const h = makeHarness()
+    const progressEvents: ParakeetDownloadProgressPayload[] = []
+    const completeEvents: ParakeetDownloadCompletePayload[] = []
+    h.service.onDownloadProgress((p) => progressEvents.push(p))
+    h.service.onDownloadComplete((p) => completeEvents.push(p))
+
+    vi.spyOn(h.downloader, 'download').mockImplementation(async (onProgress) => {
+      onProgress?.({
+        modelId: 'parakeet-tdt-0.6b-v2',
+        downloaded: 512,
+        total: 1024,
+        progress: 50,
+        downloadedMB: '0.5',
+        totalMB: '1.0'
+      })
+      installFakeParakeetModel(h.downloader)
+      return h.downloader.getModelDir()
+    })
+
+    const startRes = await h.service.startParakeetDownload()
+    expect(startRes.ok).toBe(true)
+    await h.service.waitForDownload()
+
+    expect(progressEvents).toHaveLength(1)
+    expect(progressEvents[0].progress).toBe(50)
+    expect(completeEvents).toHaveLength(1)
+    expect(completeEvents[0].status.parakeet.downloaded).toBe(true)
+    expect(h.service.getActiveModelId()).toBe('parakeet-tdt-0.6b-v2')
+    expect(h.startDaemonSpy).toHaveBeenCalledTimes(1)
+
+    const delRes = await h.service.deleteParakeetModel()
+    expect(delRes.ok).toBe(true)
+    expect(h.stopDaemonSpy).toHaveBeenCalledTimes(1)
+    expect(h.downloader.isDownloaded()).toBe(false)
+    expect(h.service.getActiveModelId()).toBeNull()
+  })
+
+  it('emits cancelled download error on cancelParakeetDownload', async () => {
+    const h = makeHarness()
+    const errorEvents: ParakeetDownloadErrorPayload[] = []
+    h.service.onDownloadError((p) => errorEvents.push(p))
+
+    let rejectDownload: ((err: Error) => void) | null = null
+    vi.spyOn(h.downloader, 'download').mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectDownload = reject
+        })
+    )
+    const cancelSpy = vi.spyOn(h.downloader, 'cancel').mockImplementation(() => {
+      rejectDownload?.(new Error('Download cancelled'))
+      return true
+    })
+
+    await h.service.startParakeetDownload()
+    const cancelRes = h.service.cancelParakeetDownload()
+    await h.service.waitForDownload()
+
+    expect(cancelRes.ok).toBe(true)
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
+    expect(errorEvents).toHaveLength(1)
+    expect(errorEvents[0]).toMatchObject({
+      modelId: 'parakeet-tdt-0.6b-v2',
+      error: 'Download cancelled',
+      cancelled: true
+    })
+  })
+})
+
+describe('SpeechService testAndSaveCustomServer', () => {
+  it('validates server URL, rejects mismatched model IDs, and saves valid configs', async () => {
+    const fetchMock = vi.fn<SpeechFetchLike>()
+    const h = makeHarness({ fetch: fetchMock })
+
+    expect(
+      await h.service.testAndSaveCustomServer({ baseUrl: '  ', model: '' })
+    ).toMatchObject({ ok: false, error: 'Server URL is required.' })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // Server exposes a different model ID than what user typed -> reject without saving
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        data: [{ id: '.nemotron-speech-streaming-en-0.6b.q8_0.gguf' }]
+      })
+    )
+    const rejected = await h.service.testAndSaveCustomServer({
+      baseUrl: 'http://127.0.0.1:52625/',
+      model: 'Local',
+      apiKey: 'sk-should-not-save'
+    })
+    expect(rejected.ok).toBe(false)
+    expect(rejected.error).toContain('Local')
+    expect(rejected.error).toContain('.nemotron-speech-streaming-en-0.6b.q8_0.gguf')
+    expect(h.settingsStore.load().speech.customServer.configured).toBe(false)
+    expect(h.service.getActiveModelId()).toBeNull()
+    expect(h.keyStore.getKey('speech:custom-server')).toBeNull()
+
+    // Blank model (single-model server) succeeds and stores config + optional key
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        data: [{ id: '.nemotron-speech-streaming-en-0.6b.q8_0.gguf' }]
+      })
+    )
+    const saved = await h.service.testAndSaveCustomServer({
+      baseUrl: 'http://127.0.0.1:52625/',
+      model: '   ',
+      apiKey: 'sk-custom-saved'
+    })
+    expect(saved.ok).toBe(true)
+    expect(h.service.getActiveModelId()).toBe('custom-server')
+    expect(h.settingsStore.load().speech.customServer).toEqual({
+      baseUrl: 'http://127.0.0.1:52625',
+      model: '',
+      configured: true
+    })
+    expect(h.keyStore.getKey('speech:custom-server')).toBe('sk-custom-saved')
+  })
+})
+
+describe('SpeechService createLiveTranscriber', () => {
+  it('resamples 48 kHz audio to 16 kHz and routes WAV to Parakeet, Groq, and Custom Server', async () => {
+    const resampled = resampleAudioTo16k(new Float32Array(480), 48_000)
+    expect(resampled.length).toBe(160)
+
+    const seenUrls: string[] = []
+    const fetchMock: SpeechFetchLike = async (url, init) => {
+      seenUrls.push(url)
+      if (url.includes('groq.com')) {
+        return jsonResponse({ text: '  groq   hello  ' })
+      }
+      if (url.endsWith('/models')) {
+        return jsonResponse({ data: [{ id: 'whisper-large-v3' }] })
+      }
+      const form = init?.body as FormData
+      const file = form.get('file') as File
+      const wav = new Uint8Array(await file.arrayBuffer())
+      // Verify 16 kHz sample rate in WAV header (bytes 24..27 little-endian)
+      const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength)
+      expect(view.getUint32(24, true)).toBe(16_000)
+      return jsonResponse({ text: '  custom   transcript\n' })
+    }
+
+    const h = makeHarness({ fetch: fetchMock })
+    const transcriber = h.service.createLiveTranscriber()
+    expect(transcriber.isReady()).toBe(false)
+
+    // 1. Parakeet route
+    installFakeParakeetModel(h.downloader)
+    await h.service.selectModel('parakeet-tdt-0.6b-v2')
+    expect(transcriber.isReady()).toBe(true)
+
+    const turn1 = transcriber.startTurn()
+    turn1.push(new Float32Array(4_800).fill(0.2), 48_000)
+    await expect(turn1.finish()).resolves.toMatchObject({
+      text: 'parakeet result',
+      provider: 'parakeet-tdt-0.6b-v2'
+    })
+    expect(h.transcribeWavSpy).toHaveBeenCalledTimes(1)
+
+    // 2. Groq route
+    h.service.saveGroqKey({ modelId: 'whisper-large-v3-turbo-groq', apiKey: 'gsk_live_key' })
+    const turn2 = transcriber.startTurn()
+    const tone48k = new Float32Array(4_800)
+    for (let i = 0; i < tone48k.length; i += 1) {
+      tone48k[i] = i % 2 === 0 ? 0.3 : -0.3
+    }
+    turn2.push(tone48k, 48_000)
+    await expect(turn2.finish()).resolves.toMatchObject({
+      text: 'groq hello',
+      provider: 'whisper-large-v3-turbo-groq'
+    })
+
+    // 3. Custom server route
+    await h.service.testAndSaveCustomServer({
+      baseUrl: 'http://127.0.0.1:52625',
+      model: 'whisper-large-v3'
+    })
+    const turn3 = transcriber.startTurn()
+    turn3.push(tone48k, 48_000)
+    await expect(turn3.finish()).resolves.toMatchObject({
+      text: 'custom transcript',
+      provider: 'custom-server'
+    })
+    expect(seenUrls).toEqual([
+      'https://api.groq.com/openai/v1/audio/transcriptions',
+      'http://127.0.0.1:52625/v1/models',
+      'http://127.0.0.1:52625/v1/audio/transcriptions'
+    ])
+
+    // 4. Empty audio & cancellation
+    const emptyTurn = transcriber.startTurn()
+    await expect(emptyTurn.finish()).resolves.toMatchObject({ text: '' })
+
+    const cancelledTurn = transcriber.startTurn()
+    cancelledTurn.push(tone48k, 48_000)
+    cancelledTurn.cancel()
+    await expect(cancelledTurn.finish()).resolves.toMatchObject({ text: '' })
+  })
+})
