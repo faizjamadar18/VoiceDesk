@@ -15,9 +15,30 @@ export const HOTKEY_LABEL = hotkeyLabel(HOTKEY)
 
 export type AsrMode = 'nemo' | 'fake'
 
+export const WHISPER_LOCAL_SPEECH_MODEL_IDS = [
+  'tiny.en',
+  'base.en',
+  'small.en',
+  'medium.en'
+] as const
+
+export type WhisperLocalSpeechModelId = (typeof WHISPER_LOCAL_SPEECH_MODEL_IDS)[number]
+
+/** True when `value` is one of the supported local Whisper English model ids. */
+export function isWhisperLocalSpeechModelId(value: unknown): value is WhisperLocalSpeechModelId {
+  return (
+    typeof value === 'string' &&
+    (WHISPER_LOCAL_SPEECH_MODEL_IDS as readonly string[]).includes(value)
+  )
+}
+
 export const LOCAL_SPEECH_MODEL_IDS = [
   'parakeet-tdt-0.6b-v2',
-  'nemotron-streaming-en'
+  'nemotron-streaming-en',
+  'medium.en',
+  'small.en',
+  'base.en',
+  'tiny.en'
 ] as const
 
 export type LocalSpeechModelId = (typeof LOCAL_SPEECH_MODEL_IDS)[number]
@@ -32,6 +53,10 @@ export function isLocalSpeechModelId(value: unknown): value is LocalSpeechModelI
 export const SPEECH_MODEL_IDS = [
   'parakeet-tdt-0.6b-v2',
   'nemotron-streaming-en',
+  'medium.en',
+  'small.en',
+  'base.en',
+  'tiny.en',
   'whisper-large-v3-turbo-groq',
   'whisper-large-v3-groq',
   'custom-server'
