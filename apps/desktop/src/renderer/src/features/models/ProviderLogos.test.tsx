@@ -10,6 +10,7 @@ import {
   PlusBoxIcon,
   PROVIDER_LOGO_META,
   ProviderLogo,
+  resolveProviderLogoMeta,
   StopSquareIcon,
   TrashIcon,
   WarnTriangleIcon,
@@ -41,8 +42,7 @@ const REQUIRED_PROVIDERS: ProviderLogoKey[] = [
   'soniox',
   'speechmatics',
   'nvidia',
-  'cohere',
-  'fermion'
+  'cohere'
 ]
 
 const DARK_INVERT_KEYS: ProviderLogoKey[] = [
@@ -60,7 +60,7 @@ const DARK_INVERT_KEYS: ProviderLogoKey[] = [
 ]
 
 describe('ProviderLogos', () => {
-  it('resolves and renders all required Vowen provider logos including PNGs and SVGs', () => {
+  it('resolves and renders all required provider logos including PNGs and SVGs', () => {
     for (const key of REQUIRED_PROVIDERS) {
       const meta = PROVIDER_LOGO_META[key]
       expect(meta).toBeDefined()
@@ -73,7 +73,7 @@ describe('ProviderLogos', () => {
     }
   })
 
-  it('applies Vowen dark-mode filter classes for monochrome and AWS logos', () => {
+  it('applies dark-mode filter classes for monochrome and AWS logos', () => {
     for (const key of DARK_INVERT_KEYS) {
       const html = renderToStaticMarkup(<ProviderLogo provider={key} variant="modal" />)
       expect(html).toContain('vx-logo-dark-invert')
@@ -97,7 +97,7 @@ describe('ProviderLogos', () => {
     expect(html).toContain('>U<')
   })
 
-  it('renders Vowen UI micro-icons and tags', () => {
+  it('renders UI micro-icons and tags', () => {
     const html = renderToStaticMarkup(
       <div>
         <ActiveCheckTag />
@@ -117,5 +117,9 @@ describe('ProviderLogos', () => {
     expect(html).toContain('vx-pro-tag')
     expect(html).toContain('>Pro<')
     expect(html).toContain('viewBox="0 0 10 10"')
+  })
+
+  it('does not resolve removed parakeet-phonon-2 model id', () => {
+    expect(resolveProviderLogoMeta('parakeet-phonon-2')).toBeNull()
   })
 })

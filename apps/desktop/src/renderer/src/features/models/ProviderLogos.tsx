@@ -11,7 +11,6 @@ import customServerLogo from '../../assets/model-logos/custom-server.svg'
 import deepgramLogo from '../../assets/model-logos/deepgram.svg'
 import deepseekLogo from '../../assets/model-logos/deepseek.svg'
 import elevenlabsLogo from '../../assets/model-logos/elevenlabs.svg'
-import fermionLogo from '../../assets/model-logos/fermion.svg'
 import githubLogo from '../../assets/model-logos/github.svg'
 import gmailLogo from '../../assets/model-logos/gmail.svg'
 import googleLogo from '../../assets/model-logos/google.svg'
@@ -52,7 +51,6 @@ export type ProviderLogoKey =
   | 'speechmatics'
   | 'nvidia'
   | 'cohere'
-  | 'fermion'
   | 'vercel'
   | 'github'
   | 'gmail'
@@ -223,13 +221,6 @@ const COHERE_META: ProviderLogoMeta = {
   filename: 'cohere.svg'
 }
 
-const FERMION_META: ProviderLogoMeta = {
-  key: 'fermion',
-  label: 'Fermion',
-  src: fermionLogo,
-  filename: 'fermion.svg'
-}
-
 const VERCEL_META: ProviderLogoMeta = {
   key: 'vercel',
   label: 'Vercel',
@@ -287,7 +278,6 @@ export const PROVIDER_LOGO_META: Record<ProviderLogoKey, ProviderLogoMeta> = {
   speechmatics: SPEECHMATICS_META,
   nvidia: NVIDIA_META,
   cohere: COHERE_META,
-  fermion: FERMION_META,
   vercel: VERCEL_META,
   github: GITHUB_META,
   gmail: GMAIL_META,
@@ -307,7 +297,6 @@ const SPEECH_MODEL_TO_LOGO_KEY: Record<string, ProviderLogoKey> = {
   'large-v3-turbo': 'openai',
   'parakeet-tdt-0.6b': 'nvidia',
   'parakeet-tdt-0.6b-v2': 'nvidia',
-  'parakeet-phonon-2': 'fermion',
   'parakeet-ultra': 'nvidia',
   'parakeet-tdt-0.6b-ja': 'nvidia',
   'parakeet-ctc-0.6b-zh-cn': 'nvidia',
