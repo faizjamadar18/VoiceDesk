@@ -46,6 +46,44 @@ export const DEFAULT_SPEECH_STATUS: SpeechProviderStatus = {
     sizeMB: 667,
     error: null
   },
+  whisper: {
+    'tiny.en': {
+      downloaded: false,
+      downloading: false,
+      progress: 0,
+      downloadedMB: '0.0',
+      totalMB: '74.1',
+      sizeMB: 74,
+      error: null
+    },
+    'base.en': {
+      downloaded: false,
+      downloading: false,
+      progress: 0,
+      downloadedMB: '0.0',
+      totalMB: '141.1',
+      sizeMB: 141,
+      error: null
+    },
+    'small.en': {
+      downloaded: false,
+      downloading: false,
+      progress: 0,
+      downloadedMB: '0.0',
+      totalMB: '465.0',
+      sizeMB: 465,
+      error: null
+    },
+    'medium.en': {
+      downloaded: false,
+      downloading: false,
+      progress: 0,
+      downloadedMB: '0.0',
+      totalMB: '1462.7',
+      sizeMB: 1463,
+      error: null
+    }
+  },
   groqTurbo: {
     configured: false,
     maskedKey: null
