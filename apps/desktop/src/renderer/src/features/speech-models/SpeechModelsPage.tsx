@@ -7,6 +7,8 @@ import {
   type LocalSpeechDownloadErrorPayload,
   type LocalSpeechDownloadProgressPayload,
   type LocalSpeechModelId,
+  type LocalSpeechModelStatus,
+  type SpeechActionResult,
   type SpeechModelId,
   type SpeechProviderStatus
 } from '../../../../shared/types'
@@ -268,10 +270,11 @@ const ENGLISH_LOCAL_MODELS: LocalSpeechModelSpec[] = [
   {
     id: 'medium.en',
     name: 'Medium',
-    sizeLabel: '1.4 GB',
+    sizeLabel: '1463 MB',
     description: 'High accuracy English transcription.',
     languages: 'English-only',
-    logoProvider: 'openai'
+    logoProvider: 'openai',
+    wired: true
   },
   {
     id: 'small.en',
@@ -279,7 +282,8 @@ const ENGLISH_LOCAL_MODELS: LocalSpeechModelSpec[] = [
     sizeLabel: '465 MB',
     description: 'Professional English transcription.',
     languages: 'English-only',
-    logoProvider: 'openai'
+    logoProvider: 'openai',
+    wired: true
   },
   {
     id: 'base.en',
@@ -287,7 +291,8 @@ const ENGLISH_LOCAL_MODELS: LocalSpeechModelSpec[] = [
     sizeLabel: '141 MB',
     description: 'General English use.',
     languages: 'English-only',
-    logoProvider: 'openai'
+    logoProvider: 'openai',
+    wired: true
   },
   {
     id: 'tiny.en',
@@ -295,9 +300,49 @@ const ENGLISH_LOCAL_MODELS: LocalSpeechModelSpec[] = [
     sizeLabel: '74 MB',
     description: 'Quick English transcription.',
     languages: 'English-only',
-    logoProvider: 'openai'
+    logoProvider: 'openai',
+    wired: true
   }
 ]
+
+function getLocalSpeechModelStatus(
+  status: SpeechProviderStatus,
+  modelId: LocalSpeechModelId
+): LocalSpeechModelStatus {
+  if (modelId === 'parakeet-tdt-0.6b-v2') return status.parakeet
+  if (modelId === 'nemotron-streaming-en') return status.nemotron
+  return status.whisper[modelId]
+}
+
+function updateLocalSpeechModelStatus(
+  status: SpeechProviderStatus,
+  modelId: LocalSpeechModelId,
+  updater: (current: LocalSpeechModelStatus) => LocalSpeechModelStatus
+): SpeechProviderStatus {
+  if (modelId === 'parakeet-tdt-0.6b-v2') {
+    return { ...status, parakeet: updater(status.parakeet) }
+  }
+  if (modelId === 'nemotron-streaming-en') {
+    return { ...status, nemotron: updater(status.nemotron) }
+  }
+  return {
+    ...status,
+    whisper: {
+      ...status.whisper,
+      [modelId]: updater(status.whisper[modelId])
+    }
+  }
+}
+
+function invokeLocalSpeechAction(
+  modelId: LocalSpeechModelId,
+  localAction: ((id: LocalSpeechModelId) => Promise<SpeechActionResult>) | undefined,
+  parakeetFallback: (() => Promise<SpeechActionResult>) | undefined
+): Promise<SpeechActionResult> | undefined {
+  if (localAction) return localAction(modelId)
+  if (modelId === 'parakeet-tdt-0.6b-v2') return parakeetFallback?.()
+  return undefined
+}
 
 function activateOnEnterOrSpace(event: KeyboardEvent<HTMLElement>, action: () => void): void {
   if (event.key === 'Enter' || event.key === ' ') {
@@ -666,19 +711,17 @@ export function SpeechModelsPage({
 
     const applyProgress = (payload: LocalSpeechDownloadProgressPayload): void => {
       if (cancelled) return
-      const key = payload.modelId === 'parakeet-tdt-0.6b-v2' ? 'parakeet' : 'nemotron'
-      setStatus((prev) => ({
-        ...prev,
-        [key]: {
-          ...prev[key],
+      setStatus((prev) =>
+        updateLocalSpeechModelStatus(prev, payload.modelId, (current) => ({
+          ...current,
           downloaded: false,
           downloading: true,
           progress: payload.progress,
           downloadedMB: payload.downloadedMB,
           totalMB: payload.totalMB,
           error: null
-        }
-      }))
+        }))
+      )
     }
 
     const applyComplete = (payload: { status: SpeechProviderStatus }): void => {
@@ -688,15 +731,13 @@ export function SpeechModelsPage({
 
     const applyError = (payload: LocalSpeechDownloadErrorPayload): void => {
       if (cancelled) return
-      const key = payload.modelId === 'parakeet-tdt-0.6b-v2' ? 'parakeet' : 'nemotron'
-      setStatus({
-        ...payload.status,
-        [key]: {
-          ...payload.status[key],
+      setStatus(
+        updateLocalSpeechModelStatus(payload.status, payload.modelId, (current) => ({
+          ...current,
           downloading: false,
-          error: payload.cancelled ? null : (payload.status[key].error ?? payload.error)
-        }
-      })
+          error: payload.cancelled ? null : (current.error ?? payload.error)
+        }))
+      )
     }
 
     const hasLocalEvents = Boolean(window.kestrel?.onLocalSpeechDownloadProgress)
@@ -741,11 +782,11 @@ export function SpeechModelsPage({
     setActionError(null)
     setConfirmingDeleteModelId(null)
     try {
-      const result = window.kestrel?.startLocalSpeechDownload
-        ? await window.kestrel.startLocalSpeechDownload(modelId)
-        : modelId === 'parakeet-tdt-0.6b-v2'
-          ? await window.kestrel?.startParakeetDownload?.()
-          : undefined
+      const result = await invokeLocalSpeechAction(
+        modelId,
+        window.kestrel?.startLocalSpeechDownload,
+        window.kestrel?.startParakeetDownload
+      )
       if (!result) return
       if (!result.ok) {
         setActionError(result.error ?? `Failed to start ${displayName} download.`)
@@ -763,11 +804,11 @@ export function SpeechModelsPage({
   ): Promise<void> => {
     setActionError(null)
     try {
-      const result = window.kestrel?.cancelLocalSpeechDownload
-        ? await window.kestrel.cancelLocalSpeechDownload(modelId)
-        : modelId === 'parakeet-tdt-0.6b-v2'
-          ? await window.kestrel?.cancelParakeetDownload?.()
-          : undefined
+      const result = await invokeLocalSpeechAction(
+        modelId,
+        window.kestrel?.cancelLocalSpeechDownload,
+        window.kestrel?.cancelParakeetDownload
+      )
       if (!result) return
       setStatus(result.status)
     } catch (err) {
@@ -784,11 +825,11 @@ export function SpeechModelsPage({
     setActionError(null)
     setDeletingModelId(modelId)
     try {
-      const result = window.kestrel?.deleteLocalSpeechModel
-        ? await window.kestrel.deleteLocalSpeechModel(modelId)
-        : modelId === 'parakeet-tdt-0.6b-v2'
-          ? await window.kestrel?.deleteParakeetModel?.()
-          : undefined
+      const result = await invokeLocalSpeechAction(
+        modelId,
+        window.kestrel?.deleteLocalSpeechModel,
+        window.kestrel?.deleteParakeetModel
+      )
       if (!result) return
       if (!result.ok) {
         setActionError(result.error ?? `Failed to delete ${displayName}.`)
@@ -811,20 +852,6 @@ export function SpeechModelsPage({
       logoProvider: spec.logoProvider,
       details: [
         { label: 'Languages', value: spec.languages },
-        { label: 'Status', value: 'Coming soon' }
-      ]
-    })
-  }
-
-  const openLocalComingSoon = (spec: LocalSpeechModelSpec): void => {
-    setComingSoonModal({
-      title: spec.name,
-      subtitle: spec.description,
-      description: `${spec.name} local transcription downloads will be available in a future update. Parakeet V2 and Nemotron EN are ready to download today.`,
-      logoProvider: spec.logoProvider,
-      details: [
-        { label: 'Size', value: spec.sizeLabel },
-        { label: 'Language', value: spec.languages },
         { label: 'Status', value: 'Coming soon' }
       ]
     })
@@ -860,7 +887,7 @@ export function SpeechModelsPage({
     })
   }
 
-  const { parakeet, nemotron, groqTurbo, groqV3, customServer, activeModelId } = status
+  const { groqTurbo, groqV3, customServer, activeModelId } = status
 
   const customServerMeta = customServer.configured
     ? customServer.model
@@ -871,62 +898,36 @@ export function SpeechModelsPage({
   const renderLocalList = (models: LocalSpeechModelSpec[]): JSX.Element => (
     <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
       {models.map((spec, index) => {
+        if (!spec.wired || !isLocalSpeechModelId(spec.id)) return null
         const showSeparator = index < models.length - 2
-        if (spec.wired && isLocalSpeechModelId(spec.id)) {
-          const modelId = spec.id
-          const localStatus = modelId === 'parakeet-tdt-0.6b-v2' ? parakeet : nemotron
-          const fallbackSizeMB = modelId === 'parakeet-tdt-0.6b-v2' ? 451 : 667
-          const sizeMB = localStatus.sizeMB || fallbackSizeMB
-          const active = localStatus.downloaded && activeModelId === modelId
-
-          return (
-            <LocalSpeechCard
-              key={spec.id}
-              spec={spec}
-              sizeLabel={`${sizeMB} MB`}
-              downloaded={localStatus.downloaded}
-              downloading={localStatus.downloading}
-              active={active}
-              progress={localStatus.progress}
-              downloadedMB={localStatus.downloadedMB}
-              totalMB={localStatus.totalMB}
-              error={localStatus.error}
-              confirmingDelete={confirmingDeleteModelId === modelId}
-              isDeleting={deletingModelId === modelId}
-              isDarkMode={isDarkMode}
-              showSeparator={showSeparator}
-              onSelect={() => void handleSelectModel(modelId)}
-              onDownload={() => void handleStartLocalDownload(modelId, spec.name)}
-              onCancelDownload={() => void handleCancelLocalDownload(modelId, spec.name)}
-              onRequestDelete={() => setConfirmingDeleteModelId(modelId)}
-              onCancelDelete={() => setConfirmingDeleteModelId(null)}
-              onConfirmDelete={() => void handleDeleteLocalModel(modelId, spec.name)}
-            />
-          )
-        }
+        const modelId = spec.id
+        const localStatus = getLocalSpeechModelStatus(status, modelId)
+        const fallbackSizeMB = getLocalSpeechModelStatus(DEFAULT_SPEECH_STATUS, modelId).sizeMB
+        const sizeMB = localStatus.sizeMB || fallbackSizeMB
+        const active = localStatus.downloaded && activeModelId === modelId
 
         return (
           <LocalSpeechCard
             key={spec.id}
             spec={spec}
-            sizeLabel={spec.sizeLabel}
-            downloaded={false}
-            downloading={false}
-            active={false}
-            progress={0}
-            downloadedMB="0.0"
-            totalMB="0.0"
-            error={null}
-            confirmingDelete={false}
-            isDeleting={false}
+            sizeLabel={`${sizeMB} MB`}
+            downloaded={localStatus.downloaded}
+            downloading={localStatus.downloading}
+            active={active}
+            progress={localStatus.progress}
+            downloadedMB={localStatus.downloadedMB}
+            totalMB={localStatus.totalMB}
+            error={localStatus.error}
+            confirmingDelete={confirmingDeleteModelId === modelId}
+            isDeleting={deletingModelId === modelId}
             isDarkMode={isDarkMode}
             showSeparator={showSeparator}
-            onSelect={() => openLocalComingSoon(spec)}
-            onDownload={() => openLocalComingSoon(spec)}
-            onCancelDownload={() => {}}
-            onRequestDelete={() => {}}
-            onCancelDelete={() => {}}
-            onConfirmDelete={() => {}}
+            onSelect={() => void handleSelectModel(modelId)}
+            onDownload={() => void handleStartLocalDownload(modelId, spec.name)}
+            onCancelDownload={() => void handleCancelLocalDownload(modelId, spec.name)}
+            onRequestDelete={() => setConfirmingDeleteModelId(modelId)}
+            onCancelDelete={() => setConfirmingDeleteModelId(null)}
+            onConfirmDelete={() => void handleDeleteLocalModel(modelId, spec.name)}
           />
         )
       })}
