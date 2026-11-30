@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,6 +7,7 @@ import { PassThrough } from 'node:stream'
 import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  extractTarGz,
   PARAKEET_MODEL_ID,
   PARAKEET_ONNX_FOLDER,
   PARAKEET_ONNX_SHA256,
@@ -132,18 +133,16 @@ function createMockHttpGet(behavior: MockRequestBehavior): {
 }
 
 describe('ParakeetDownloader', () => {
-  it('exposes Vowen Parakeet V2 ONNX metadata and resolves inside modelsRoot', () => {
+  it('exposes Parakeet V2 ONNX metadata and resolves inside modelsRoot', () => {
     expect(PARAKEET_MODEL_ID).toBe('parakeet-tdt-0.6b-v2')
     expect(PARAKEET_ONNX_FOLDER).toBe('parakeet-tdt-0.6b-v2-int8')
-    expect(PARAKEET_ONNX_URL).toBe('https://assets.vowen.ai/models/v2/parakeet-tdt-0.6b-v2-int8.tar.gz')
+    expect(PARAKEET_ONNX_URL).toBe('')
     expect(PARAKEET_ONNX_SIZE).toBe(473166028)
     expect(PARAKEET_ONNX_SIZE_MB).toBe(451)
-    expect(PARAKEET_ONNX_SHA256).toBe(
-      'ac9b9429984dd565b25097337a887bb7f0f8ac393573661c651f0e7d31563991'
-    )
+    expect(PARAKEET_ONNX_SHA256).toBe('')
 
     const root = makeTempModelsRoot()
-    const downloader = new ParakeetDownloader({ modelsRoot: root })
+    const downloader = new ParakeetDownloader({ modelsRoot: root, env: {} })
     expect(downloader.getModelsRoot()).toBe(root)
     expect(downloader.getModelDir()).toBe(join(root, 'parakeet-tdt-0.6b-v2-int8'))
     expect(downloader.isDownloaded()).toBe(false)
@@ -156,6 +155,128 @@ describe('ParakeetDownloader', () => {
       sizeMB: 451,
       error: null
     })
+  })
+
+  it('builds Hugging Face resolve URL from shared KESTREL_HF_SPEECH_REPO', () => {
+    const root = makeTempModelsRoot()
+    const fromSlug = new ParakeetDownloader({
+      modelsRoot: root,
+      env: { KESTREL_HF_SPEECH_REPO: 'faiz/kestrel-speech-models' }
+    })
+    expect(fromSlug.getDownloadUrl()).toBe(
+      'https://huggingface.co/faiz/kestrel-speech-models/resolve/main/parakeet-tdt-0.6b-v2-int8.tar.gz'
+    )
+
+    const fromFullUrl = new ParakeetDownloader({
+      modelsRoot: root,
+      env: {
+        KESTREL_HF_SPEECH_REPO: 'https://huggingface.co/faiz/kestrel-speech-models/',
+        KESTREL_HF_SPEECH_REVISION: 'v2'
+      }
+    })
+    expect(fromFullUrl.getDownloadUrl()).toBe(
+      'https://huggingface.co/faiz/kestrel-speech-models/resolve/v2/parakeet-tdt-0.6b-v2-int8.tar.gz'
+    )
+  })
+
+  it('rejects immediately with setup guidance when no download URL is configured', async () => {
+    const root = makeTempModelsRoot()
+    const { httpGet, requests } = createMockHttpGet({
+      onRequest(_url, _headers, res, _req, sendHeaders) {
+        res.statusCode = 200
+        sendHeaders()
+        res.end()
+      }
+    })
+
+    const downloader = new ParakeetDownloader({
+      modelsRoot: root,
+      env: {},
+      httpGet
+    })
+
+    await expect(downloader.download()).rejects.toThrow(/KESTREL_PARAKEET_MODEL_URL/i)
+    expect(requests).toHaveLength(0)
+
+    const placeholderDownloader = new ParakeetDownloader({
+      modelsRoot: root,
+      url: 'https://huggingface.co/<your-username>/parakeet/resolve/main/model.tar.gz',
+      httpGet
+    })
+    await expect(placeholderDownloader.download()).rejects.toThrow(/KESTREL_PARAKEET_MODEL_URL/i)
+    expect(requests).toHaveLength(0)
+  })
+
+  it('reads Hugging Face env settings, sends Bearer token only to initial host, and verifies optional SHA-256', async () => {
+    const root = makeTempModelsRoot()
+    const archive = createTarGz([
+      { path: 'encoder-model.int8.onnx', content: 'hf-encoder' },
+      { path: 'vocab.txt', content: 'hi\n' }
+    ])
+    const expectedSha = sha256Hex(archive)
+
+    const { httpGet, requests } = createMockHttpGet({
+      onRequest(url, _headers, res, _req, sendHeaders) {
+        if (url.startsWith('https://huggingface.co/')) {
+          res.statusCode = 302
+          res.headers = { location: 'https://cdn-lfs.hf.co/signed/model.tar.gz?sig=abc' }
+          sendHeaders()
+          res.end()
+          return
+        }
+        res.statusCode = 200
+        res.headers = { 'content-length': String(archive.length), etag: '"hf-1"' }
+        sendHeaders()
+        res.end(archive)
+      }
+    })
+
+    const downloader = new ParakeetDownloader({
+      modelsRoot: root,
+      env: {
+        KESTREL_PARAKEET_MODEL_URL:
+          'https://huggingface.co/acme/kestrel-models/resolve/main/parakeet-tdt-0.6b-v2-int8.tar.gz',
+        KESTREL_PARAKEET_MODEL_SHA256: expectedSha.toUpperCase(),
+        KESTREL_PARAKEET_MODEL_SIZE: String(archive.length),
+        KESTREL_HF_TOKEN: 'hf_secret_test_token'
+      },
+      httpGet
+    })
+
+    const modelDir = await downloader.download()
+    expect(requests).toHaveLength(2)
+    expect(requests[0].url).toBe(
+      'https://huggingface.co/acme/kestrel-models/resolve/main/parakeet-tdt-0.6b-v2-int8.tar.gz'
+    )
+    expect(requests[0].headers.Authorization).toBe('Bearer hf_secret_test_token')
+    expect(requests[1].url).toBe('https://cdn-lfs.hf.co/signed/model.tar.gz?sig=abc')
+    expect(requests[1].headers.Authorization).toBeUndefined()
+    expect(readFileSync(join(modelDir, 'encoder-model.int8.onnx'), 'utf8')).toBe('hf-encoder')
+  })
+
+  it('downloads and extracts without SHA-256 when expectedSha256 is omitted', async () => {
+    const root = makeTempModelsRoot()
+    const archive = createTarGz([{ path: 'encoder-model.int8.onnx', content: 'no-sha-needed' }])
+
+    const { httpGet } = createMockHttpGet({
+      onRequest(_url, _headers, res, _req, sendHeaders) {
+        res.statusCode = 200
+        res.headers = { 'content-length': String(archive.length) }
+        sendHeaders()
+        res.end(archive)
+      }
+    })
+
+    const downloader = new ParakeetDownloader({
+      modelsRoot: root,
+      url: 'https://huggingface.co/acme/kestrel-models/resolve/main/parakeet.tar.gz',
+      expectedSize: archive.length,
+      expectedSha256: '',
+      httpGet
+    })
+
+    const modelDir = await downloader.download()
+    expect(readFileSync(join(modelDir, 'encoder-model.int8.onnx'), 'utf8')).toBe('no-sha-needed')
   })
 
   it('downloads through redirects, verifies SHA-256, extracts, and unwraps single top-level dir', async () => {
@@ -370,5 +491,30 @@ describe('ParakeetDownloader', () => {
     expect(existsSync(parakeetDir)).toBe(false)
     expect(readFileSync(nemotronPath, 'utf8')).toBe('nemotron-weights')
     expect(downloader.deleteModel()).toBe(false)
+  })
+
+  it('extracts multi-megabyte tar.gz entries without leaking WriteStream error listeners', async () => {
+    const root = makeTempModelsRoot()
+    const payload = randomBytes(2 * 1024 * 1024)
+    const archive = createTarGz([{ path: 'large.onnx', content: payload }])
+    const archivePath = join(root, 'large.tar.gz')
+    const outDir = join(root, 'extracted')
+    writeFileSync(archivePath, archive)
+
+    const warnings: Error[] = []
+    const onWarning = (warning: Error): void => {
+      warnings.push(warning)
+    }
+    process.on('warning', onWarning)
+    try {
+      await extractTarGz(archivePath, outDir)
+      // Give Node warning queue one tick to flush any MaxListenersExceededWarning.
+      await new Promise((r) => setTimeout(r, 20))
+    } finally {
+      process.off('warning', onWarning)
+    }
+
+    expect(warnings.filter((w) => w.name === 'MaxListenersExceededWarning')).toEqual([])
+    expect(readFileSync(join(outDir, 'large.onnx')).equals(payload)).toBe(true)
   })
 })
