@@ -8,6 +8,10 @@ import {
   type KestrelSettings,
   type LanguageModelActionResult,
   type LanguageModelStatus,
+  type LocalSpeechDownloadCompletePayload,
+  type LocalSpeechDownloadErrorPayload,
+  type LocalSpeechDownloadProgressPayload,
+  type LocalSpeechModelId,
   type NotchActivity,
   type NotchAudioPayload,
   type NotchOpenResult,
@@ -189,6 +193,18 @@ const api: KestrelApi = {
     subscribe<ParakeetDownloadCompletePayload>(IPC.parakeetDownloadComplete, callback),
   onParakeetDownloadError: (callback) =>
     subscribe<ParakeetDownloadErrorPayload>(IPC.parakeetDownloadError, callback),
+  startLocalSpeechDownload: (modelId: LocalSpeechModelId) =>
+    ipcRenderer.invoke(IPC.speechLocalStartDownload, modelId) as Promise<SpeechActionResult>,
+  cancelLocalSpeechDownload: (modelId: LocalSpeechModelId) =>
+    ipcRenderer.invoke(IPC.speechLocalCancelDownload, modelId) as Promise<SpeechActionResult>,
+  deleteLocalSpeechModel: (modelId: LocalSpeechModelId) =>
+    ipcRenderer.invoke(IPC.speechLocalDeleteModel, modelId) as Promise<SpeechActionResult>,
+  onLocalSpeechDownloadProgress: (callback) =>
+    subscribe<LocalSpeechDownloadProgressPayload>(IPC.speechLocalDownloadProgress, callback),
+  onLocalSpeechDownloadComplete: (callback) =>
+    subscribe<LocalSpeechDownloadCompletePayload>(IPC.speechLocalDownloadComplete, callback),
+  onLocalSpeechDownloadError: (callback) =>
+    subscribe<LocalSpeechDownloadErrorPayload>(IPC.speechLocalDownloadError, callback),
   getLanguageModelStatus: () =>
     ipcRenderer.invoke(IPC.languageModelGetStatus) as Promise<LanguageModelStatus>,
   connectGroqLanguageModel: (input: ConnectGroqLanguageModelInput) =>

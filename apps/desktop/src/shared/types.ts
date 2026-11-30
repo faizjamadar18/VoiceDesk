@@ -15,8 +15,23 @@ export const HOTKEY_LABEL = hotkeyLabel(HOTKEY)
 
 export type AsrMode = 'nemo' | 'fake'
 
+export const LOCAL_SPEECH_MODEL_IDS = [
+  'parakeet-tdt-0.6b-v2',
+  'nemotron-streaming-en'
+] as const
+
+export type LocalSpeechModelId = (typeof LOCAL_SPEECH_MODEL_IDS)[number]
+
+export function isLocalSpeechModelId(value: unknown): value is LocalSpeechModelId {
+  return (
+    typeof value === 'string' &&
+    (LOCAL_SPEECH_MODEL_IDS as readonly string[]).includes(value)
+  )
+}
+
 export const SPEECH_MODEL_IDS = [
   'parakeet-tdt-0.6b-v2',
+  'nemotron-streaming-en',
   'whisper-large-v3-turbo-groq',
   'whisper-large-v3-groq',
   'custom-server'
@@ -24,7 +39,7 @@ export const SPEECH_MODEL_IDS = [
 
 export type SpeechModelId = (typeof SPEECH_MODEL_IDS)[number]
 
-/** True when `value` is one of the supported Vowen-adapted speech model ids. */
+/** True when `value` is one of the supported speech model ids. */
 export function isSpeechModelId(value: unknown): value is SpeechModelId {
   return (
     typeof value === 'string' &&
@@ -184,6 +199,12 @@ export const IPC = {
   parakeetDownloadProgress: 'kestrel:parakeet-download-progress',
   parakeetDownloadComplete: 'kestrel:parakeet-download-complete',
   parakeetDownloadError: 'kestrel:parakeet-download-error',
+  speechLocalStartDownload: 'kestrel:speech-local-start-download',
+  speechLocalCancelDownload: 'kestrel:speech-local-cancel-download',
+  speechLocalDeleteModel: 'kestrel:speech-local-delete-model',
+  speechLocalDownloadProgress: 'kestrel:speech-local-download-progress',
+  speechLocalDownloadComplete: 'kestrel:speech-local-download-complete',
+  speechLocalDownloadError: 'kestrel:speech-local-download-error',
   languageModelGetStatus: 'kestrel:language-model-get-status',
   languageModelConnectGroq: 'kestrel:language-model-connect-groq',
   languageModelDisconnectGroq: 'kestrel:language-model-disconnect-groq',
@@ -738,7 +759,7 @@ export interface DeleteAccountResult {
   error?: string
 }
 
-export interface ParakeetModelStatus {
+export interface LocalSpeechModelStatus {
   downloaded: boolean
   downloading: boolean
   progress: number
@@ -747,6 +768,8 @@ export interface ParakeetModelStatus {
   sizeMB: number
   error: string | null
 }
+
+export type ParakeetModelStatus = LocalSpeechModelStatus
 
 export interface GroqSpeechProviderStatus {
   configured: boolean
@@ -763,7 +786,8 @@ export interface CustomSpeechServerStatus {
 
 export interface SpeechProviderStatus {
   activeModelId: SpeechModelId | null
-  parakeet: ParakeetModelStatus
+  parakeet: LocalSpeechModelStatus
+  nemotron: LocalSpeechModelStatus
   groqTurbo: GroqSpeechProviderStatus
   groqV3: GroqSpeechProviderStatus
   customServer: CustomSpeechServerStatus
@@ -796,8 +820,8 @@ export interface SpeechActionResult {
   error?: string
 }
 
-export interface ParakeetDownloadProgressPayload {
-  modelId: 'parakeet-tdt-0.6b-v2'
+export interface LocalSpeechDownloadProgressPayload {
+  modelId: LocalSpeechModelId
   downloaded: number
   total: number
   progress: number
@@ -805,16 +829,28 @@ export interface ParakeetDownloadProgressPayload {
   totalMB: string
 }
 
-export interface ParakeetDownloadCompletePayload {
-  modelId: 'parakeet-tdt-0.6b-v2'
+export interface LocalSpeechDownloadCompletePayload {
+  modelId: LocalSpeechModelId
   status: SpeechProviderStatus
 }
 
-export interface ParakeetDownloadErrorPayload {
-  modelId: 'parakeet-tdt-0.6b-v2'
+export interface LocalSpeechDownloadErrorPayload {
+  modelId: LocalSpeechModelId
   error: string
   cancelled?: boolean
   status: SpeechProviderStatus
+}
+
+export interface ParakeetDownloadProgressPayload extends LocalSpeechDownloadProgressPayload {
+  modelId: 'parakeet-tdt-0.6b-v2'
+}
+
+export interface ParakeetDownloadCompletePayload extends LocalSpeechDownloadCompletePayload {
+  modelId: 'parakeet-tdt-0.6b-v2'
+}
+
+export interface ParakeetDownloadErrorPayload extends LocalSpeechDownloadErrorPayload {
+  modelId: 'parakeet-tdt-0.6b-v2'
 }
 
 export interface LanguageModelStatus {
@@ -942,6 +978,18 @@ export interface KestrelApi {
   ) => () => void
   onParakeetDownloadError?: (
     callback: (payload: ParakeetDownloadErrorPayload) => void
+  ) => () => void
+  startLocalSpeechDownload?: (modelId: LocalSpeechModelId) => Promise<SpeechActionResult>
+  cancelLocalSpeechDownload?: (modelId: LocalSpeechModelId) => Promise<SpeechActionResult>
+  deleteLocalSpeechModel?: (modelId: LocalSpeechModelId) => Promise<SpeechActionResult>
+  onLocalSpeechDownloadProgress?: (
+    callback: (payload: LocalSpeechDownloadProgressPayload) => void
+  ) => () => void
+  onLocalSpeechDownloadComplete?: (
+    callback: (payload: LocalSpeechDownloadCompletePayload) => void
+  ) => () => void
+  onLocalSpeechDownloadError?: (
+    callback: (payload: LocalSpeechDownloadErrorPayload) => void
   ) => () => void
   getLanguageModelStatus?: () => Promise<LanguageModelStatus>
   connectGroqLanguageModel?: (

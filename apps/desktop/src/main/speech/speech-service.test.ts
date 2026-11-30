@@ -451,3 +451,126 @@ describe('SpeechService createLiveTranscriber', () => {
     await expect(cancelledTurn.finish()).resolves.toMatchObject({ text: '' })
   })
 })
+
+describe('SpeechService Nemotron EN lifecycle, download, and transcription', () => {
+  it('downloads Nemotron EN, manages NemoServer across model switches, routes live turns, and supports delete', async () => {
+    const h = makeHarness()
+    const { NemotronDownloader } = await import('./nemotron-downloader')
+    const nemotronDownloader = new NemotronDownloader({
+      home: h.dir,
+      env: {}
+    })
+
+    let nemoRunning = false
+    const startNemoSpy = vi.fn(async () => {
+      nemoRunning = true
+      return 'http://127.0.0.1:41234'
+    })
+    const stopNemoSpy = vi.fn(async () => {
+      nemoRunning = false
+    })
+    const mockNemoServer = {
+      get baseUrl() {
+        return nemoRunning ? 'http://127.0.0.1:41234' : null
+      },
+      get running() {
+        return nemoRunning
+      },
+      start: startNemoSpy,
+      stop: stopNemoSpy
+    }
+
+    const createNemoTranscriber = vi.fn((baseUrl: string) => ({
+      startTurn: (handlers?: { onPartial?: (text: string) => void }) => ({
+        push: (samples: Float32Array, sampleRate: number) => {
+          expect(baseUrl).toBe('http://127.0.0.1:41234')
+          expect(samples.length).toBeGreaterThan(0)
+          expect(sampleRate).toBe(48_000)
+          handlers?.onPartial?.('hello nemotron')
+        },
+        finish: async () => ({
+          text: 'Hello Nemotron.',
+          latencyMs: 12,
+          provider: 'nemo-speech'
+        }),
+        cancel: () => {}
+      })
+    }))
+
+    const svc = new SpeechService({
+      settingsStore: h.settingsStore,
+      keyStore: h.keyStore,
+      downloader: h.downloader,
+      parakeetRunner: h.runner,
+      nemotronDownloader,
+      nemoServer: mockNemoServer as never,
+      createNemoTranscriber
+    })
+
+    const progressEvents: Array<{ modelId: string; progress: number }> = []
+    const completeEvents: Array<{ modelId: string; downloaded: boolean }> = []
+    svc.onLocalDownloadProgress((p) =>
+      progressEvents.push({ modelId: p.modelId, progress: p.progress })
+    )
+    svc.onLocalDownloadComplete((p) =>
+      completeEvents.push({ modelId: p.modelId, downloaded: p.status.nemotron.downloaded })
+    )
+
+    vi.spyOn(nemotronDownloader, 'download').mockImplementation(async (onProgress) => {
+      onProgress?.({
+        modelId: 'nemotron-streaming-en',
+        downloaded: 500,
+        total: 1000,
+        progress: 50,
+        downloadedMB: '0.5',
+        totalMB: '1.0'
+      })
+      mkdirSync(join(h.dir, 'models'), { recursive: true })
+      mkdirSync(join(h.dir, 'bin', 'nemo-speech', 'bin'), { recursive: true })
+      writeFileSync(nemotronDownloader.getModelPath(), 'gguf')
+      writeFileSync(nemotronDownloader.getExecutablePath(), 'exe')
+      return {
+        modelPath: nemotronDownloader.getModelPath(),
+        executablePath: nemotronDownloader.getExecutablePath()
+      }
+    })
+
+    const startRes = await svc.startLocalModelDownload('nemotron-streaming-en')
+    expect(startRes.ok).toBe(true)
+    await svc.waitForDownload('nemotron-streaming-en')
+
+    expect(progressEvents).toEqual([{ modelId: 'nemotron-streaming-en', progress: 50 }])
+    expect(completeEvents).toEqual([{ modelId: 'nemotron-streaming-en', downloaded: true }])
+    expect(svc.getActiveModelId()).toBe('nemotron-streaming-en')
+    expect(startNemoSpy).toHaveBeenCalledTimes(1)
+
+    const partials: string[] = []
+    const transcriber = svc.createLiveTranscriber()
+    expect(transcriber.isReady()).toBe(true)
+    const turn = transcriber.startTurn({ onPartial: (t) => partials.push(t) })
+    turn.push(new Float32Array(480).fill(0.2), 48_000)
+    await expect(turn.finish()).resolves.toMatchObject({
+      text: 'Hello Nemotron.',
+      provider: 'nemotron-streaming-en'
+    })
+    expect(partials).toEqual(['hello nemotron'])
+
+    // Switching to Parakeet stops NemoServer and starts Parakeet daemon
+    installFakeParakeetModel(h.downloader)
+    await svc.selectModel('parakeet-tdt-0.6b-v2')
+    expect(stopNemoSpy).toHaveBeenCalledTimes(1)
+    expect(h.startDaemonSpy).toHaveBeenCalledTimes(1)
+
+    // Switching back to Nemotron stops Parakeet daemon and starts NemoServer
+    await svc.selectModel('nemotron-streaming-en')
+    expect(h.stopDaemonSpy).toHaveBeenCalledTimes(1)
+    expect(startNemoSpy).toHaveBeenCalledTimes(2)
+
+    // Deleting Nemotron stops NemoServer, deletes .gguf, and clears activeModelId
+    const delRes = await svc.deleteLocalModel('nemotron-streaming-en')
+    expect(delRes.ok).toBe(true)
+    expect(stopNemoSpy).toHaveBeenCalledTimes(2)
+    expect(nemotronDownloader.isDownloaded()).toBe(false)
+    expect(svc.getActiveModelId()).toBeNull()
+  })
+})
