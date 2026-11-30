@@ -2,6 +2,8 @@ import {
   IPC,
   isLocalSpeechModelId,
   isSpeechModelId,
+  isWhisperLocalSpeechModelId,
+  WHISPER_LOCAL_SPEECH_MODEL_IDS,
   type DisconnectSpeechProviderInput,
   type GroqSpeechModelId,
   type LocalSpeechDownloadCompletePayload,
@@ -16,7 +18,8 @@ import {
   type SaveGroqSpeechKeyInput,
   type SpeechActionResult,
   type SpeechModelId,
-  type SpeechProviderStatus
+  type SpeechProviderStatus,
+  type WhisperLocalSpeechModelId
 } from '../../shared/types'
 import {
   NemoStreamingTranscriber,
@@ -38,6 +41,7 @@ import {
 } from './nemotron-downloader'
 import { ParakeetOnnxRunner, type ParakeetBinaryPaths } from './parakeet-daemon'
 import { PARAKEET_MODEL_ID, ParakeetDownloader } from './parakeet-downloader'
+import { WhisperDownloader } from './whisper-downloader'
 
 export interface IpcMainLike {
   handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void
@@ -74,6 +78,7 @@ export interface SpeechServiceOptions {
   keyStore: ProviderKeyStore
   downloader?: ParakeetDownloader
   nemotronDownloader?: NemotronDownloader
+  whisperDownloaders?: Partial<Record<WhisperLocalSpeechModelId, WhisperDownloader>>
   parakeetRunner?: ParakeetOnnxRunner
   nemoServer?: NemoServerLike
   createNemoTranscriber?: (baseUrl: string) => LiveTranscriber
@@ -149,6 +154,8 @@ export class SpeechService {
   private readonly keyStore: ProviderKeyStore
   private readonly downloader: ParakeetDownloader
   private readonly nemotronDownloader: NemotronDownloader
+  private readonly whisperDownloaders: Record<WhisperLocalSpeechModelId, WhisperDownloader>
+  private readonly localDownloaders: Record<LocalSpeechModelId, LocalModelDownloaderLike>
   private readonly parakeetRunner: ParakeetOnnxRunner
   private readonly nemoServer: NemoServerLike
   private readonly createNemoTranscriber: (baseUrl: string) => LiveTranscriber
@@ -185,6 +192,21 @@ export class SpeechService {
         home: options.home,
         modelsRoot: options.modelsRoot
       })
+    const whisperDownloaders = {} as Record<WhisperLocalSpeechModelId, WhisperDownloader>
+    for (const modelId of WHISPER_LOCAL_SPEECH_MODEL_IDS) {
+      whisperDownloaders[modelId] =
+        options.whisperDownloaders?.[modelId] ??
+        new WhisperDownloader({
+          modelId,
+          modelsRoot: options.modelsRoot
+        })
+    }
+    this.whisperDownloaders = whisperDownloaders
+    this.localDownloaders = {
+      [PARAKEET_MODEL_ID]: this.downloader,
+      [NEMOTRON_MODEL_ID]: this.nemotronDownloader,
+      ...this.whisperDownloaders
+    }
     this.parakeetRunner =
       options.parakeetRunner ??
       new ParakeetOnnxRunner({
@@ -286,11 +308,10 @@ export class SpeechService {
 
   isModelReady(modelId: SpeechModelId | null | undefined): boolean {
     if (!modelId || !isSpeechModelId(modelId)) return false
+    if (isLocalSpeechModelId(modelId)) {
+      return this.localDownloaders[modelId].isDownloaded()
+    }
     switch (modelId) {
-      case PARAKEET_MODEL_ID:
-        return this.downloader.isDownloaded()
-      case NEMOTRON_MODEL_ID:
-        return this.nemotronDownloader.isDownloaded()
       case 'whisper-large-v3-turbo-groq':
       case 'whisper-large-v3-groq':
         return this.keyStore.hasKey(groqSlotForModelId(modelId))
@@ -319,6 +340,12 @@ export class SpeechService {
       activeModelId: settings.activeModelId,
       parakeet: this.downloader.getStatus(),
       nemotron: this.nemotronDownloader.getStatus(),
+      whisper: {
+        'tiny.en': this.whisperDownloaders['tiny.en'].getStatus(),
+        'base.en': this.whisperDownloaders['base.en'].getStatus(),
+        'small.en': this.whisperDownloaders['small.en'].getStatus(),
+        'medium.en': this.whisperDownloaders['medium.en'].getStatus()
+      },
       groqTurbo: {
         configured: this.keyStore.hasKey(groqSlotForModelId('whisper-large-v3-turbo-groq')),
         maskedKey: this.keyStore.getMaskedKey(groqSlotForModelId('whisper-large-v3-turbo-groq'))
@@ -646,11 +673,10 @@ export class SpeechService {
   }
 
   async shutdown(): Promise<void> {
-    if (this.downloader.isDownloading()) {
-      this.downloader.cancel()
-    }
-    if (this.nemotronDownloader.isDownloading()) {
-      this.nemotronDownloader.cancel()
+    for (const downloader of Object.values(this.localDownloaders)) {
+      if (downloader.isDownloading()) {
+        downloader.cancel()
+      }
     }
     await Promise.all([this.stopParakeetDaemonSafely(), this.stopNemoServerSafely()])
   }
@@ -858,7 +884,7 @@ export class SpeechService {
   }
 
   private getLocalDownloader(modelId: LocalSpeechModelId): LocalModelDownloaderLike {
-    return modelId === PARAKEET_MODEL_ID ? this.downloader : this.nemotronDownloader
+    return this.localDownloaders[modelId]
   }
 
   private async syncLocalEnginesForModel(modelId: SpeechModelId | null): Promise<void> {
