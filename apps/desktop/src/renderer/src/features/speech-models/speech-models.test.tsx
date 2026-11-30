@@ -935,6 +935,136 @@ describe('SpeechModelsPage interactive flows', () => {
     expect(rig.deleteLocalSpeechModel).toHaveBeenCalledWith('nemotron-streaming-en')
   })
 
+  it('wires all 4 Whisper English cards for download without opening a Coming Soon modal', async () => {
+    const cases: Array<{ label: string; modelId: LocalSpeechModelId }> = [
+      { label: 'Medium', modelId: 'medium.en' },
+      { label: 'Small', modelId: 'small.en' },
+      { label: 'Base', modelId: 'base.en' },
+      { label: 'Tiny', modelId: 'tiny.en' }
+    ]
+
+    for (const { label, modelId } of cases) {
+      const rig = createSpeechMock(cloneStatus())
+      await renderPage()
+
+      const card = findNode(container, (n) => getAttr(n, 'aria-label') === label)!
+      expect(card).not.toBeNull()
+
+      await clickNode(findButtonByText(card, 'Download'))
+      expect(rig.startLocalSpeechDownload).toHaveBeenCalledWith(modelId)
+      expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+    }
+  })
+
+  it('tracks Whisper Base download progress, error/retry, cancel, selection, and delete confirmation', async () => {
+    const initial = cloneStatus()
+    const rig = createSpeechMock(initial)
+    await renderPage()
+
+    const baseCard = findNode(container, (n) => getAttr(n, 'aria-label') === 'Base')!
+    expect(getNodeText(baseCard)).toContain('141 MB')
+
+    await clickNode(findButtonByText(baseCard, 'Download'))
+    expect(rig.startLocalSpeechDownload).toHaveBeenCalledWith('base.en')
+
+    await rig.emitLocalProgress({
+      modelId: 'base.en',
+      downloaded: 73_982_105,
+      total: 147_964_211,
+      progress: 50,
+      downloadedMB: '70.6',
+      totalMB: '141.1'
+    })
+    expect(getNodeText(container)).toContain('50% · 70.6 / 141.1 MB')
+    const progressBar = findNode(
+      container,
+      (n) => getAttr(n, 'role') === 'progressbar' && getAttr(n, 'aria-label') === 'Base download progress'
+    )
+    expect(progressBar).not.toBeNull()
+    expect(getProps(progressBar!)?.['aria-valuenow']).toBe(50)
+
+    await clickNode(findButtonByText(container, 'Cancel'))
+    expect(rig.cancelLocalSpeechDownload).toHaveBeenCalledWith('base.en')
+
+    await rig.emitLocalError({
+      modelId: 'base.en',
+      error: 'Network timeout',
+      cancelled: false,
+      status: cloneStatus({
+        whisper: {
+          ...DEFAULT_SPEECH_STATUS.whisper,
+          'base.en': {
+            ...DEFAULT_SPEECH_STATUS.whisper['base.en'],
+            downloading: false,
+            error: 'Network timeout'
+          }
+        }
+      })
+    })
+    expect(getNodeText(container)).toContain('Network timeout')
+    expect(findButtonByText(findNode(container, (n) => getAttr(n, 'aria-label') === 'Base')!, 'Retry')).toBeDefined()
+
+    await rig.emitLocalComplete({
+      modelId: 'base.en',
+      status: cloneStatus({
+        activeModelId: 'base.en',
+        whisper: {
+          ...DEFAULT_SPEECH_STATUS.whisper,
+          'base.en': {
+            ...DEFAULT_SPEECH_STATUS.whisper['base.en'],
+            downloaded: true,
+            downloading: false,
+            progress: 100
+          }
+        }
+      })
+    })
+
+    const updatedBaseCard = findNode(container, (n) => getAttr(n, 'aria-label') === 'Base')!
+    await clickNode(updatedBaseCard)
+    expect(rig.selectSpeechModel).toHaveBeenCalledWith('base.en')
+
+    const deleteBtn = findNode(
+      container,
+      (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Delete Base'
+    )!
+    await clickNode(deleteBtn)
+    expect(getNodeText(container)).toContain('Delete Base (141 MB) from disk?')
+    await clickNode(findButtonByText(container, 'Confirm Delete'))
+    expect(rig.deleteLocalSpeechModel).toHaveBeenCalledWith('base.en')
+  })
+
+  it('supports selecting and deleting a downloaded Whisper Medium model', async () => {
+    const initial = cloneStatus({
+      whisper: {
+        ...DEFAULT_SPEECH_STATUS.whisper,
+        'medium.en': {
+          ...DEFAULT_SPEECH_STATUS.whisper['medium.en'],
+          downloaded: true,
+          progress: 100,
+          downloadedMB: '1462.7'
+        }
+      }
+    })
+    const rig = createSpeechMock(initial)
+    await renderPage()
+
+    const mediumCard = findNode(container, (n) => getAttr(n, 'aria-label') === 'Medium')!
+    expect(getNodeText(mediumCard)).toContain('1463 MB')
+
+    await clickNode(mediumCard)
+    expect(rig.selectSpeechModel).toHaveBeenCalledWith('medium.en')
+
+    const deleteBtn = findNode(
+      container,
+      (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Delete Medium'
+    )!
+    await clickNode(deleteBtn)
+    expect(getNodeText(container)).toContain('Delete Medium (1463 MB) from disk?')
+    await clickNode(findButtonByText(container, 'Confirm Delete'))
+    expect(rig.deleteLocalSpeechModel).toHaveBeenCalledWith('medium.en')
+  })
+
   it('excludes Parakeet Phonon 2 from the English Only local speech models section', async () => {
     createSpeechMock(cloneStatus())
     await renderPage()
