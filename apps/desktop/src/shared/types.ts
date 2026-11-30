@@ -813,6 +813,7 @@ export interface SpeechProviderStatus {
   activeModelId: SpeechModelId | null
   parakeet: LocalSpeechModelStatus
   nemotron: LocalSpeechModelStatus
+  whisper: Record<WhisperLocalSpeechModelId, LocalSpeechModelStatus>
   groqTurbo: GroqSpeechProviderStatus
   groqV3: GroqSpeechProviderStatus
   customServer: CustomSpeechServerStatus
