@@ -1,8 +1,12 @@
 import { spawn as nodeSpawn, type SpawnOptions } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { existsSync as nodeExistsSync } from 'node:fs'
+import {
+  existsSync as nodeExistsSync,
+  unlinkSync as nodeUnlinkSync,
+  writeFileSync as nodeWriteFileSync
+} from 'node:fs'
 import { createRequire } from 'node:module'
-import { cpus } from 'node:os'
+import { cpus, tmpdir as nodeTmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { WhisperLocalSpeechModelId } from '../../shared/types'
 import { findFreePort } from '../nemo-server'
@@ -641,5 +645,203 @@ export class WhisperServerDaemon extends EventEmitter {
       this.state = 'starting'
       void this.launchAndWaitForHealth().catch(() => undefined)
     }, delayMs)
+  }
+}
+
+export interface WhisperRunnerOptions {
+  daemon?: WhisperServerDaemon
+  binaryPaths?: WhisperBinaryPaths
+  spawn?: WhisperSpawnLike
+  existsSync?: (path: string) => boolean
+  writeFileSync?: (path: string, data: Uint8Array) => void
+  unlinkSync?: (path: string) => void
+  tmpdir?: () => string
+  fetch?: WhisperFetchLike
+  allocatePort?: () => Promise<number>
+  healthIntervalMs?: number
+  startupTimeoutMs?: number
+}
+
+/**
+ * Coordinates the persistent `WhisperServerDaemon` (restarting cleanly when the
+ * active GGML model changes) and falls back to one-shot `whisper-cli.exe` when
+ * server startup fails.
+ */
+export class WhisperRunner {
+  readonly daemon: WhisperServerDaemon
+  private readonly binaryPathsOverride?: WhisperBinaryPaths
+  private readonly spawnImpl: WhisperSpawnLike
+  private readonly existsSyncImpl: (path: string) => boolean
+  private readonly writeFileSyncImpl: (path: string, data: Uint8Array) => void
+  private readonly unlinkSyncImpl: (path: string) => void
+  private readonly tmpdirImpl: () => string
+  private activeModelPath: string | null = null
+
+  constructor(options: WhisperRunnerOptions = {}) {
+    this.spawnImpl = options.spawn ?? ((cmd, args, opts) => nodeSpawn(cmd, args, opts))
+    this.existsSyncImpl = options.existsSync ?? nodeExistsSync
+    this.writeFileSyncImpl = options.writeFileSync ?? ((p, d) => nodeWriteFileSync(p, d))
+    this.unlinkSyncImpl = options.unlinkSync ?? nodeUnlinkSync
+    this.tmpdirImpl = options.tmpdir ?? nodeTmpdir
+    this.binaryPathsOverride = options.binaryPaths
+    this.daemon =
+      options.daemon ??
+      new WhisperServerDaemon({
+        spawn: this.spawnImpl,
+        existsSync: this.existsSyncImpl,
+        fetch: options.fetch,
+        allocatePort: options.allocatePort,
+        healthIntervalMs: options.healthIntervalMs,
+        startupTimeoutMs: options.startupTimeoutMs
+      })
+  }
+
+  getBinaryPaths(): WhisperBinaryPaths {
+    return this.binaryPathsOverride ?? resolveWhisperBinaryPaths()
+  }
+
+  getActiveModelPath(): string | null {
+    return this.activeModelPath
+  }
+
+  async startDaemon(modelPath: string): Promise<void> {
+    if (this.activeModelPath && this.activeModelPath !== modelPath && this.daemon.isRunning()) {
+      await this.stopDaemon()
+    }
+    const paths = this.getBinaryPaths()
+    await this.daemon.start({
+      serverPath: paths.serverPath,
+      modelPath,
+      libPath: paths.libPath,
+      vadModelPath: paths.vadModelPath
+    })
+    this.activeModelPath = modelPath
+  }
+
+  async stopDaemon(options?: { graceMs?: number }): Promise<void> {
+    this.activeModelPath = null
+    await this.daemon.stop(options)
+  }
+
+  async transcribeWav(
+    wavBuffer: Uint8Array,
+    options: {
+      modelId: WhisperLocalSpeechModelId
+      modelPath: string
+      prompt?: string
+      temperature?: number
+    }
+  ): Promise<string> {
+    const { modelId, modelPath, prompt, temperature } = options
+    if (!modelPath || !this.existsSyncImpl(modelPath)) {
+      throw new Error('Whisper model not found. Please download it in Speech Models.')
+    }
+
+    try {
+      await this.startDaemon(modelPath)
+      return await this.daemon.transcribe(wavBuffer, { modelId, prompt, temperature })
+    } catch (error) {
+      if (this.daemon.isReady() && this.activeModelPath === modelPath) {
+        throw error
+      }
+      this.activeModelPath = null
+      return this.transcribeOneShot(wavBuffer, { modelId, modelPath, prompt })
+    }
+  }
+
+  private async transcribeOneShot(
+    wavBuffer: Uint8Array,
+    options: {
+      modelId: WhisperLocalSpeechModelId
+      modelPath: string
+      prompt?: string
+    }
+  ): Promise<string> {
+    const paths = this.getBinaryPaths()
+    if (!paths.cliPath || !this.existsSyncImpl(paths.cliPath)) {
+      throw new Error('whisper-cli binary not found. Please rebuild the app.')
+    }
+
+    const tempPath = join(
+      this.tmpdirImpl(),
+      `kestrel_whisper_${Date.now()}_${process.pid}_${Math.random().toString(36).slice(2, 8)}.wav`
+    )
+    this.writeFileSyncImpl(tempPath, wavBuffer)
+
+    try {
+      const threads = computeWhisperThreadCount()
+      const args = ['-m', options.modelPath, '-f', tempPath, '-l', 'en']
+      if (options.prompt?.trim() && supportsWhisperPrompt(options.modelId)) {
+        args.push('--prompt', options.prompt.trim())
+      }
+      if (paths.vadModelPath && this.existsSyncImpl(paths.vadModelPath)) {
+        args.push(
+          '--vad',
+          '-vm',
+          paths.vadModelPath,
+          '--vad-threshold',
+          '0.50',
+          '--vad-min-speech-duration-ms',
+          '250',
+          '--vad-min-silence-duration-ms',
+          '100',
+          '--vad-speech-pad-ms',
+          '30',
+          '--vad-samples-overlap',
+          '0.1'
+        )
+      }
+      args.push(
+        '-t',
+        String(threads),
+        '-p',
+        '1',
+        '--temperature',
+        '0.2',
+        '-np',
+        '--split-on-word'
+      )
+
+      const stdout = await new Promise<string>((resolve, reject) => {
+        const proc = this.spawnImpl(paths.cliPath, args, {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          windowsHide: true,
+          env: buildWhisperServerEnv(paths.libPath, process.env)
+        })
+
+        let out = ''
+        let err = ''
+        proc.stdout?.on('data', (chunk: Buffer) => {
+          out += chunk.toString('utf8')
+        })
+        proc.stderr?.on('data', (chunk: Buffer) => {
+          err += chunk.toString('utf8')
+        })
+        proc.on('close', (code: number | null) => {
+          if (code !== 0) {
+            if (isDllNotFoundExitCode(code)) {
+              reject(new Error(WHISPER_VCREDIST_ERROR))
+              return
+            }
+            reject(new Error(err.trim() || `whisper-cli exited with code ${code}`))
+            return
+          }
+          resolve(out)
+        })
+        proc.on('error', (error: Error) => {
+          reject(new Error(`Failed to spawn whisper-cli: ${error.message}`))
+        })
+      })
+
+      return cleanWhisperText(stdout)
+    } finally {
+      if (this.existsSyncImpl(tempPath)) {
+        try {
+          this.unlinkSyncImpl(tempPath)
+        } catch {
+          // Ignore temp cleanup errors.
+        }
+      }
+    }
   }
 }
