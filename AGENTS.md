@@ -26,6 +26,8 @@ In plan mode, explain in as few words as possible, in plain and easy English, wi
 
 In build mode, do every task through subagents. The main session is a foreman: it plans, hands each task to a subagent, and reviews the result. Keep it from growing fat — let subagents do the reading, searching, and editing so the main context stays small.
 
+**Subagent routing.** Always use T3 Code's `delegate_task` (which runs in a separate context and inherits `full-access`) for any subagent task that runs terminal commands (including `vitest`, `tsc`, `rg`, `npx`/REA, or external-path checks). Do not use native `invoke_subagent` when commands must run, because its `run_command` permission prompts are not surfaced in T3 Code and time out after 60s even inside the workspace.
+
 **Small tweaks.** For small, self-contained tweaks (UI, CSS, or minor fixes), edit directly without spawning subagents, skip TDD and verification runs, and hand the change straight back to the user.
 
 **Checkpoints.** A subagent must stop and return a question — never a guess — at any point that needs the user: any product, UX, scope, or risk decision. The foreman relays that question, then resumes the same subagent with the answer, so no work is lost. No other task needs a stop.
