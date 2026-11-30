@@ -2,7 +2,7 @@
  * Scoped encrypted secret storage for Speech and Language model providers.
  *
  * Keys are stored per-slot in `userData/provider-keys.json` using Electron's
- * `safeStorage` with Vowen's `enc:` ciphertext prefix. Reading a slot lazily
+ * `safeStorage` with an `enc:` ciphertext prefix. Reading a slot lazily
  * decrypts only that slot, and falls back cleanly when the OS keychain is
  * unavailable or an entry is corrupted.
  */

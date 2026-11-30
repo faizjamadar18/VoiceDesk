@@ -224,7 +224,7 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
     delete (globalThis.window as unknown as { kestrel?: unknown }).kestrel
   })
 
-  it('omits Vowen Q6 removed toggles and executes live Groq connect, custom model, error, and disconnect flows', async () => {
+  it('omits removed toggles and executes live Groq connect, custom model, error, and disconnect flows', async () => {
     const initial = cloneLanguageStatus({
       connected: false,
       hasReusableSpeechGroqKey: true

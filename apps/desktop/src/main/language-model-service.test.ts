@@ -135,7 +135,7 @@ describe('LanguageModelService', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('runs Vowen live OK test, then saves key and model only after success', async () => {
+  it('runs live OK test, then saves key and model only after success', async () => {
     const calls: Array<{ url: string; init: RequestInit }> = []
     const fetchImpl: FetchLike = async (url, init) => {
       calls.push({ url, init })

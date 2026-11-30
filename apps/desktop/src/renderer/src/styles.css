@@ -7909,8 +7909,8 @@ html:not(.dark) .app-action-pill--inactive:hover,
   padding-bottom: 32px;
 }
 
-.vowen-models-scope,
-.vowen-modal-scope {
+.kestrel-models-scope,
+.kestrel-modal-scope {
   --vx-u: 1px;
   --vx-font: var(--dashboard-font);
   --vx-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
@@ -8018,10 +8018,10 @@ html:not(.dark) .app-action-pill--inactive:hover,
   color-scheme: light;
 }
 
-.vowen-models-scope.is-dark,
-.vowen-modal-scope.is-dark,
-.dark .vowen-models-scope,
-.dark .vowen-modal-scope {
+.kestrel-models-scope.is-dark,
+.kestrel-modal-scope.is-dark,
+.dark .kestrel-models-scope,
+.dark .kestrel-modal-scope {
   --vx-page: var(--dashboard-bg, #16171a);
   --vx-panel: var(--dark-modal-background, #1a1b1e);
   --vx-tray: rgba(255, 255, 255, 0.06);
@@ -8069,7 +8069,7 @@ html:not(.dark) .app-action-pill--inactive:hover,
 }
 
 /* ---- Buttons (.vx-btn) ---- */
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -8098,147 +8098,147 @@ html:not(.dark) .app-action-pill--inactive:hover,
     transform var(--vx-dur-hover) var(--vx-ease);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn:focus-visible {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn:focus-visible {
   outline: 2px solid var(--vx-focus);
   outline-offset: 2px;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn:active:not(:disabled) {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn:active:not(:disabled) {
   transform: scale(0.97);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn:disabled {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
   transform: none;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn svg {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn svg {
   width: var(--vx-icon-sm);
   height: var(--vx-icon-sm);
   flex-shrink: 0;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--tiny {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--tiny {
   height: var(--vx-h-xs);
   padding: 0 calc(8 * var(--vx-u));
   font-size: var(--vx-fs-meta);
   border-radius: var(--vx-r-item);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--small {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--small {
   height: var(--vx-h-sm);
   padding: 0 calc(10 * var(--vx-u));
   font-size: var(--vx-fs-body);
   border-radius: var(--vx-r-field);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--medium {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--medium {
   height: var(--vx-h-md);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--large {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--large {
   height: calc(36 * var(--vx-u));
   padding: 0 calc(14 * var(--vx-u));
   font-size: var(--vx-fs-ui);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--primary,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--dark,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--model-download {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--primary,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--dark,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--model-download {
   background: var(--vx-button);
   color: var(--vx-on-button);
   box-shadow: var(--vx-btn-primary-edge);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--primary:hover:not(:disabled),
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--dark:hover:not(:disabled),
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--model-download:hover:not(:disabled) {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--primary:hover:not(:disabled),
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--dark:hover:not(:disabled),
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--model-download:hover:not(:disabled) {
   background: var(--vx-button-hover);
   color: var(--vx-on-button);
   box-shadow: var(--vx-btn-primary-edge);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--secondary,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--gray-outline,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--gray,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--light,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--cancel-download {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--secondary,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--gray-outline,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--gray,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--light,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--cancel-download {
   background: var(--vx-card);
   color: var(--vx-ink);
   box-shadow: var(--vx-ring-control);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--secondary:hover:not(:disabled),
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--gray-outline:hover:not(:disabled),
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--gray:hover:not(:disabled),
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--light:hover:not(:disabled),
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--cancel-download:hover:not(:disabled) {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--secondary:hover:not(:disabled),
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--gray-outline:hover:not(:disabled),
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--gray:hover:not(:disabled),
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--light:hover:not(:disabled),
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--cancel-download:hover:not(:disabled) {
   background: var(--vx-subtle);
   color: var(--vx-ink);
   box-shadow: 0 0 0 1px var(--vx-line-strong), 0 1px 2px rgba(0, 0, 0, 0.05);
 }
 
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--secondary,
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--gray-outline,
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--gray,
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--light,
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--cancel-download {
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-btn--secondary,
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-btn--gray-outline,
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-btn--gray,
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-btn--light,
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-btn--cancel-download {
   background: rgba(255, 255, 255, 0.06);
   color: rgba(255, 255, 255, 0.9);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--secondary:hover:not(:disabled),
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--gray-outline:hover:not(:disabled),
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--gray:hover:not(:disabled),
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--light:hover:not(:disabled),
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-btn--cancel-download:hover:not(:disabled) {
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-btn--secondary:hover:not(:disabled),
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-btn--gray-outline:hover:not(:disabled),
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-btn--gray:hover:not(:disabled),
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-btn--light:hover:not(:disabled),
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-btn--cancel-download:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.11);
   color: #ffffff;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--text,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--ghost,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--transparent {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--text,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--ghost,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--transparent {
   background: transparent;
   color: var(--vx-muted);
   box-shadow: none;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--text:hover:not(:disabled),
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--ghost:hover:not(:disabled),
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--transparent:hover:not(:disabled) {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--text:hover:not(:disabled),
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--ghost:hover:not(:disabled),
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--transparent:hover:not(:disabled) {
   background: var(--vx-hover);
   color: var(--vx-ink);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--danger {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--danger {
   background: var(--vx-danger);
   color: #ffffff;
   box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.18), 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--danger:hover:not(:disabled) {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--vx-danger) 88%, #000000);
   color: #ffffff;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--danger-outline {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--danger-outline {
   background: var(--vx-card);
   color: var(--vx-danger);
   box-shadow: var(--vx-ring-control);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--danger-outline:hover:not(:disabled) {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--danger-outline:hover:not(:disabled) {
   background: var(--vx-danger-bg);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-danger,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-success,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--dismiss {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--icon,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--icon-danger,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--icon-success,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--dismiss {
   width: var(--vx-h-sm);
   height: var(--vx-h-sm);
   padding: 0;
@@ -8248,7 +8248,7 @@ html:not(.dark) .app-action-pill--inactive:hover,
   border-radius: var(--vx-r-item);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-bordered {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--icon-bordered {
   width: var(--vx-h-md);
   height: var(--vx-h-md);
   padding: 0;
@@ -8258,37 +8258,37 @@ html:not(.dark) .app-action-pill--inactive:hover,
   border-radius: var(--vx-r-field);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon:hover:not(:disabled),
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--dismiss:hover:not(:disabled),
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-bordered:hover:not(:disabled) {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--icon:hover:not(:disabled),
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--dismiss:hover:not(:disabled),
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--icon-bordered:hover:not(:disabled) {
   background: var(--vx-hover);
   color: var(--vx-ink);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-danger:hover:not(:disabled) {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--icon-danger:hover:not(:disabled) {
   background: var(--vx-danger-bg);
   color: var(--vx-danger);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-success:hover:not(:disabled) {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--icon-success:hover:not(:disabled) {
   background: var(--vx-ok-bg);
   color: var(--vx-ok);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-only.vx-btn--small,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--squared.vx-btn--small {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--icon-only.vx-btn--small,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--squared.vx-btn--small {
   width: var(--vx-h-sm);
   padding: 0;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--icon-only.vx-btn--medium,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-btn--squared.vx-btn--medium {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--icon-only.vx-btn--medium,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-btn--squared.vx-btn--medium {
   width: var(--vx-h-md);
   padding: 0;
 }
 
 /* ---- Tags, Pro Tag, & Shimmer ---- */
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-tag {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-tag {
   display: inline-flex;
   align-items: center;
   height: calc(20 * var(--vx-u));
@@ -8302,8 +8302,8 @@ html:not(.dark) .app-action-pill--inactive:hover,
   white-space: nowrap;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-pro-chip,
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-pro-tag {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-pro-chip,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-pro-tag {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
@@ -8322,25 +8322,25 @@ html:not(.dark) .app-action-pill--inactive:hover,
   vertical-align: middle;
 }
 
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-pro-chip,
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-pro-tag {
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-pro-chip,
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-pro-tag {
   background: rgba(255, 255, 255, 0.09);
   color: rgba(255, 255, 255, 0.65);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-pro-tag {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-pro-tag {
   gap: 3px;
   padding: 0 7px 0 6px;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-pro-tag svg {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-pro-tag svg {
   width: 10px;
   height: 10px;
   color: currentColor;
   flex-shrink: 0;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-shimmer {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-shimmer {
   background: linear-gradient(
     90deg,
     var(--vx-faint) 0%,
@@ -8357,13 +8357,13 @@ html:not(.dark) .app-action-pill--inactive:hover,
 }
 
 /* ---- Speech & Language Page Shells ---- */
-.vowen-models-scope .models-tab-panel {
+.kestrel-models-scope .models-tab-panel {
   display: flex;
   flex-direction: column;
   gap: 20px;
 }
 
-.vowen-models-scope .models-status-banner {
+.kestrel-models-scope .models-status-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -8374,33 +8374,33 @@ html:not(.dark) .app-action-pill--inactive:hover,
   border: 1px solid rgba(0, 0, 0, 0.08);
 }
 
-.vowen-models-scope.is-dark .models-status-banner,
-.dark .vowen-models-scope .models-status-banner {
+.kestrel-models-scope.is-dark .models-status-banner,
+.dark .kestrel-models-scope .models-status-banner {
   background: rgba(255, 255, 255, 0.035);
   border-color: rgba(255, 255, 255, 0.08);
 }
 
-.vowen-models-scope .models-status-banner--stacked {
+.kestrel-models-scope .models-status-banner--stacked {
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
   padding: 16px 18px;
 }
 
-.vowen-models-scope .models-status-banner-title-row {
+.kestrel-models-scope .models-status-banner-title-row {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.vowen-models-scope .models-status-banner-title {
+.kestrel-models-scope .models-status-banner-title {
   font-size: 13.5px;
   font-weight: 600;
   color: var(--vx-ink);
   line-height: 1.35;
 }
 
-.vowen-models-scope .models-status-banner-desc {
+.kestrel-models-scope .models-status-banner-desc {
   margin: 0;
   font-size: 12px;
   line-height: 1.45;
@@ -8408,7 +8408,7 @@ html:not(.dark) .app-action-pill--inactive:hover,
   max-width: 560px;
 }
 
-.vowen-models-scope .models-toast-banner {
+.kestrel-models-scope .models-toast-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -8422,24 +8422,24 @@ html:not(.dark) .app-action-pill--inactive:hover,
   font-size: 12px;
 }
 
-.vowen-models-scope .locked-feature-card-icon {
+.kestrel-models-scope .locked-feature-card-icon {
   width: 15px;
   height: 15px;
   color: var(--vx-muted);
   flex-shrink: 0;
 }
 
-.vowen-models-scope .locked-feature-card-cta {
+.kestrel-models-scope .locked-feature-card-cta {
   align-self: flex-start;
   margin-top: 6px;
 }
 
 /* ---- Sections & Grid (.mgr-section / .mgr-list-grid) ---- */
-.vowen-models-scope .mgr-section {
+.kestrel-models-scope .mgr-section {
   width: 100%;
 }
 
-.vowen-models-scope .mgr-subsection-title {
+.kestrel-models-scope .mgr-subsection-title {
   display: flex;
   align-items: center;
   margin: 16px 0 6px;
@@ -8451,11 +8451,11 @@ html:not(.dark) .app-action-pill--inactive:hover,
   color: var(--vx-muted);
 }
 
-.vowen-models-scope .mgr-subsection-title:first-of-type {
+.kestrel-models-scope .mgr-subsection-title:first-of-type {
   margin-top: 0;
 }
 
-.vowen-models-scope .mgr-list-grid {
+.kestrel-models-scope .mgr-list-grid {
   display: grid;
   grid-template-columns: 1fr;
   row-gap: 2px;
@@ -8463,18 +8463,18 @@ html:not(.dark) .app-action-pill--inactive:hover,
 }
 
 @container (min-width: 600px) {
-  .vowen-models-scope .mgr-list-grid {
+  .kestrel-models-scope .mgr-list-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 48px;
   }
 }
 
-.vowen-models-scope .mgr-list-card-wrapper {
+.kestrel-models-scope .mgr-list-card-wrapper {
   position: relative;
   min-width: 0;
 }
 
-.vowen-models-scope .mgr-list-card {
+.kestrel-models-scope .mgr-list-card {
   position: relative;
   display: flex;
   align-items: center;
@@ -8494,39 +8494,39 @@ html:not(.dark) .app-action-pill--inactive:hover,
     box-shadow 150ms ease;
 }
 
-.vowen-models-scope .mgr-list-card:hover {
+.kestrel-models-scope .mgr-list-card:hover {
   background: var(--vx-hover);
   border: none;
 }
 
-.vowen-models-scope .mgr-list-card:hover .app-row-separator,
-.vowen-models-scope .mgr-list-card-active .app-row-separator {
+.kestrel-models-scope .mgr-list-card:hover .app-row-separator,
+.kestrel-models-scope .mgr-list-card-active .app-row-separator {
   opacity: 0;
 }
 
-.vowen-models-scope .mgr-list-card-active,
-.vowen-models-scope .mgr-list-card-active:hover {
+.kestrel-models-scope .mgr-list-card-active,
+.kestrel-models-scope .mgr-list-card-active:hover {
   background: rgba(18, 111, 246, 0.06);
   box-shadow: inset 0 0 0 1px rgba(18, 111, 246, 0.28);
 }
 
-.vowen-models-scope.is-dark .mgr-list-card-active,
-.vowen-models-scope.is-dark .mgr-list-card-active:hover,
-.dark .vowen-models-scope .mgr-list-card-active,
-.dark .vowen-models-scope .mgr-list-card-active:hover {
+.kestrel-models-scope.is-dark .mgr-list-card-active,
+.kestrel-models-scope.is-dark .mgr-list-card-active:hover,
+.dark .kestrel-models-scope .mgr-list-card-active,
+.dark .kestrel-models-scope .mgr-list-card-active:hover {
   background: rgba(18, 111, 246, 0.1);
   box-shadow: inset 0 0 0 1px rgba(18, 111, 246, 0.38);
 }
 
-.vowen-models-scope .mgr-list-card-not-installed,
-.vowen-models-scope .mgr-list-card-not-installed:hover {
+.kestrel-models-scope .mgr-list-card-not-installed,
+.kestrel-models-scope .mgr-list-card-not-installed:hover {
   opacity: 1;
 }
 
-.vowen-models-scope .mgr-list-card-logo-area,
-.vowen-models-scope .mgr-list-card-active .mgr-list-card-logo-area,
-.vowen-models-scope .mgr-list-card-logo-openai,
-.vowen-models-scope .mgr-list-card-active .mgr-list-card-logo-openai {
+.kestrel-models-scope .mgr-list-card-logo-area,
+.kestrel-models-scope .mgr-list-card-active .mgr-list-card-logo-area,
+.kestrel-models-scope .mgr-list-card-logo-openai,
+.kestrel-models-scope .mgr-list-card-active .mgr-list-card-logo-openai {
   width: 36px;
   height: 36px;
   min-width: 36px;
@@ -8542,32 +8542,32 @@ html:not(.dark) .app-action-pill--inactive:hover,
   color: #4b5563;
 }
 
-.vowen-models-scope.is-dark .mgr-list-card-logo-area,
-.vowen-models-scope.is-dark .mgr-list-card-active .mgr-list-card-logo-area,
-.vowen-models-scope.is-dark .mgr-list-card-logo-openai,
-.vowen-models-scope.is-dark .mgr-list-card-active .mgr-list-card-logo-openai,
-.dark .vowen-models-scope .mgr-list-card-logo-area,
-.dark .vowen-models-scope .mgr-list-card-active .mgr-list-card-logo-area,
-.dark .vowen-models-scope .mgr-list-card-logo-openai,
-.dark .vowen-models-scope .mgr-list-card-active .mgr-list-card-logo-openai {
+.kestrel-models-scope.is-dark .mgr-list-card-logo-area,
+.kestrel-models-scope.is-dark .mgr-list-card-active .mgr-list-card-logo-area,
+.kestrel-models-scope.is-dark .mgr-list-card-logo-openai,
+.kestrel-models-scope.is-dark .mgr-list-card-active .mgr-list-card-logo-openai,
+.dark .kestrel-models-scope .mgr-list-card-logo-area,
+.dark .kestrel-models-scope .mgr-list-card-active .mgr-list-card-logo-area,
+.dark .kestrel-models-scope .mgr-list-card-logo-openai,
+.dark .kestrel-models-scope .mgr-list-card-active .mgr-list-card-logo-openai {
   background: #1d1d1f;
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.05);
   color: #d1d5db;
 }
 
-.vowen-models-scope .mgr-list-card-logo {
+.kestrel-models-scope .mgr-list-card-logo {
   width: 20px;
   height: 20px;
   object-fit: contain;
   opacity: 1;
 }
 
-.vowen-models-scope .mgr-list-card-logo-inactive {
+.kestrel-models-scope .mgr-list-card-logo-inactive {
   opacity: 1;
 }
 
-.vowen-models-scope .mgr-list-card-logo-fallback {
+.kestrel-models-scope .mgr-list-card-logo-fallback {
   font-size: 13px;
   font-weight: 600;
   line-height: 1;
@@ -8577,27 +8577,27 @@ html:not(.dark) .app-action-pill--inactive:hover,
 }
 
 /* Dark mode logo inversions (both explicit utility classes and filename selectors) */
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-logo-dark-invert,
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="openai.svg"],
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="xai.svg"],
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="anthropic.svg"],
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="custom-server.svg"],
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="nvidia.svg"],
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="deepgram.svg"],
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="elevenlabs.svg"],
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="sarvam.svg"],
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="vercel.svg"],
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="github.svg"],
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="computer-use.svg"] {
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-logo-dark-invert,
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="openai.svg"],
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="xai.svg"],
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="anthropic.svg"],
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="custom-server.svg"],
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="nvidia.svg"],
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="deepgram.svg"],
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="elevenlabs.svg"],
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="sarvam.svg"],
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="vercel.svg"],
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="github.svg"],
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="computer-use.svg"] {
   filter: invert(1) brightness(1.1);
 }
 
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .vx-logo-dark-invert-hue,
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="aws.svg"] {
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-logo-dark-invert-hue,
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) :is(.mgr-list-card-logo, .mgr-expand-logo)[src*="aws.svg"] {
   filter: invert(1) hue-rotate(180deg);
 }
 
-.vowen-models-scope .mgr-list-card-content {
+.kestrel-models-scope .mgr-list-card-content {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -8606,8 +8606,8 @@ html:not(.dark) .app-action-pill--inactive:hover,
   overflow: hidden;
 }
 
-.vowen-models-scope .mgr-list-card-name,
-.vowen-models-scope .mgr-list-card-active .mgr-list-card-name {
+.kestrel-models-scope .mgr-list-card-name,
+.kestrel-models-scope .mgr-list-card-active .mgr-list-card-name {
   font-family: var(--vx-font);
   font-size: 13px;
   line-height: 1.3;
@@ -8619,8 +8619,8 @@ html:not(.dark) .app-action-pill--inactive:hover,
   text-overflow: ellipsis;
 }
 
-.vowen-models-scope .mgr-list-card-desc,
-.vowen-models-scope .mgr-list-card-active .mgr-list-card-desc {
+.kestrel-models-scope .mgr-list-card-desc,
+.kestrel-models-scope .mgr-list-card-active .mgr-list-card-desc {
   font-size: 12px;
   line-height: 1.3;
   color: var(--vx-muted);
@@ -8630,16 +8630,16 @@ html:not(.dark) .app-action-pill--inactive:hover,
   text-overflow: ellipsis;
 }
 
-.vowen-models-scope .mgr-list-card-desc.mgr-list-card-desc-warn {
+.kestrel-models-scope .mgr-list-card-desc.mgr-list-card-desc-warn {
   color: var(--vx-warn);
 }
 
-.vowen-models-scope .mgr-list-card-desc.vx-shimmer {
+.kestrel-models-scope .mgr-list-card-desc.vx-shimmer {
   color: transparent;
 }
 
-.vowen-models-scope .mgr-list-card-action,
-.vowen-models-scope .mgr-list-card-active .mgr-list-card-action {
+.kestrel-models-scope .mgr-list-card-action,
+.kestrel-models-scope .mgr-list-card-active .mgr-list-card-action {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -8648,9 +8648,9 @@ html:not(.dark) .app-action-pill--inactive:hover,
   color: var(--vx-faint);
 }
 
-.vowen-models-scope .mgr-list-card-config-btn,
-.vowen-models-scope .mgr-list-card-delete-btn,
-.vowen-models-scope .mgr-list-card-active .mgr-list-card-config-btn {
+.kestrel-models-scope .mgr-list-card-config-btn,
+.kestrel-models-scope .mgr-list-card-delete-btn,
+.kestrel-models-scope .mgr-list-card-active .mgr-list-card-config-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -8666,30 +8666,30 @@ html:not(.dark) .app-action-pill--inactive:hover,
     color 150ms ease;
 }
 
-.vowen-models-scope .mgr-list-card-config-btn svg,
-.vowen-models-scope .mgr-list-card-delete-btn svg {
+.kestrel-models-scope .mgr-list-card-config-btn svg,
+.kestrel-models-scope .mgr-list-card-delete-btn svg {
   width: 15px;
   height: 15px;
   stroke-width: 1.75;
 }
 
-.vowen-models-scope .mgr-list-card-config-btn:hover,
-.vowen-models-scope .mgr-list-card-active .mgr-list-card-config-btn:hover {
+.kestrel-models-scope .mgr-list-card-config-btn:hover,
+.kestrel-models-scope .mgr-list-card-active .mgr-list-card-config-btn:hover {
   background: var(--vx-hover);
   color: var(--vx-ink);
 }
 
-.vowen-models-scope .mgr-list-card-delete-btn:hover {
+.kestrel-models-scope .mgr-list-card-delete-btn:hover {
   background: var(--vx-danger-bg);
   color: var(--vx-danger);
 }
 
-.vowen-models-scope .mgr-list-card-config-btn:active,
-.vowen-models-scope .mgr-list-card-delete-btn:active {
+.kestrel-models-scope .mgr-list-card-config-btn:active,
+.kestrel-models-scope .mgr-list-card-delete-btn:active {
   transform: scale(0.97);
 }
 
-.vowen-models-scope .mgr-list-card-badge-setup {
+.kestrel-models-scope .mgr-list-card-badge-setup {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -8706,14 +8706,14 @@ html:not(.dark) .app-action-pill--inactive:hover,
   transition: all 0.15s ease;
 }
 
-.vowen-models-scope .mgr-list-card:hover .mgr-list-card-badge-setup {
+.kestrel-models-scope .mgr-list-card:hover .mgr-list-card-badge-setup {
   border-color: rgba(0, 0, 0, 0.14);
   color: #111827;
   background: #f9fafb;
 }
 
-.vowen-models-scope.is-dark .mgr-list-card-badge-setup,
-.dark .vowen-models-scope .mgr-list-card-badge-setup {
+.kestrel-models-scope.is-dark .mgr-list-card-badge-setup,
+.dark .kestrel-models-scope .mgr-list-card-badge-setup {
   color: rgba(255, 255, 255, 0.85);
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: linear-gradient(
@@ -8724,14 +8724,14 @@ html:not(.dark) .app-action-pill--inactive:hover,
   box-shadow: none;
 }
 
-.vowen-models-scope.is-dark .mgr-list-card:hover .mgr-list-card-badge-setup,
-.dark .vowen-models-scope .mgr-list-card:hover .mgr-list-card-badge-setup {
+.kestrel-models-scope.is-dark .mgr-list-card:hover .mgr-list-card-badge-setup,
+.dark .kestrel-models-scope .mgr-list-card:hover .mgr-list-card-badge-setup {
   color: #ffffff;
   border-color: rgba(255, 255, 255, 0.15);
   background: rgba(255, 255, 255, 0.1);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-tag.mgr-tag-active {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-tag.mgr-tag-active {
   position: relative;
   flex: none;
   width: 18px;
@@ -8747,7 +8747,7 @@ html:not(.dark) .app-action-pill--inactive:hover,
   overflow: hidden;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .vx-tag.mgr-tag-active:after {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-tag.mgr-tag-active:after {
   content: "";
   position: absolute;
   inset: 0;
@@ -8756,7 +8756,7 @@ html:not(.dark) .app-action-pill--inactive:hover,
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 10.2l2.7 2.7L14 7.4'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 
-.vowen-models-scope .mgr-list-card-download-btn {
+.kestrel-models-scope .mgr-list-card-download-btn {
   height: 26px;
   padding: 0 10px;
   font-size: 11px;
@@ -8764,13 +8764,13 @@ html:not(.dark) .app-action-pill--inactive:hover,
 }
 
 /* ---- Download Progress Indicator (.mgr-dl) ---- */
-.vowen-models-scope .mgr-dl {
+.kestrel-models-scope .mgr-dl {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.vowen-models-scope .mgr-dl-track {
+.kestrel-models-scope .mgr-dl-track {
   position: relative;
   width: 68px;
   height: 4px;
@@ -8779,12 +8779,12 @@ html:not(.dark) .app-action-pill--inactive:hover,
   overflow: hidden;
 }
 
-.vowen-models-scope.is-dark .mgr-dl-track,
-.dark .vowen-models-scope .mgr-dl-track {
+.kestrel-models-scope.is-dark .mgr-dl-track,
+.dark .kestrel-models-scope .mgr-dl-track {
   background: rgba(255, 255, 255, 0.14);
 }
 
-.vowen-models-scope .mgr-dl-fill {
+.kestrel-models-scope .mgr-dl-fill {
   height: 100%;
   width: 0;
   border-radius: inherit;
@@ -8792,12 +8792,12 @@ html:not(.dark) .app-action-pill--inactive:hover,
   transition: width 200ms var(--vx-ease);
 }
 
-.vowen-models-scope .mgr-dl.is-pending .mgr-dl-fill {
+.kestrel-models-scope .mgr-dl.is-pending .mgr-dl-fill {
   width: 32%;
   animation: mgr-dl-indeterminate 1.2s var(--vx-ease) infinite;
 }
 
-.vowen-models-scope .mgr-dl-pct {
+.kestrel-models-scope .mgr-dl-pct {
   min-width: 28px;
   font-size: 11px;
   line-height: 1;
@@ -8807,11 +8807,11 @@ html:not(.dark) .app-action-pill--inactive:hover,
   font-variant-numeric: tabular-nums;
 }
 
-.vowen-models-scope .mgr-dl.is-pending .mgr-dl-pct {
+.kestrel-models-scope .mgr-dl.is-pending .mgr-dl-pct {
   min-width: 0;
 }
 
-.vowen-models-scope .mgr-dl-cancel {
+.kestrel-models-scope .mgr-dl-cancel {
   display: grid;
   place-items: center;
   width: 24px;
@@ -8827,17 +8827,17 @@ html:not(.dark) .app-action-pill--inactive:hover,
     color 150ms ease;
 }
 
-.vowen-models-scope .mgr-dl-cancel:hover {
+.kestrel-models-scope .mgr-dl-cancel:hover {
   background: var(--vx-hover);
   color: var(--vx-ink);
 }
 
-.vowen-models-scope .mgr-dl-cancel:active {
+.kestrel-models-scope .mgr-dl-cancel:active {
   transform: scale(0.97);
 }
 
 /* ---- Add Custom API Row (.cu-create-card) ---- */
-.vowen-models-scope .cu-create-tile {
+.kestrel-models-scope .cu-create-tile {
   width: 36px;
   height: 36px;
   min-width: 36px;
@@ -8855,26 +8855,26 @@ html:not(.dark) .app-action-pill--inactive:hover,
     color 150ms ease;
 }
 
-.vowen-models-scope .mgr-list-card.cu-create-card:hover .cu-create-tile {
+.kestrel-models-scope .mgr-list-card.cu-create-card:hover .cu-create-tile {
   border-color: var(--vx-muted);
   color: var(--vx-ink);
 }
 
 /* ---- GPU Acceleration Section (.mgr-gpu-*) ---- */
-.vowen-models-scope .mgr-gpu-logo-area {
+.kestrel-models-scope .mgr-gpu-logo-area {
   background: rgba(34, 197, 94, 0.12);
   border-color: rgba(34, 197, 94, 0.25);
   color: #16a34a;
 }
 
-.vowen-models-scope.is-dark .mgr-gpu-logo-area,
-.dark .vowen-models-scope .mgr-gpu-logo-area {
+.kestrel-models-scope.is-dark .mgr-gpu-logo-area,
+.dark .kestrel-models-scope .mgr-gpu-logo-area {
   background: rgba(34, 197, 94, 0.12);
   border-color: rgba(74, 222, 128, 0.2);
   color: #4ade80;
 }
 
-.vowen-models-scope .mgr-gpu-download-btn {
+.kestrel-models-scope .mgr-gpu-download-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -8888,14 +8888,14 @@ html:not(.dark) .app-action-pill--inactive:hover,
   transition: background-color 150ms ease, color 150ms ease;
 }
 
-.vowen-models-scope .mgr-gpu-download-btn:hover {
+.kestrel-models-scope .mgr-gpu-download-btn:hover {
   background: var(--vx-hover);
   color: var(--vx-ink);
 }
 
 /* ---- Setup / Config Modal (.ai-modal-overlay & .mgr-expand-panel) ---- */
-.vowen-modal-scope.ai-modal-overlay,
-.vowen-models-scope .ai-modal-overlay {
+.kestrel-modal-scope.ai-modal-overlay,
+.kestrel-models-scope .ai-modal-overlay {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.38);
@@ -8909,14 +8909,14 @@ html:not(.dark) .app-action-pill--inactive:hover,
   animation: vx-fade 0.15s ease;
 }
 
-.vowen-modal-scope.is-dark.ai-modal-overlay,
-.vowen-models-scope.is-dark .ai-modal-overlay,
-.dark .vowen-modal-scope.ai-modal-overlay,
-.dark .vowen-models-scope .ai-modal-overlay {
+.kestrel-modal-scope.is-dark.ai-modal-overlay,
+.kestrel-models-scope.is-dark .ai-modal-overlay,
+.dark .kestrel-modal-scope.ai-modal-overlay,
+.dark .kestrel-models-scope .ai-modal-overlay {
   background: rgba(0, 0, 0, 0.7);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-panel {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-panel {
   grid-column: unset;
   width: 100%;
   max-width: 540px;
@@ -8931,20 +8931,20 @@ html:not(.dark) .app-action-pill--inactive:hover,
   box-sizing: border-box;
 }
 
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .mgr-expand-panel {
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .mgr-expand-panel {
   background: var(--dark-modal-background, #1a1b1e);
   border: 1px solid var(--dark-modal-border, rgba(223, 226, 232, 0.08));
   box-shadow: 0 24px 64px -20px #000000d1, 0 0 0 1px rgba(255, 255, 255, 0.05);
   color: #f3f4f6;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-panel--fixed {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-panel--fixed {
   display: flex;
   flex-direction: column;
   height: min(600px, calc(100vh - 64px));
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-header {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-header {
   display: flex;
   align-items: flex-start;
   gap: 14px;
@@ -8952,7 +8952,7 @@ html:not(.dark) .app-action-pill--inactive:hover,
   padding: 0;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-logo {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-logo {
   box-sizing: border-box;
   width: 44px;
   height: 44px;
@@ -8965,13 +8965,13 @@ html:not(.dark) .app-action-pill--inactive:hover,
   flex-shrink: 0;
 }
 
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .mgr-expand-logo {
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .mgr-expand-logo {
   background-color: #232429;
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.05);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-logo-fallback {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-logo-fallback {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -8981,12 +8981,12 @@ html:not(.dark) .app-action-pill--inactive:hover,
   -webkit-user-select: none;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-header-text {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-header-text {
   flex: 1;
   min-width: 0;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-title {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-title {
   margin: 0;
   font-size: 17px;
   line-height: 1.3;
@@ -8995,14 +8995,14 @@ html:not(.dark) .app-action-pill--inactive:hover,
   color: var(--vx-ink);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-desc {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-desc {
   margin: 4px 0 0;
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--vx-muted);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-close {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-close {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -9021,22 +9021,22 @@ html:not(.dark) .app-action-pill--inactive:hover,
     color 150ms ease;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-close:hover {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-close:hover {
   background: var(--vx-hover);
   color: var(--vx-ink);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-close:disabled {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-close:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) :is(.mgr-expand-details, .mgr-expand-config) {
+:is(.kestrel-models-scope, .kestrel-modal-scope) :is(.mgr-expand-details, .mgr-expand-config) {
   background: transparent;
   box-shadow: none;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-details {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-details {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -9047,13 +9047,13 @@ html:not(.dark) .app-action-pill--inactive:hover,
   margin-bottom: 16px;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-detail-item {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-detail-item {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-detail-label {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-detail-label {
   font-size: 11px;
   font-weight: 500;
   text-transform: uppercase;
@@ -9061,13 +9061,13 @@ html:not(.dark) .app-action-pill--inactive:hover,
   color: var(--vx-faint);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-detail-value {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-detail-value {
   font-size: 12.5px;
   font-weight: 500;
   color: var(--vx-text);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-delete-btn {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-delete-btn {
   display: inline-flex;
   align-items: center;
   height: 28px;
@@ -9082,23 +9082,23 @@ html:not(.dark) .app-action-pill--inactive:hover,
   cursor: pointer;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-delete-btn:hover {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-delete-btn:hover {
   background: var(--vx-danger-bg);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config {
   margin: 0;
   padding: 0;
   border-top: none;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-form {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-form {
   display: flex;
   flex-direction: column;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-label,
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-option .mgr-expand-config-label {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-label,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-option .mgr-expand-config-label {
   display: block;
   margin-bottom: 6px;
   font-size: 12px;
@@ -9107,7 +9107,7 @@ html:not(.dark) .app-action-pill--inactive:hover,
   color: var(--vx-text);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-input {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-input {
   width: 100%;
   max-width: none;
   height: 38px;
@@ -9126,39 +9126,39 @@ html:not(.dark) .app-action-pill--inactive:hover,
     background-color 0.15s ease;
 }
 
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .mgr-expand-config-input {
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .mgr-expand-config-input {
   background-color: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: none;
   color: #f3f4f6;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-input.masked-key-input,
-:is(.vowen-models-scope, .vowen-modal-scope) .masked-key-input {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-input.masked-key-input,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .masked-key-input {
   -webkit-text-security: disc;
   font-family: var(--vx-font-mono);
   font-size: 12px;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-input:focus {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-input:focus {
   outline: none;
   border-color: #007aff;
   box-shadow: none;
 }
 
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) .mgr-expand-config-input:focus {
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .mgr-expand-config-input:focus {
   background-color: rgba(255, 255, 255, 0.07);
   border-color: rgba(56, 189, 248, 0.6);
   box-shadow: none;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-input::placeholder {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-input::placeholder {
   color: var(--vx-faint);
   font-family: var(--vx-font);
   font-size: 13px;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-select {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-select {
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
@@ -9168,24 +9168,24 @@ html:not(.dark) .app-action-pill--inactive:hover,
   background-position: right 12px center;
 }
 
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark, .dark .vowen-models-scope, .dark .vowen-modal-scope) select.mgr-expand-config-select {
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) select.mgr-expand-config-select {
   background-color: rgba(255, 255, 255, 0.05);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-select option {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-select option {
   background: var(--vx-panel);
   color: var(--vx-ink);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-hint {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-hint {
   margin: 8px 0 0;
   font-size: 12px;
   line-height: 1.45;
   color: var(--vx-muted);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-link {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-link {
   background: none;
   border: none;
   padding: 0;
@@ -9198,32 +9198,32 @@ html:not(.dark) .app-action-pill--inactive:hover,
   cursor: pointer;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-link:hover {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-link:hover {
   color: #0066d6;
   text-decoration-color: currentColor;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-error {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-error {
   margin: 10px 0 0;
   font-size: 12px;
   line-height: 1.45;
   color: var(--vx-danger);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-option {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-option {
   margin: 16px 0 0;
   padding: 16px 0 0;
   border-top: 1px solid var(--vx-line-soft);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .mgr-expand-config-actions {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 20px;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .ai-error-container {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .ai-error-container {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -9234,7 +9234,7 @@ html:not(.dark) .app-action-pill--inactive:hover,
   background: var(--vx-danger-bg);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .ai-error-container .test-result.error {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .ai-error-container .test-result.error {
   flex: 1;
   padding: 0;
   border: none;
@@ -9246,7 +9246,7 @@ html:not(.dark) .app-action-pill--inactive:hover,
   overflow-wrap: break-word;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .ai-error-dismiss-btn {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .ai-error-dismiss-btn {
   display: grid;
   place-items: center;
   width: 24px;
@@ -9260,12 +9260,12 @@ html:not(.dark) .app-action-pill--inactive:hover,
   flex-shrink: 0;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .ai-error-dismiss-btn:hover {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .ai-error-dismiss-btn:hover {
   background: color-mix(in srgb, var(--vx-danger) 12%, transparent);
 }
 
 /* ---- Disconnect Confirmation Block ---- */
-:is(.vowen-models-scope, .vowen-modal-scope) .disconnect-modal-panel {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-panel {
   margin-top: 12px;
   padding: 12px 14px;
   border-radius: 12px;
@@ -9276,14 +9276,14 @@ html:not(.dark) .app-action-pill--inactive:hover,
   gap: 10px;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .disconnect-modal-message {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-message {
   margin: 0;
   font-size: 12px;
   line-height: 1.45;
   color: var(--vx-ink);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .disconnect-modal-section-label {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-section-label {
   display: block;
   margin: 0 0 6px;
   font-size: 12px;
@@ -9291,13 +9291,13 @@ html:not(.dark) .app-action-pill--inactive:hover,
   color: var(--vx-muted);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .disconnect-modal-cards {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-cards {
   display: flex;
   flex-wrap: wrap;
   gap: calc(6 * var(--vx-u));
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .disconnect-modal-card {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-card {
   display: inline-flex;
   align-items: center;
   height: var(--vx-h-md);
@@ -9316,40 +9316,40 @@ html:not(.dark) .app-action-pill--inactive:hover,
     box-shadow var(--vx-dur-hover) ease;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .disconnect-modal-card:hover {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-card:hover {
   background: var(--vx-subtle);
   box-shadow: 0 0 0 1px var(--vx-line-strong), 0 1px 2px rgba(0, 0, 0, 0.05);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .disconnect-modal-card.selected,
-:is(.vowen-models-scope, .vowen-modal-scope) .disconnect-modal-card.selected:hover {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-card.selected,
+:is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-card.selected:hover {
   background: var(--vx-select);
   box-shadow: 0 0 0 1.5px var(--vx-ink);
   color: var(--vx-ink);
 }
 
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark) .disconnect-modal-card {
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark) .disconnect-modal-card {
   background: var(--vx-chip);
   box-shadow: 0 0 0 1px var(--vx-line);
 }
 
-:is(.vowen-models-scope.is-dark, .vowen-modal-scope.is-dark) .disconnect-modal-card:hover {
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark) .disconnect-modal-card:hover {
   background: var(--vx-chip-hover);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .disconnect-modal-card img {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-card img {
   width: var(--vx-icon);
   height: var(--vx-icon);
   object-fit: contain;
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .disconnect-modal-no-fallback {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-no-fallback {
   font-size: var(--vx-fs-meta);
   font-style: normal;
   color: var(--vx-faint);
 }
 
-:is(.vowen-models-scope, .vowen-modal-scope) .disconnect-modal-tone-warning {
+:is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-tone-warning {
   font-size: var(--vx-fs-meta);
   line-height: var(--vx-lh-meta);
   color: var(--vx-warn);

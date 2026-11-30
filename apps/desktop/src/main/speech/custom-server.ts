@@ -22,8 +22,7 @@ export interface CustomServerTranscribeOptions {
 const TEST_TIMEOUT_MS = 10_000
 
 /**
- * Resolve an OpenAI-compatible speech endpoint against a user-supplied base URL,
- * matching Vowen's `customServerUrl` verbatim.
+ * Resolve an OpenAI-compatible speech endpoint against a user-supplied base URL.
  */
 export function customServerUrl(baseUrl: string, endpoint: string): string {
   const trimmed = String(baseUrl).trim().replace(/\/+$/, '')
@@ -118,7 +117,7 @@ function httpStatusError(status: number, detail: string): Error {
 
 /**
  * Probe a custom OpenAI-compatible speech server (`GET .../models` with 10s
- * timeout), matching Vowen's `testCustomServer`.
+ * timeout).
  */
 export async function testCustomServer(
   input: CustomServerTestInput,
@@ -162,7 +161,7 @@ export async function testCustomServer(
         const parsed = (await response.json()) as unknown
         ids = extractModelIds(parsed)
       } catch {
-        // Non-JSON /models responses are allowed for Vowen compatibility.
+        // Non-JSON /models responses are allowed for single-model servers.
       }
       if (ids.length > 0 && !ids.includes(trimmedModel)) {
         return {
@@ -200,7 +199,7 @@ export async function testCustomServer(
 
 /**
  * Transcribe a WAV buffer via a custom OpenAI-compatible server
- * (`POST .../audio/transcriptions`), matching Vowen's `transcribeWithCustomServer`.
+ * (`POST .../audio/transcriptions`).
  */
 export async function transcribeWithCustomServer(
   wavBuffer: Uint8Array,

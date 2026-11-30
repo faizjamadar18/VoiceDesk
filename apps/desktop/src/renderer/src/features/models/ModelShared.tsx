@@ -165,7 +165,7 @@ export function ModelModalShell({
 
   const modalNode = (
     <div
-      className={`vowen-modal-scope${isDarkMode ? ' is-dark' : ''} ai-modal-overlay`}
+      className={`kestrel-modal-scope${isDarkMode ? ' is-dark' : ''} ai-modal-overlay`}
       role="dialog"
       aria-modal="true"
       aria-label={title}

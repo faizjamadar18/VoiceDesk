@@ -124,7 +124,7 @@ function formatParakeetText(result: { text?: unknown }): string {
 }
 
 /**
- * Long-lived `parakeet-cli --daemon` IPC client matching Vowen's `ParakeetOnnxDaemon`.
+ * Long-lived `parakeet-cli --daemon` IPC client for local Parakeet ONNX inference.
  * Communicates via newline-delimited JSON over stdin/stdout with automatic
  * exponential-backoff respawn on unexpected crashes.
  */

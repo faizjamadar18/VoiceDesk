@@ -136,7 +136,7 @@ describe('testCustomServer', () => {
     })
   })
 
-  it('allows servers returning 404 or non-JSON on /models for Vowen compatibility', async () => {
+  it('allows servers returning 404 or non-JSON on /models for single-model compatibility', async () => {
     await expect(
       testCustomServer(
         { baseUrl: 'http://127.0.0.1:52625', model: 'Local' },

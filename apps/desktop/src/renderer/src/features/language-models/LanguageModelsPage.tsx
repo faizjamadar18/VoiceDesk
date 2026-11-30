@@ -234,7 +234,7 @@ export function LanguageModelsPage({
 
   return (
     <div
-      className={`language-models-page @container w-full min-w-0 vowen-models-scope${isDarkMode ? ' is-dark' : ''}`}
+      className={`language-models-page @container w-full min-w-0 kestrel-models-scope${isDarkMode ? ' is-dark' : ''}`}
     >
       <h1 className="apps-title">Language models</h1>
 

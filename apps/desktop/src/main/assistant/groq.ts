@@ -145,7 +145,7 @@ export class GroqClient implements LlmClient {
   }
 
   /**
-   * Perform Vowen's live connection check against Groq chat completions.
+   * Perform a live connection check against Groq chat completions.
    * Throws `GroqQuotaError` on HTTP 429 and `GroqError` on auth/HTTP/network failures.
    */
   async testConnection(): Promise<string> {

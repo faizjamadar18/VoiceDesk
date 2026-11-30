@@ -663,7 +663,7 @@ describe('GroqClient', () => {
     )
   })
 
-  it('tests connection using Vowen OK prompt and max_tokens 10', async () => {
+  it('tests connection using live OK prompt and max_tokens 10', async () => {
     const { fetch, calls } = recordingFetch(() =>
       jsonResponse({ choices: [{ message: { content: 'OK' } }] })
     )

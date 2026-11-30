@@ -56,7 +56,7 @@ export interface WebContentsWindowLike {
   }
 }
 
-/** Map Vowen/Groq connection errors into clean user-facing strings without leaking secrets. */
+/** Map Groq connection errors into clean user-facing strings without leaking secrets. */
 export function formatGroqConnectionError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error ?? '')
 
@@ -89,7 +89,7 @@ export function formatGroqConnectionError(error: unknown): string {
 
 /**
  * Manages Groq Language Model BYOK state across encrypted `ProviderKeyStore`
- * and non-secret `SettingsStore`, with live connection testing matching Vowen.
+ * and non-secret `SettingsStore`, with live connection testing.
  */
 export class LanguageModelService {
   private readonly keyStore: ProviderKeyStore

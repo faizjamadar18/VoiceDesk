@@ -5,7 +5,7 @@ import type { ProviderKeySlot, ProviderKeyStore } from '../provider-key-store'
 export const GROQ_AUDIO_TRANSCRIPTIONS_ENDPOINT =
   'https://api.groq.com/openai/v1/audio/transcriptions'
 export const GROQ_MAX_UPLOAD_BYTES = 24 * 1024 * 1024 // 24 MiB (< 25 MB Groq limit)
-const MIN_CHUNK_BYTES = 10 * 1024 // 10 KB, matching Vowen 0x2800
+const MIN_CHUNK_BYTES = 10 * 1024 // 10 KB minimum chunk threshold
 
 export type SpeechFetchLike = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -109,7 +109,7 @@ export function getWavDurationSec(wav: Uint8Array): number {
 
 /**
  * Check 16-bit PCM WAV RMS energy to skip silent recordings cleanly before
- * making a cloud API request (matching Vowen's `_isAudioSilent`).
+ * making a cloud API request.
  */
 export function isWavAudioSilent(wav: Uint8Array, thresholdMultiplier = 2): boolean {
   const layout = parseWavLayout(wav)
