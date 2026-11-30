@@ -41,6 +41,7 @@ import {
 } from './nemotron-downloader'
 import { ParakeetOnnxRunner, type ParakeetBinaryPaths } from './parakeet-daemon'
 import { PARAKEET_MODEL_ID, ParakeetDownloader } from './parakeet-downloader'
+import { WhisperRunner, type WhisperBinaryPaths } from './whisper-daemon'
 import { WhisperDownloader } from './whisper-downloader'
 
 export interface IpcMainLike {
@@ -80,12 +81,14 @@ export interface SpeechServiceOptions {
   nemotronDownloader?: NemotronDownloader
   whisperDownloaders?: Partial<Record<WhisperLocalSpeechModelId, WhisperDownloader>>
   parakeetRunner?: ParakeetOnnxRunner
+  whisperRunner?: WhisperRunner
   nemoServer?: NemoServerLike
   createNemoTranscriber?: (baseUrl: string) => LiveTranscriber
   groqClient?: GroqSpeechClient
   home?: string
   modelsRoot?: string
   binaryPaths?: ParakeetBinaryPaths
+  whisperBinaryPaths?: WhisperBinaryPaths
   fetch?: SpeechFetchLike
   onStatusChange?: (status: SpeechProviderStatus) => void
   onDownloadProgress?: (payload: ParakeetDownloadProgressPayload) => void
@@ -157,6 +160,7 @@ export class SpeechService {
   private readonly whisperDownloaders: Record<WhisperLocalSpeechModelId, WhisperDownloader>
   private readonly localDownloaders: Record<LocalSpeechModelId, LocalModelDownloaderLike>
   private readonly parakeetRunner: ParakeetOnnxRunner
+  private readonly whisperRunner: WhisperRunner
   private readonly nemoServer: NemoServerLike
   private readonly createNemoTranscriber: (baseUrl: string) => LiveTranscriber
   private readonly groqClient: GroqSpeechClient
@@ -211,6 +215,11 @@ export class SpeechService {
       options.parakeetRunner ??
       new ParakeetOnnxRunner({
         binaryPaths: options.binaryPaths
+      })
+    this.whisperRunner =
+      options.whisperRunner ??
+      new WhisperRunner({
+        binaryPaths: options.whisperBinaryPaths
       })
     this.nemoServer =
       options.nemoServer ??
@@ -508,6 +517,8 @@ export class SpeechService {
       await this.stopParakeetDaemonSafely()
     } else if (modelId === NEMOTRON_MODEL_ID) {
       await this.stopNemoServerSafely()
+    } else if (isWhisperLocalSpeechModelId(modelId)) {
+      await this.stopWhisperDaemonIfHoldingModel(modelId)
     }
 
     const current = this.settingsStore.load().speech
@@ -620,8 +631,10 @@ export class SpeechService {
 
     if (modelId === PARAKEET_MODEL_ID) {
       await this.stopParakeetDaemonSafely()
-    } else {
+    } else if (modelId === NEMOTRON_MODEL_ID) {
       await this.stopNemoServerSafely()
+    } else {
+      await this.stopWhisperDaemonIfHoldingModel(modelId)
     }
 
     this.getLocalDownloader(modelId).deleteModel()
@@ -669,6 +682,12 @@ export class SpeechService {
       await this.startParakeetDaemonSafely()
     } else if (active === NEMOTRON_MODEL_ID && this.nemotronDownloader.isDownloaded()) {
       await this.startNemoServerSafely()
+    } else if (
+      active &&
+      isWhisperLocalSpeechModelId(active) &&
+      this.whisperDownloaders[active].isDownloaded()
+    ) {
+      await this.startWhisperDaemonSafely(active)
     }
   }
 
@@ -678,7 +697,11 @@ export class SpeechService {
         downloader.cancel()
       }
     }
-    await Promise.all([this.stopParakeetDaemonSafely(), this.stopNemoServerSafely()])
+    await Promise.all([
+      this.stopParakeetDaemonSafely(),
+      this.stopNemoServerSafely(),
+      this.stopWhisperDaemonSafely()
+    ])
   }
 
   createLiveTranscriber(): SpeechLiveTranscriber {
@@ -851,6 +874,12 @@ export class SpeechService {
     wavBuffer: Uint8Array,
     signal: AbortSignal
   ): Promise<string> {
+    if (isWhisperLocalSpeechModelId(modelId)) {
+      return this.whisperRunner.transcribeWav(wavBuffer, {
+        modelId,
+        modelPath: this.whisperDownloaders[modelId].getModelPath()
+      })
+    }
     switch (modelId) {
       case PARAKEET_MODEL_ID:
         return this.parakeetRunner.transcribeWav(wavBuffer, {
@@ -889,13 +918,20 @@ export class SpeechService {
 
   private async syncLocalEnginesForModel(modelId: SpeechModelId | null): Promise<void> {
     if (modelId === PARAKEET_MODEL_ID) {
-      await this.stopNemoServerSafely()
+      await Promise.all([this.stopNemoServerSafely(), this.stopWhisperDaemonSafely()])
       await this.startParakeetDaemonSafely()
     } else if (modelId === NEMOTRON_MODEL_ID) {
-      await this.stopParakeetDaemonSafely()
+      await Promise.all([this.stopParakeetDaemonSafely(), this.stopWhisperDaemonSafely()])
       await this.startNemoServerSafely()
-    } else {
+    } else if (modelId && isWhisperLocalSpeechModelId(modelId)) {
       await Promise.all([this.stopParakeetDaemonSafely(), this.stopNemoServerSafely()])
+      await this.startWhisperDaemonSafely(modelId)
+    } else {
+      await Promise.all([
+        this.stopParakeetDaemonSafely(),
+        this.stopNemoServerSafely(),
+        this.stopWhisperDaemonSafely()
+      ])
     }
   }
 
@@ -978,6 +1014,37 @@ export class SpeechService {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       console.warn('[speech] nemotron server stop failed:', message)
+    }
+  }
+
+  private async startWhisperDaemonSafely(modelId: WhisperLocalSpeechModelId): Promise<void> {
+    try {
+      await this.whisperRunner.startDaemon(this.whisperDownloaders[modelId].getModelPath())
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      console.warn(`[speech] whisper (${modelId}) daemon start skipped:`, message)
+    }
+  }
+
+  private async stopWhisperDaemonSafely(): Promise<void> {
+    if (!this.whisperRunner.daemon.isRunning() && !this.whisperRunner.getActiveModelPath()) {
+      return
+    }
+    try {
+      await this.whisperRunner.stopDaemon()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      console.warn('[speech] whisper daemon stop failed:', message)
+    }
+  }
+
+  private async stopWhisperDaemonIfHoldingModel(
+    modelId: WhisperLocalSpeechModelId
+  ): Promise<void> {
+    const modelPath = this.whisperDownloaders[modelId].getModelPath()
+    const activePath = this.whisperRunner.getActiveModelPath()
+    if (activePath === modelPath || (!activePath && this.getActiveModelId() === modelId)) {
+      await this.stopWhisperDaemonSafely()
     }
   }
 }
