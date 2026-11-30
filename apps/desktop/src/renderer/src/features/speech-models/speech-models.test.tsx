@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   DisconnectSpeechProviderInput,
   KestrelApi,
+  LocalSpeechDownloadCompletePayload,
+  LocalSpeechDownloadErrorPayload,
+  LocalSpeechDownloadProgressPayload,
+  LocalSpeechModelId,
   ParakeetDownloadCompletePayload,
   ParakeetDownloadErrorPayload,
   ParakeetDownloadProgressPayload,
@@ -225,6 +229,10 @@ function cloneStatus(overrides: Partial<SpeechProviderStatus> = {}): SpeechProvi
       ...DEFAULT_SPEECH_STATUS.parakeet,
       ...overrides.parakeet
     },
+    nemotron: {
+      ...DEFAULT_SPEECH_STATUS.nemotron,
+      ...overrides.nemotron
+    },
     groqTurbo: {
       ...DEFAULT_SPEECH_STATUS.groqTurbo,
       ...overrides.groqTurbo
@@ -249,37 +257,46 @@ interface SpeechMockRig {
   startParakeetDownload: ReturnType<typeof vi.fn<() => Promise<SpeechActionResult>>>
   cancelParakeetDownload: ReturnType<typeof vi.fn<() => Promise<SpeechActionResult>>>
   deleteParakeetModel: ReturnType<typeof vi.fn<() => Promise<SpeechActionResult>>>
+  startLocalSpeechDownload: ReturnType<typeof vi.fn<(modelId: LocalSpeechModelId) => Promise<SpeechActionResult>>>
+  cancelLocalSpeechDownload: ReturnType<typeof vi.fn<(modelId: LocalSpeechModelId) => Promise<SpeechActionResult>>>
+  deleteLocalSpeechModel: ReturnType<typeof vi.fn<(modelId: LocalSpeechModelId) => Promise<SpeechActionResult>>>
   emitProgress: (payload: ParakeetDownloadProgressPayload) => Promise<void>
   emitComplete: (payload: ParakeetDownloadCompletePayload) => Promise<void>
   emitError: (payload: ParakeetDownloadErrorPayload) => Promise<void>
+  emitLocalProgress: (payload: LocalSpeechDownloadProgressPayload) => Promise<void>
+  emitLocalComplete: (payload: LocalSpeechDownloadCompletePayload) => Promise<void>
+  emitLocalError: (payload: LocalSpeechDownloadErrorPayload) => Promise<void>
 }
 
 function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
+  let latestStatus = cloneStatus(initial)
   let progressCb: ((payload: ParakeetDownloadProgressPayload) => void) | null = null
   let completeCb: ((payload: ParakeetDownloadCompletePayload) => void) | null = null
   let errorCb: ((payload: ParakeetDownloadErrorPayload) => void) | null = null
+  let localProgressCb: ((payload: LocalSpeechDownloadProgressPayload) => void) | null = null
+  let localCompleteCb: ((payload: LocalSpeechDownloadCompletePayload) => void) | null = null
+  let localErrorCb: ((payload: LocalSpeechDownloadErrorPayload) => void) | null = null
 
-  const saveGroqSpeechKey = vi.fn(async (input: SaveGroqSpeechKeyInput): Promise<SpeechActionResult> => ({
-    ok: true,
-    status: cloneStatus({
-      ...initial,
+  const saveGroqSpeechKey = vi.fn(async (input: SaveGroqSpeechKeyInput): Promise<SpeechActionResult> => {
+    latestStatus = cloneStatus({
+      ...latestStatus,
       activeModelId: input.modelId,
       groqTurbo:
         input.modelId === 'whisper-large-v3-turbo-groq'
           ? { configured: true, maskedKey: 'gsk_••••1234' }
-          : initial.groqTurbo,
+          : latestStatus.groqTurbo,
       groqV3:
         input.modelId === 'whisper-large-v3-groq'
           ? { configured: true, maskedKey: 'gsk_••••1234' }
-          : initial.groqV3
+          : latestStatus.groqV3
     })
-  }))
+    return { ok: true, status: latestStatus }
+  })
 
   const testAndSaveCustomSpeechServer = vi.fn(
-    async (input: SaveCustomSpeechServerInput): Promise<SpeechActionResult> => ({
-      ok: true,
-      status: cloneStatus({
-        ...initial,
+    async (input: SaveCustomSpeechServerInput): Promise<SpeechActionResult> => {
+      latestStatus = cloneStatus({
+        ...latestStatus,
         activeModelId: 'custom-server',
         customServer: {
           configured: true,
@@ -289,22 +306,23 @@ function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
           maskedKey: input.apiKey ? 'sk-c••••9999' : null
         }
       })
-    })
+      return { ok: true, status: latestStatus }
+    }
   )
 
-  const selectSpeechModel = vi.fn(async (modelId: SpeechModelId): Promise<SpeechActionResult> => ({
-    ok: true,
-    status: cloneStatus({ ...initial, activeModelId: modelId })
-  }))
+  const selectSpeechModel = vi.fn(async (modelId: SpeechModelId): Promise<SpeechActionResult> => {
+    latestStatus = cloneStatus({ ...latestStatus, activeModelId: modelId })
+    return { ok: true, status: latestStatus }
+  })
 
   const disconnectSpeechProvider = vi.fn(
-    async (input: DisconnectSpeechProviderInput): Promise<SpeechActionResult> => ({
-      ok: true,
-      status: cloneStatus({
-        ...initial,
+    async (input: DisconnectSpeechProviderInput): Promise<SpeechActionResult> => {
+      latestStatus = cloneStatus({
+        ...latestStatus,
         activeModelId: input.fallbackModelId ?? null
       })
-    })
+      return { ok: true, status: latestStatus }
+    }
   )
 
   const startParakeetDownload = vi.fn(async (): Promise<SpeechActionResult> => ({
@@ -348,6 +366,69 @@ function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
     })
   }))
 
+  const startLocalSpeechDownload = vi.fn(
+    async (modelId: LocalSpeechModelId): Promise<SpeechActionResult> => {
+      if (modelId === 'parakeet-tdt-0.6b-v2') {
+        return startParakeetDownload()
+      }
+      return {
+        ok: true,
+        status: cloneStatus({
+          ...initial,
+          nemotron: {
+            ...initial.nemotron,
+            downloading: true,
+            progress: 0,
+            downloadedMB: '0.0',
+            error: null
+          }
+        })
+      }
+    }
+  )
+
+  const cancelLocalSpeechDownload = vi.fn(
+    async (modelId: LocalSpeechModelId): Promise<SpeechActionResult> => {
+      if (modelId === 'parakeet-tdt-0.6b-v2') {
+        return cancelParakeetDownload()
+      }
+      return {
+        ok: true,
+        status: cloneStatus({
+          ...initial,
+          nemotron: {
+            ...initial.nemotron,
+            downloading: false,
+            progress: 0,
+            error: null
+          }
+        })
+      }
+    }
+  )
+
+  const deleteLocalSpeechModel = vi.fn(
+    async (modelId: LocalSpeechModelId): Promise<SpeechActionResult> => {
+      if (modelId === 'parakeet-tdt-0.6b-v2') {
+        return deleteParakeetModel()
+      }
+      return {
+        ok: true,
+        status: cloneStatus({
+          ...initial,
+          activeModelId:
+            initial.activeModelId === 'nemotron-streaming-en' ? null : initial.activeModelId,
+          nemotron: {
+            ...initial.nemotron,
+            downloaded: false,
+            downloading: false,
+            progress: 0
+          }
+        })
+      }
+    }
+  )
+
   const api: Partial<KestrelApi> = {
     getSpeechStatus: vi.fn(async () => initial),
     saveGroqSpeechKey,
@@ -375,6 +456,27 @@ function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
       return () => {
         errorCb = null
       }
+    }),
+    startLocalSpeechDownload,
+    cancelLocalSpeechDownload,
+    deleteLocalSpeechModel,
+    onLocalSpeechDownloadProgress: vi.fn((cb) => {
+      localProgressCb = cb
+      return () => {
+        localProgressCb = null
+      }
+    }),
+    onLocalSpeechDownloadComplete: vi.fn((cb) => {
+      localCompleteCb = cb
+      return () => {
+        localCompleteCb = null
+      }
+    }),
+    onLocalSpeechDownloadError: vi.fn((cb) => {
+      localErrorCb = cb
+      return () => {
+        localErrorCb = null
+      }
     })
   }
 
@@ -389,19 +491,44 @@ function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
     startParakeetDownload,
     cancelParakeetDownload,
     deleteParakeetModel,
+    startLocalSpeechDownload,
+    cancelLocalSpeechDownload,
+    deleteLocalSpeechModel,
     emitProgress: async (payload) => {
       await act(async () => {
         progressCb?.(payload)
+        localProgressCb?.(payload)
       })
     },
     emitComplete: async (payload) => {
+      latestStatus = cloneStatus(payload.status)
       await act(async () => {
         completeCb?.(payload)
+        localCompleteCb?.(payload)
       })
     },
     emitError: async (payload) => {
+      latestStatus = cloneStatus(payload.status)
       await act(async () => {
         errorCb?.(payload)
+        localErrorCb?.(payload)
+      })
+    },
+    emitLocalProgress: async (payload) => {
+      await act(async () => {
+        localProgressCb?.(payload)
+      })
+    },
+    emitLocalComplete: async (payload) => {
+      latestStatus = cloneStatus(payload.status)
+      await act(async () => {
+        localCompleteCb?.(payload)
+      })
+    },
+    emitLocalError: async (payload) => {
+      latestStatus = cloneStatus(payload.status)
+      await act(async () => {
+        localErrorCb?.(payload)
       })
     }
   }
@@ -706,5 +833,92 @@ describe('SpeechModelsPage interactive flows', () => {
     await clickNode(findButtonByText(container, 'Confirm Delete'))
     expect(rig.deleteParakeetModel).toHaveBeenCalledTimes(1)
     expect(getNodeText(container)).toContain('Download')
+  })
+
+  it('tracks Nemotron EN download progress, error/retry, cancel, selection, and delete confirmation', async () => {
+    const initial = cloneStatus()
+    const rig = createSpeechMock(initial)
+    await renderPage()
+
+    expect(getNodeText(container)).toContain('667 MB')
+
+    const nemotronCard = findNode(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Nemotron EN'
+    )!
+    expect(nemotronCard).not.toBeNull()
+
+    await clickNode(findButtonByText(nemotronCard, 'Download'))
+    expect(rig.startLocalSpeechDownload).toHaveBeenCalledWith('nemotron-streaming-en')
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+
+    await rig.emitLocalProgress({
+      modelId: 'nemotron-streaming-en',
+      downloaded: 350_000_000,
+      total: 699_872_960,
+      progress: 50,
+      downloadedMB: '333.8',
+      totalMB: '667.5'
+    })
+    expect(getNodeText(container)).toContain('50% · 333.8 / 667.5 MB')
+
+    await clickNode(findButtonByText(container, 'Cancel'))
+    expect(rig.cancelLocalSpeechDownload).toHaveBeenCalledWith('nemotron-streaming-en')
+
+    await rig.emitLocalError({
+      modelId: 'nemotron-streaming-en',
+      error: 'Missing KESTREL_NEMOTRON_MODEL_URL',
+      cancelled: false,
+      status: cloneStatus({
+        nemotron: {
+          ...DEFAULT_SPEECH_STATUS.nemotron,
+          downloading: false,
+          error: 'Missing KESTREL_NEMOTRON_MODEL_URL'
+        }
+      })
+    })
+    expect(getNodeText(container)).toContain('Missing KESTREL_NEMOTRON_MODEL_URL')
+
+    await rig.emitLocalComplete({
+      modelId: 'nemotron-streaming-en',
+      status: cloneStatus({
+        activeModelId: 'nemotron-streaming-en',
+        nemotron: {
+          ...DEFAULT_SPEECH_STATUS.nemotron,
+          downloaded: true,
+          downloading: false,
+          progress: 100
+        }
+      })
+    })
+
+    const updatedNemotronCard = findNode(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Nemotron EN'
+    )!
+    await clickNode(updatedNemotronCard)
+    expect(rig.selectSpeechModel).toHaveBeenCalledWith('nemotron-streaming-en')
+
+    const deleteBtn = findNode(
+      container,
+      (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Delete Nemotron EN'
+    )!
+    await clickNode(deleteBtn)
+    expect(getNodeText(container)).toContain('Delete Nemotron EN (667 MB) from disk?')
+    await clickNode(findButtonByText(container, 'Confirm Delete'))
+    expect(rig.deleteLocalSpeechModel).toHaveBeenCalledWith('nemotron-streaming-en')
+  })
+
+  it('excludes Parakeet Phonon 2 from the English Only local speech models section', async () => {
+    createSpeechMock(cloneStatus())
+    await renderPage()
+
+    for (const label of ['Parakeet V2', 'Nemotron EN', 'Medium', 'Small', 'Base', 'Tiny']) {
+      expect(findNode(container, (n) => getAttr(n, 'aria-label') === label)).not.toBeNull()
+    }
+
+    expect(findNode(container, (n) => getAttr(n, 'aria-label') === 'Parakeet Phonon 2')).toBeNull()
+    expect(getNodeText(container)).not.toContain('Parakeet Phonon 2')
+    expect(getNodeText(container)).not.toContain('211 MB')
   })
 })

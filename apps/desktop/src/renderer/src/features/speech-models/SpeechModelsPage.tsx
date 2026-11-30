@@ -1,10 +1,14 @@
 import { useEffect, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react'
 import { SpeechModelsIcon } from '../../components/dashboard-icons'
 import { useSystemTheme } from '../../context/ThemeContext'
-import type {
-  GroqSpeechModelId,
-  SpeechModelId,
-  SpeechProviderStatus
+import {
+  isLocalSpeechModelId,
+  type GroqSpeechModelId,
+  type LocalSpeechDownloadErrorPayload,
+  type LocalSpeechDownloadProgressPayload,
+  type LocalSpeechModelId,
+  type SpeechModelId,
+  type SpeechProviderStatus
 } from '../../../../shared/types'
 import { ModelModalShell } from '../models/ModelShared'
 import {
@@ -31,6 +35,15 @@ export const DEFAULT_SPEECH_STATUS: SpeechProviderStatus = {
     downloadedMB: '0.0',
     totalMB: '451.2',
     sizeMB: 451,
+    error: null
+  },
+  nemotron: {
+    downloaded: false,
+    downloading: false,
+    progress: 0,
+    downloadedMB: '0.0',
+    totalMB: '667.5',
+    sizeMB: 667,
     error: null
   },
   groqTurbo: {
@@ -206,20 +219,13 @@ const ENGLISH_LOCAL_MODELS: LocalSpeechModelSpec[] = [
     wired: true
   },
   {
-    id: 'parakeet-phonon-2',
-    name: 'Parakeet Phonon 2',
-    sizeLabel: '211 MB',
-    description: 'Fermion Research Phonon-2 — English-only, compact Parakeet.',
-    languages: 'English-only',
-    logoProvider: 'fermion'
-  },
-  {
     id: 'nemotron-streaming-en',
     name: 'Nemotron EN',
-    sizeLabel: '528 MB',
+    sizeLabel: '667 MB',
     description: 'NVIDIA Nemotron Speech 0.6B — English, real-time with punctuation.',
     languages: 'English-only',
-    logoProvider: 'nvidia'
+    logoProvider: 'nvidia',
+    wired: true
   },
   {
     id: 'medium.en',
@@ -589,8 +595,9 @@ export function SpeechModelsPage({
   const [activeGroqModal, setActiveGroqModal] = useState<GroqSpeechModelId | null>(null)
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false)
   const [comingSoonModal, setComingSoonModal] = useState<ComingSoonModalState | null>(null)
-  const [confirmingDeleteParakeet, setConfirmingDeleteParakeet] = useState(false)
-  const [isDeletingParakeet, setIsDeletingParakeet] = useState(false)
+  const [confirmingDeleteModelId, setConfirmingDeleteModelId] =
+    useState<LocalSpeechModelId | null>(null)
+  const [deletingModelId, setDeletingModelId] = useState<LocalSpeechModelId | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -619,12 +626,13 @@ export function SpeechModelsPage({
       }
     })
 
-    const unsubProgress = window.kestrel?.onParakeetDownloadProgress?.((payload) => {
+    const applyProgress = (payload: LocalSpeechDownloadProgressPayload): void => {
       if (cancelled) return
+      const key = payload.modelId === 'parakeet-tdt-0.6b-v2' ? 'parakeet' : 'nemotron'
       setStatus((prev) => ({
         ...prev,
-        parakeet: {
-          ...prev.parakeet,
+        [key]: {
+          ...prev[key],
           downloaded: false,
           downloading: true,
           progress: payload.progress,
@@ -633,24 +641,36 @@ export function SpeechModelsPage({
           error: null
         }
       }))
-    })
+    }
 
-    const unsubComplete = window.kestrel?.onParakeetDownloadComplete?.((payload) => {
+    const applyComplete = (payload: { status: SpeechProviderStatus }): void => {
       if (cancelled) return
       setStatus(payload.status)
-    })
+    }
 
-    const unsubError = window.kestrel?.onParakeetDownloadError?.((payload) => {
+    const applyError = (payload: LocalSpeechDownloadErrorPayload): void => {
       if (cancelled) return
+      const key = payload.modelId === 'parakeet-tdt-0.6b-v2' ? 'parakeet' : 'nemotron'
       setStatus({
         ...payload.status,
-        parakeet: {
-          ...payload.status.parakeet,
+        [key]: {
+          ...payload.status[key],
           downloading: false,
-          error: payload.cancelled ? null : (payload.status.parakeet.error ?? payload.error)
+          error: payload.cancelled ? null : (payload.status[key].error ?? payload.error)
         }
       })
-    })
+    }
+
+    const hasLocalEvents = Boolean(window.kestrel?.onLocalSpeechDownloadProgress)
+    const unsubProgress = hasLocalEvents
+      ? window.kestrel?.onLocalSpeechDownloadProgress?.(applyProgress)
+      : window.kestrel?.onParakeetDownloadProgress?.(applyProgress)
+    const unsubComplete = hasLocalEvents
+      ? window.kestrel?.onLocalSpeechDownloadComplete?.(applyComplete)
+      : window.kestrel?.onParakeetDownloadComplete?.(applyComplete)
+    const unsubError = hasLocalEvents
+      ? window.kestrel?.onLocalSpeechDownloadError?.(applyError)
+      : window.kestrel?.onParakeetDownloadError?.(applyError)
 
     return () => {
       cancelled = true
@@ -676,49 +696,72 @@ export function SpeechModelsPage({
     }
   }
 
-  const handleStartParakeetDownload = async (): Promise<void> => {
+  const handleStartLocalDownload = async (
+    modelId: LocalSpeechModelId,
+    displayName: string
+  ): Promise<void> => {
     setActionError(null)
-    setConfirmingDeleteParakeet(false)
+    setConfirmingDeleteModelId(null)
     try {
-      const result = await window.kestrel?.startParakeetDownload?.()
+      const result = window.kestrel?.startLocalSpeechDownload
+        ? await window.kestrel.startLocalSpeechDownload(modelId)
+        : modelId === 'parakeet-tdt-0.6b-v2'
+          ? await window.kestrel?.startParakeetDownload?.()
+          : undefined
       if (!result) return
       if (!result.ok) {
-        setActionError(result.error ?? 'Failed to start Parakeet download.')
+        setActionError(result.error ?? `Failed to start ${displayName} download.`)
         return
       }
       setStatus(result.status)
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to start Parakeet download.')
+      setActionError(err instanceof Error ? err.message : `Failed to start ${displayName} download.`)
     }
   }
 
-  const handleCancelParakeetDownload = async (): Promise<void> => {
+  const handleCancelLocalDownload = async (
+    modelId: LocalSpeechModelId,
+    displayName: string
+  ): Promise<void> => {
     setActionError(null)
     try {
-      const result = await window.kestrel?.cancelParakeetDownload?.()
+      const result = window.kestrel?.cancelLocalSpeechDownload
+        ? await window.kestrel.cancelLocalSpeechDownload(modelId)
+        : modelId === 'parakeet-tdt-0.6b-v2'
+          ? await window.kestrel?.cancelParakeetDownload?.()
+          : undefined
       if (!result) return
       setStatus(result.status)
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to cancel Parakeet download.')
+      setActionError(
+        err instanceof Error ? err.message : `Failed to cancel ${displayName} download.`
+      )
     }
   }
 
-  const handleDeleteParakeet = async (): Promise<void> => {
+  const handleDeleteLocalModel = async (
+    modelId: LocalSpeechModelId,
+    displayName: string
+  ): Promise<void> => {
     setActionError(null)
-    setIsDeletingParakeet(true)
+    setDeletingModelId(modelId)
     try {
-      const result = await window.kestrel?.deleteParakeetModel?.()
+      const result = window.kestrel?.deleteLocalSpeechModel
+        ? await window.kestrel.deleteLocalSpeechModel(modelId)
+        : modelId === 'parakeet-tdt-0.6b-v2'
+          ? await window.kestrel?.deleteParakeetModel?.()
+          : undefined
       if (!result) return
       if (!result.ok) {
-        setActionError(result.error ?? 'Failed to delete Parakeet V2.')
+        setActionError(result.error ?? `Failed to delete ${displayName}.`)
         return
       }
       setStatus(result.status)
-      setConfirmingDeleteParakeet(false)
+      setConfirmingDeleteModelId(null)
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to delete Parakeet V2.')
+      setActionError(err instanceof Error ? err.message : `Failed to delete ${displayName}.`)
     } finally {
-      setIsDeletingParakeet(false)
+      setDeletingModelId(null)
     }
   }
 
@@ -739,7 +782,7 @@ export function SpeechModelsPage({
     setComingSoonModal({
       title: spec.name,
       subtitle: spec.description,
-      description: `${spec.name} local transcription downloads will be available in a future update. Parakeet V2 is ready to download today.`,
+      description: `${spec.name} local transcription downloads will be available in a future update. Parakeet V2 and Nemotron EN are ready to download today.`,
       logoProvider: spec.logoProvider,
       details: [
         { label: 'Size', value: spec.sizeLabel },
@@ -779,9 +822,7 @@ export function SpeechModelsPage({
     })
   }
 
-  const { parakeet, groqTurbo, groqV3, customServer, activeModelId } = status
-  const parakeetActive = parakeet.downloaded && activeModelId === 'parakeet-tdt-0.6b-v2'
-  const parakeetSizeMB = parakeet.sizeMB || 451
+  const { parakeet, nemotron, groqTurbo, groqV3, customServer, activeModelId } = status
 
   const customServerMeta = customServer.configured
     ? customServer.model
@@ -793,29 +834,35 @@ export function SpeechModelsPage({
     <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
       {models.map((spec, index) => {
         const showSeparator = index < models.length - 2
-        if (spec.wired) {
+        if (spec.wired && isLocalSpeechModelId(spec.id)) {
+          const modelId = spec.id
+          const localStatus = modelId === 'parakeet-tdt-0.6b-v2' ? parakeet : nemotron
+          const fallbackSizeMB = modelId === 'parakeet-tdt-0.6b-v2' ? 451 : 667
+          const sizeMB = localStatus.sizeMB || fallbackSizeMB
+          const active = localStatus.downloaded && activeModelId === modelId
+
           return (
             <LocalSpeechCard
               key={spec.id}
               spec={spec}
-              sizeLabel={`${parakeetSizeMB} MB`}
-              downloaded={parakeet.downloaded}
-              downloading={parakeet.downloading}
-              active={parakeetActive}
-              progress={parakeet.progress}
-              downloadedMB={parakeet.downloadedMB}
-              totalMB={parakeet.totalMB}
-              error={parakeet.error}
-              confirmingDelete={confirmingDeleteParakeet}
-              isDeleting={isDeletingParakeet}
+              sizeLabel={`${sizeMB} MB`}
+              downloaded={localStatus.downloaded}
+              downloading={localStatus.downloading}
+              active={active}
+              progress={localStatus.progress}
+              downloadedMB={localStatus.downloadedMB}
+              totalMB={localStatus.totalMB}
+              error={localStatus.error}
+              confirmingDelete={confirmingDeleteModelId === modelId}
+              isDeleting={deletingModelId === modelId}
               isDarkMode={isDarkMode}
               showSeparator={showSeparator}
-              onSelect={() => void handleSelectModel('parakeet-tdt-0.6b-v2')}
-              onDownload={() => void handleStartParakeetDownload()}
-              onCancelDownload={() => void handleCancelParakeetDownload()}
-              onRequestDelete={() => setConfirmingDeleteParakeet(true)}
-              onCancelDelete={() => setConfirmingDeleteParakeet(false)}
-              onConfirmDelete={() => void handleDeleteParakeet()}
+              onSelect={() => void handleSelectModel(modelId)}
+              onDownload={() => void handleStartLocalDownload(modelId, spec.name)}
+              onCancelDownload={() => void handleCancelLocalDownload(modelId, spec.name)}
+              onRequestDelete={() => setConfirmingDeleteModelId(modelId)}
+              onCancelDelete={() => setConfirmingDeleteModelId(null)}
+              onConfirmDelete={() => void handleDeleteLocalModel(modelId, spec.name)}
             />
           )
         }

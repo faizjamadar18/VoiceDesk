@@ -10,6 +10,7 @@ export const GROQ_CONSOLE_KEYS_URL = 'https://console.groq.com/keys'
 
 export const SPEECH_MODEL_LABELS: Record<SpeechModelId, string> = {
   'parakeet-tdt-0.6b-v2': 'Parakeet V2',
+  'nemotron-streaming-en': 'Nemotron EN',
   'whisper-large-v3-turbo-groq': 'Groq Whisper Large v3 Turbo',
   'whisper-large-v3-groq': 'Groq Whisper Large v3',
   'custom-server': 'Custom Server'
@@ -33,7 +34,8 @@ export function getReadySpeechFallbackOptions(
     { id: 'whisper-large-v3-turbo-groq', ready: status.groqTurbo.configured },
     { id: 'whisper-large-v3-groq', ready: status.groqV3.configured },
     { id: 'custom-server', ready: status.customServer.configured },
-    { id: 'parakeet-tdt-0.6b-v2', ready: status.parakeet.downloaded }
+    { id: 'parakeet-tdt-0.6b-v2', ready: status.parakeet.downloaded },
+    { id: 'nemotron-streaming-en', ready: status.nemotron.downloaded }
   ]
 
   return candidates
