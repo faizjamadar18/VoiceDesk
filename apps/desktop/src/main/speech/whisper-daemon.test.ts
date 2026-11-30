@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -9,6 +9,7 @@ import {
   computeWhisperThreadCount,
   resolveWhisperBinaryPaths,
   WHISPER_VCREDIST_ERROR,
+  WhisperRunner,
   WhisperServerDaemon,
   type SpawnedWhisperProcessLike
 } from './whisper-daemon'
@@ -382,5 +383,140 @@ describe('WhisperServerDaemon', () => {
     await expect(vcDaemon.start({ serverPath, modelPath, libPath: dir })).rejects.toThrow(
       WHISPER_VCREDIST_ERROR
     )
+  })
+})
+
+describe('WhisperRunner model switching & whisper-cli fallback', () => {
+  it('switches models by restarting daemon when modelPath changes', async () => {
+    const dir = makeTempDir('kestrel-whisper-switch-')
+    const serverPath = join(dir, 'whisper-server.exe')
+    const cliPath = join(dir, 'whisper-cli.exe')
+    const vadModelPath = join(dir, 'ggml-silero-v5.1.2.bin')
+    const tinyPath = join(dir, 'ggml-tiny.en.bin')
+    const mediumPath = join(dir, 'ggml-medium.en.bin')
+    writeFileSync(serverPath, 'exe')
+    writeFileSync(cliPath, 'cli')
+    writeFileSync(vadModelPath, 'vad')
+    writeFileSync(tinyPath, 'tiny')
+    writeFileSync(mediumPath, 'medium')
+
+    const spawnedModels: string[] = []
+    const procs: FakeChildProcess[] = []
+    const runner = new WhisperRunner({
+      binaryPaths: { libPath: dir, serverPath, cliPath, vadModelPath },
+      spawn: (_cmd, args) => {
+        const mIdx = args.indexOf('-m')
+        if (mIdx >= 0) spawnedModels.push(args[mIdx + 1])
+        const p = new FakeChildProcess()
+        procs.push(p)
+        return p
+      },
+      allocatePort: async () => 45700 + procs.length,
+      healthIntervalMs: 5,
+      fetch: async (url) => {
+        if (url.endsWith('/')) return new Response('ok', { status: 200 })
+        return new Response(JSON.stringify({ text: 'Server OK' }), { status: 200 })
+      }
+    })
+
+    await runner.startDaemon(tinyPath)
+    expect(runner.getActiveModelPath()).toBe(tinyPath)
+
+    // Switching to medium.en stops previous daemon and starts new one
+    const switchP = runner.transcribeWav(makeTestWav(1), {
+      modelId: 'medium.en',
+      modelPath: mediumPath
+    })
+    await new Promise((r) => setTimeout(r, 10))
+    procs[0].emit('close', 0, null)
+    const text = await switchP
+
+    expect(text).toBe('Server OK')
+    expect(runner.getActiveModelPath()).toBe(mediumPath)
+    expect(spawnedModels).toEqual([tinyPath, mediumPath])
+  })
+
+  it('falls back to one-shot whisper-cli with exact flags when server start fails', async () => {
+    const dir = makeTempDir('kestrel-whisper-cli-')
+    const serverPath = join(dir, 'whisper-server.exe')
+    const cliPath = join(dir, 'whisper-cli.exe')
+    const vadModelPath = join(dir, 'ggml-silero-v5.1.2.bin')
+    const modelPath = join(dir, 'ggml-medium.en.bin')
+    writeFileSync(serverPath, 'exe')
+    writeFileSync(cliPath, 'cli')
+    writeFileSync(vadModelPath, 'vad')
+    writeFileSync(modelPath, 'model')
+
+    const calls: Array<{ cmd: string; args: string[] }> = []
+    let createdTempPath = ''
+
+    const runner = new WhisperRunner({
+      binaryPaths: { libPath: dir, serverPath, cliPath, vadModelPath },
+      tmpdir: () => dir,
+      spawn: (cmd, args) => {
+        calls.push({ cmd, args })
+        const proc = new FakeChildProcess()
+        if (cmd === serverPath) {
+          queueMicrotask(() => proc.emit('close', 1, null))
+        } else {
+          const fIdx = args.indexOf('-f')
+          createdTempPath = fIdx >= 0 ? args[fIdx + 1] : ''
+          expect(existsSync(createdTempPath)).toBe(true)
+          queueMicrotask(() => {
+            proc.stdout.write('  >> [Music] One shot fallback works  \n')
+            proc.emit('close', 0, null)
+          })
+        }
+        return proc
+      },
+      allocatePort: async () => 45710,
+      healthIntervalMs: 5,
+      fetch: async () => {
+        throw new Error('ECONNREFUSED')
+      }
+    })
+
+    const text = await runner.transcribeWav(makeTestWav(1), {
+      modelId: 'medium.en',
+      modelPath,
+      prompt: 'Custom prompt'
+    })
+
+    expect(text).toBe('One shot fallback works')
+    expect(calls).toHaveLength(2)
+    expect(calls[1].cmd).toBe(cliPath)
+    const threads = computeWhisperThreadCount()
+    expect(calls[1].args).toEqual([
+      '-m',
+      modelPath,
+      '-f',
+      createdTempPath,
+      '-l',
+      'en',
+      '--prompt',
+      'Custom prompt',
+      '--vad',
+      '-vm',
+      vadModelPath,
+      '--vad-threshold',
+      '0.50',
+      '--vad-min-speech-duration-ms',
+      '250',
+      '--vad-min-silence-duration-ms',
+      '100',
+      '--vad-speech-pad-ms',
+      '30',
+      '--vad-samples-overlap',
+      '0.1',
+      '-t',
+      String(threads),
+      '-p',
+      '1',
+      '--temperature',
+      '0.2',
+      '-np',
+      '--split-on-word'
+    ])
+    expect(existsSync(createdTempPath)).toBe(false)
   })
 })
