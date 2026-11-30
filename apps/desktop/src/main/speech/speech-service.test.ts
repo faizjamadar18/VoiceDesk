@@ -574,3 +574,169 @@ describe('SpeechService Nemotron EN lifecycle, download, and transcription', () 
     expect(svc.getActiveModelId()).toBeNull()
   })
 })
+
+describe('SpeechService local Whisper models lifecycle, download, and transcription', () => {
+  it('populates status.whisper, downloads, warms up, routes WAV turns, switches models, and deletes cleanly', async () => {
+    const h = makeHarness()
+    const { WhisperDownloader } = await import('./whisper-downloader')
+    const { WhisperRunner } = await import('./whisper-daemon')
+
+    const modelsRoot = join(h.dir, 'models')
+    const tinyDl = new WhisperDownloader({ modelId: 'tiny.en', modelsRoot, expectedSize: 100, env: {} })
+    const baseDl = new WhisperDownloader({ modelId: 'base.en', modelsRoot, expectedSize: 100, env: {} })
+    const smallDl = new WhisperDownloader({ modelId: 'small.en', modelsRoot, expectedSize: 100, env: {} })
+    const mediumDl = new WhisperDownloader({ modelId: 'medium.en', modelsRoot, expectedSize: 100, env: {} })
+
+    const whisperRunner = new WhisperRunner({
+      binaryPaths: {
+        libPath: h.dir,
+        serverPath: join(h.dir, 'whisper-server.exe'),
+        cliPath: join(h.dir, 'whisper-cli.exe'),
+        vadModelPath: join(h.dir, 'ggml-silero-v5.1.2.bin')
+      }
+    })
+
+    let whisperRunning = false
+    let activeWhisperModelPath: string | null = null
+    vi.spyOn(whisperRunner.daemon, 'isRunning').mockImplementation(() => whisperRunning)
+    vi.spyOn(whisperRunner, 'getActiveModelPath').mockImplementation(() => activeWhisperModelPath)
+    const startWhisperSpy = vi.spyOn(whisperRunner, 'startDaemon').mockImplementation(async (mp) => {
+      whisperRunning = true
+      activeWhisperModelPath = mp
+    })
+    const stopWhisperSpy = vi.spyOn(whisperRunner, 'stopDaemon').mockImplementation(async () => {
+      whisperRunning = false
+      activeWhisperModelPath = null
+    })
+    const transcribeWhisperSpy = vi
+      .spyOn(whisperRunner, 'transcribeWav')
+      .mockResolvedValue('  whisper   local  result  ')
+
+    const svc = new SpeechService({
+      settingsStore: h.settingsStore,
+      keyStore: h.keyStore,
+      downloader: h.downloader,
+      parakeetRunner: h.runner,
+      whisperDownloaders: {
+        'tiny.en': tinyDl,
+        'base.en': baseDl,
+        'small.en': smallDl,
+        'medium.en': mediumDl
+      },
+      whisperRunner
+    })
+
+    // Initial status has all 4 whisper slots
+    const initialStatus = svc.getStatus()
+    expect(Object.keys(initialStatus.whisper).sort()).toEqual([
+      'base.en',
+      'medium.en',
+      'small.en',
+      'tiny.en'
+    ])
+    expect(initialStatus.whisper['small.en'].downloaded).toBe(false)
+
+    const progressEvents: Array<{ modelId: string; progress: number }> = []
+    const completeEvents: Array<{ modelId: string; downloaded: boolean }> = []
+    svc.onLocalDownloadProgress((p) =>
+      progressEvents.push({ modelId: p.modelId, progress: p.progress })
+    )
+    svc.onLocalDownloadComplete((p) =>
+      completeEvents.push({ modelId: p.modelId, downloaded: p.status.whisper['small.en'].downloaded })
+    )
+
+    vi.spyOn(smallDl, 'download').mockImplementation(async (onProgress) => {
+      onProgress?.({
+        modelId: 'small.en',
+        downloaded: 50,
+        total: 100,
+        progress: 50,
+        downloadedMB: '0.0',
+        totalMB: '0.0'
+      })
+      mkdirSync(modelsRoot, { recursive: true })
+      writeFileSync(smallDl.getModelPath(), Buffer.alloc(100, 1))
+      return smallDl.getModelPath()
+    })
+
+    const startRes = await svc.startLocalModelDownload('small.en')
+    expect(startRes.ok).toBe(true)
+    await svc.waitForDownload('small.en')
+
+    expect(progressEvents).toEqual([{ modelId: 'small.en', progress: 50 }])
+    expect(completeEvents).toEqual([{ modelId: 'small.en', downloaded: true }])
+    expect(svc.getActiveModelId()).toBe('small.en')
+    expect(svc.isModelReady('small.en')).toBe(true)
+    expect(startWhisperSpy).toHaveBeenCalledWith(smallDl.getModelPath())
+
+    // Transcribe turn routes to WhisperRunner
+    const transcriber = svc.createLiveTranscriber()
+    expect(transcriber.isReady()).toBe(true)
+    const turn = transcriber.startTurn()
+    turn.push(new Float32Array(1600).fill(0.1), 16_000)
+    await expect(turn.finish()).resolves.toMatchObject({
+      text: 'whisper local result',
+      provider: 'small.en'
+    })
+    expect(transcribeWhisperSpy).toHaveBeenCalledWith(expect.any(Uint8Array), {
+      modelId: 'small.en',
+      modelPath: smallDl.getModelPath()
+    })
+
+    // Switching to another Whisper model restarts WhisperRunner with new model path
+    mkdirSync(modelsRoot, { recursive: true })
+    writeFileSync(tinyDl.getModelPath(), Buffer.alloc(100, 2))
+    await svc.selectModel('tiny.en')
+    expect(startWhisperSpy).toHaveBeenLastCalledWith(tinyDl.getModelPath())
+
+    // warmupActiveModel warms up active Whisper model
+    startWhisperSpy.mockClear()
+    await svc.warmupActiveModel()
+    expect(startWhisperSpy).toHaveBeenCalledWith(tinyDl.getModelPath())
+
+    // Deleting inactive Whisper model ('small.en') does not stop active WhisperRunner ('tiny.en')
+    const delInactive = await svc.deleteLocalModel('small.en')
+    expect(delInactive.ok).toBe(true)
+    expect(stopWhisperSpy).not.toHaveBeenCalled()
+    expect(smallDl.isDownloaded()).toBe(false)
+    expect(svc.getActiveModelId()).toBe('tiny.en')
+
+    // Switching to Parakeet stops WhisperRunner
+    installFakeParakeetModel(h.downloader)
+    await svc.selectModel('parakeet-tdt-0.6b-v2')
+    expect(stopWhisperSpy).toHaveBeenCalledTimes(1)
+    expect(h.startDaemonSpy).toHaveBeenCalledTimes(1)
+
+    // Switching back to tiny.en stops Parakeet and starts WhisperRunner
+    await svc.selectModel('tiny.en')
+    expect(h.stopDaemonSpy).toHaveBeenCalledTimes(1)
+    expect(startWhisperSpy).toHaveBeenLastCalledWith(tinyDl.getModelPath())
+
+    // Deleting active tiny.en stops WhisperRunner and clears activeModelId
+    const delActive = await svc.deleteLocalModel('tiny.en')
+    expect(delActive.ok).toBe(true)
+    expect(stopWhisperSpy).toHaveBeenCalledTimes(2)
+    expect(tinyDl.isDownloaded()).toBe(false)
+    expect(svc.getActiveModelId()).toBeNull()
+
+    // shutdown() cancels active Whisper download and stops WhisperRunner
+    let rejectDownload: ((err: Error) => void) | null = null
+    vi.spyOn(baseDl, 'download').mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectDownload = reject
+        })
+    )
+    vi.spyOn(baseDl, 'isDownloading').mockReturnValue(true)
+    const cancelSpy = vi.spyOn(baseDl, 'cancel').mockImplementation(() => {
+      rejectDownload?.(new Error('Download cancelled'))
+      return true
+    })
+    await svc.startLocalModelDownload('base.en')
+    whisperRunning = true
+    await svc.shutdown()
+    await svc.waitForDownload('base.en')
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
+    expect(stopWhisperSpy).toHaveBeenCalledTimes(3)
+  })
+})
