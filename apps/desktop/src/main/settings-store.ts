@@ -110,7 +110,8 @@ export class SettingsStore {
     if (!this.exists()) return this.normalize({})
 
     try {
-      const raw = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<KestrelSettings>
+      const text = readFileSync(this.filePath, 'utf8').replace(/^\uFEFF/, '')
+      const raw = JSON.parse(text) as Partial<KestrelSettings>
       return this.normalize(raw)
     } catch (error) {
       console.warn(`[settings] could not read ${this.filePath}:`, error)

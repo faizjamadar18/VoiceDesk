@@ -125,6 +125,19 @@ describe('SettingsStore', () => {
     expect(store.load()).toEqual(DEFAULT_SETTINGS)
   })
 
+  it('loads valid JSON preceded by a UTF-8 BOM without falling back to defaults', () => {
+    const { file } = setup()
+    writeFileSync(
+      file,
+      `\uFEFF${JSON.stringify({ hotkey: 'Alt+F9', asrMode: 'fake' })}`,
+      'utf8'
+    )
+
+    const loaded = new SettingsStore(file).load()
+    expect(loaded.hotkey).toBe('Alt+F9')
+    expect(loaded.asrMode).toBe('fake')
+  })
+
   it('falls back to defaults for corrupt JSON and bad fields', () => {
     const { file } = setup()
     writeFileSync(file, '{not json', 'utf8')
