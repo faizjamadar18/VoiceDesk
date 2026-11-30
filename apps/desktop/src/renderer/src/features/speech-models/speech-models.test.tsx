@@ -10,6 +10,7 @@ import type {
   LocalSpeechDownloadErrorPayload,
   LocalSpeechDownloadProgressPayload,
   LocalSpeechModelId,
+  LocalSpeechModelStatus,
   ParakeetDownloadCompletePayload,
   ParakeetDownloadErrorPayload,
   ParakeetDownloadProgressPayload,
@@ -233,6 +234,24 @@ function cloneStatus(overrides: Partial<SpeechProviderStatus> = {}): SpeechProvi
       ...DEFAULT_SPEECH_STATUS.nemotron,
       ...overrides.nemotron
     },
+    whisper: {
+      'tiny.en': {
+        ...DEFAULT_SPEECH_STATUS.whisper['tiny.en'],
+        ...overrides.whisper?.['tiny.en']
+      },
+      'base.en': {
+        ...DEFAULT_SPEECH_STATUS.whisper['base.en'],
+        ...overrides.whisper?.['base.en']
+      },
+      'small.en': {
+        ...DEFAULT_SPEECH_STATUS.whisper['small.en'],
+        ...overrides.whisper?.['small.en']
+      },
+      'medium.en': {
+        ...DEFAULT_SPEECH_STATUS.whisper['medium.en'],
+        ...overrides.whisper?.['medium.en']
+      }
+    },
     groqTurbo: {
       ...DEFAULT_SPEECH_STATUS.groqTurbo,
       ...overrides.groqTurbo
@@ -366,24 +385,40 @@ function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
     })
   }))
 
+  const updateLocalMockStatus = (
+    base: SpeechProviderStatus,
+    modelId: LocalSpeechModelId,
+    patch: Partial<LocalSpeechModelStatus>,
+    activeModelId = base.activeModelId
+  ): SpeechProviderStatus => {
+    if (modelId === 'parakeet-tdt-0.6b-v2') {
+      return cloneStatus({ ...base, activeModelId, parakeet: { ...base.parakeet, ...patch } })
+    }
+    if (modelId === 'nemotron-streaming-en') {
+      return cloneStatus({ ...base, activeModelId, nemotron: { ...base.nemotron, ...patch } })
+    }
+    return cloneStatus({
+      ...base,
+      activeModelId,
+      whisper: {
+        ...base.whisper,
+        [modelId]: { ...base.whisper[modelId], ...patch }
+      }
+    })
+  }
+
   const startLocalSpeechDownload = vi.fn(
     async (modelId: LocalSpeechModelId): Promise<SpeechActionResult> => {
       if (modelId === 'parakeet-tdt-0.6b-v2') {
         return startParakeetDownload()
       }
-      return {
-        ok: true,
-        status: cloneStatus({
-          ...initial,
-          nemotron: {
-            ...initial.nemotron,
-            downloading: true,
-            progress: 0,
-            downloadedMB: '0.0',
-            error: null
-          }
-        })
-      }
+      latestStatus = updateLocalMockStatus(latestStatus, modelId, {
+        downloading: true,
+        progress: 0,
+        downloadedMB: '0.0',
+        error: null
+      })
+      return { ok: true, status: latestStatus }
     }
   )
 
@@ -392,18 +427,12 @@ function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
       if (modelId === 'parakeet-tdt-0.6b-v2') {
         return cancelParakeetDownload()
       }
-      return {
-        ok: true,
-        status: cloneStatus({
-          ...initial,
-          nemotron: {
-            ...initial.nemotron,
-            downloading: false,
-            progress: 0,
-            error: null
-          }
-        })
-      }
+      latestStatus = updateLocalMockStatus(latestStatus, modelId, {
+        downloading: false,
+        progress: 0,
+        error: null
+      })
+      return { ok: true, status: latestStatus }
     }
   )
 
@@ -412,20 +441,17 @@ function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
       if (modelId === 'parakeet-tdt-0.6b-v2') {
         return deleteParakeetModel()
       }
-      return {
-        ok: true,
-        status: cloneStatus({
-          ...initial,
-          activeModelId:
-            initial.activeModelId === 'nemotron-streaming-en' ? null : initial.activeModelId,
-          nemotron: {
-            ...initial.nemotron,
-            downloaded: false,
-            downloading: false,
-            progress: 0
-          }
-        })
-      }
+      latestStatus = updateLocalMockStatus(
+        latestStatus,
+        modelId,
+        {
+          downloaded: false,
+          downloading: false,
+          progress: 0
+        },
+        latestStatus.activeModelId === modelId ? null : latestStatus.activeModelId
+      )
+      return { ok: true, status: latestStatus }
     }
   )
 
