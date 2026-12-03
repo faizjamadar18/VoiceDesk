@@ -14,15 +14,18 @@
 
 import { homedir } from 'node:os'
 import path from 'node:path'
-import type {
-  ActionResponse,
-  HistoryRecord,
-  IntegrationConnectResult,
-  IntegrationDisconnectResult,
-  IntegrationId,
-  IntegrationsStatus,
-  ScreenAnswerResponse,
-  ScreenAskInput
+import {
+  getDefaultLanguageModel,
+  isCustomLanguageProviderId,
+  type ActionResponse,
+  type HistoryRecord,
+  type IntegrationConnectResult,
+  type IntegrationDisconnectResult,
+  type IntegrationId,
+  type IntegrationsStatus,
+  type LanguageModelProviderId,
+  type ScreenAnswerResponse,
+  type ScreenAskInput
 } from '../../shared/types'
 import { buildRecentContext } from '../history/context'
 import type { SqliteHistoryStore } from '../history/sqlite-store'
@@ -32,9 +35,10 @@ import { DirectFileSearch, FileOps } from './files'
 import { DEFAULT_GROQ_MODEL, resilientForConfig, resilientFromEnv, type FetchLike } from './groq'
 import { loadServerConfigs } from './mcp/config'
 import {
-  GROQ_LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE,
+  LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE,
   type ActiveLanguageModelConfig
 } from '../language-model-service'
+import { ProviderVisionUnsupportedError } from '../language-providers'
 import { McpManager } from './mcp/registry'
 import { PendingStore } from './pending'
 import { FallbackPlanner, GroqPlanner, RulePlanner } from './planner'
@@ -66,9 +70,11 @@ import type {
 import {
   DEFAULT_VISION_MODEL,
   GroqVisionClient,
+  ProviderVisionClient,
   VisionNotConfiguredError,
   VisionProviderError,
   VisionQuotaError,
+  VisionUnsupportedError,
   type VisionClient
 } from './vision'
 import { WeatherClient, type WeatherResult } from './weather'
