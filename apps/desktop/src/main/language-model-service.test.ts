@@ -437,51 +437,51 @@ describe('LanguageModelService', () => {
       const events: LanguageModelStatus[] = []
       service.onChange((status) => events.push(status))
 
-      const result = await service.testAndConnectGroq({
-        apiKey: 'gsk_bad_key_0000',
-        model: 'openai/gpt-oss-20b'
+      const result = await service.testAndConnect({
+        provider: 'openai',
+        apiKey: 'sk_bad_key_0000',
+        model: 'gpt-5.4-nano'
       })
 
       expect(result.ok).toBe(false)
       expect(result.error).toBe(expectedError)
       expect(result.status.connected).toBe(false)
-      expect(keyStore.hasKey('language:groq')).toBe(false)
+      expect(keyStore.hasKey('language:openai')).toBe(false)
       expect(settingsStore.load().languageModel.connected).toBe(false)
       expect(events).toEqual([])
     }
   )
 
-  it('disconnectGroq clears language:groq key while leaving speech keys intact', async () => {
-    const fetchImpl: FetchLike = async () =>
-      jsonResponse({ choices: [{ message: { content: 'OK' } }] })
-    const { service, keyStore, settingsStore } = makeHarness({ fetch: fetchImpl })
-
-    keyStore.setKey('speech:whisper-large-v3-turbo-groq', 'gsk_speech_keep')
-    await service.testAndConnectGroq({
-      apiKey: 'gsk_language_clear',
-      model: 'openai/gpt-oss-120b'
+  it('fetches OpenRouter models and falls back cleanly on failure', async () => {
+    const okFetch: FetchLike = async () =>
+      jsonResponse({
+        data: [
+          {
+            id: 'openai/gpt-4.1',
+            name: 'GPT-4.1',
+            architecture: { input_modalities: ['text', 'image'] },
+            supported_parameters: ['temperature']
+          }
+        ]
+      })
+    const { service } = makeHarness({ fetch: okFetch })
+    const fetched = await service.fetchOpenRouterModels()
+    expect(fetched).toEqual({
+      ok: true,
+      models: [{ id: 'openai/gpt-4.1', label: 'GPT-4.1' }]
     })
 
-    const events: LanguageModelStatus[] = []
-    service.onChange((status) => events.push(status))
-
-    const result = await service.disconnectGroq()
-
-    expect(result.ok).toBe(true)
-    expect(result.status.connected).toBe(false)
-    expect(result.status.maskedKey).toBeNull()
-    expect(result.status.hasReusableSpeechGroqKey).toBe(true)
-    expect(keyStore.hasKey('language:groq')).toBe(false)
-    expect(keyStore.getKey('speech:whisper-large-v3-turbo-groq')).toBe('gsk_speech_keep')
-    expect(settingsStore.load().languageModel.connected).toBe(false)
-    expect(service.getActiveConfig()).toBeNull()
-    expect(events).toHaveLength(1)
-    expect(events[0].connected).toBe(false)
+    clearOpenRouterModelsCache()
+    const failFetch: FetchLike = async () => new Response('Server Error', { status: 500 })
+    const { service: failService } = makeHarness({ fetch: failFetch })
+    const fallback = await failService.fetchOpenRouterModels()
+    expect(fallback.ok).toBe(false)
+    expect(fallback.models).toEqual([...OPENROUTER_FALLBACK_MODELS])
   })
 })
 
 describe('registerLanguageModelIpc', () => {
-  it('registers handlers and broadcasts languageModelChanged to live windows', async () => {
+  it('registers multi-provider and legacy handlers and broadcasts languageModelChanged to live windows', async () => {
     const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
     const ipcMain: IpcMainLike = {
       handle(channel, listener) {
