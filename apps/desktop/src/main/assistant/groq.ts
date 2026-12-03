@@ -5,6 +5,16 @@
  * `fetch`; tests inject a fake fetch seam so no request leaves the process.
  */
 
+import {
+  getDefaultLanguageModel,
+  type CustomApiFormat,
+  type LanguageModelProviderId
+} from '../../shared/types'
+import {
+  chooseProviderTools,
+  completeProviderText,
+  type ProviderRuntimeConfig
+} from '../language-providers'
 import type {
   ChatTurn,
   LlmClient,
@@ -217,67 +227,17 @@ export class GroqClient implements LlmClient {
         parameters: spec.parameters
       }
     }))
-    const selection = selectionBlock(selectedText)
     return {
       model: this.model,
       messages: [
         {
           role: 'system',
-          content:
-            'You are VoiceDesk, an executive voice assistant on Windows. ' +
-            'The user interacts with you via voice and your answers are spoken aloud. ' +
-            'Answer conversational questions concisely, warmly, and naturally. ' +
-            'When the user asks to open an application, search files, check weather, ' +
-            'type text, or perform any action, call the corresponding tool. ' +
-            "Always call a tool if one fits the user's intent. " +
-            'When the user asks to schedule, move, cancel, or check a meeting, ' +
-            'or to check, read, send, reply to, or draft an email, ' +
-            'and a matching tool is available, call that tool directly. ' +
-            'Never ask the user which calendar, mailbox, or app to use. ' +
-            'For email, pick the matching email tool from intent: to list or ' +
-            'check the inbox, use the list tool, setting `unread_only` when the ' +
-            'user says unread; to read one email, use the read tool, where the ' +
-            "newest email is `position` 1, so 'the second one' means " +
-            '`position` 2; to send, reply, or draft, use the matching tool. ' +
-            'If the user names a person instead of an address, pass that ' +
-            'name as the recipient and let the tool look it up; never ' +
-            'invent, guess, or complete an email address yourself. ' +
-            'For email reply, read, or list searches, pass only identifying ' +
-            'keywords (sender, subject, or topic), never the full spoken ' +
-            'sentence. ' +
-            'When the user does not dictate the text, write the subject and the ' +
-            'whole body yourself in a short, natural, professional tone, ' +
-            'greeting by name when it is known and signing off with the ' +
-            "user's own name only when they use one. Never invent an email " +
-            'address. Results come back newest first, and only the newest few ' +
-            'are shown or spoken. ' +
-            'When the user asks to find, search, read, summarize, or query pages, ' +
-            'notes, or databases in Notion, call the matching Notion tool directly. ' +
-            'When the user asks to read, view, or summarize a page or note ' +
-            "(e.g., 'summarize my DP notes', 'read the project page'), " +
-            'use `notion_read_page` passing the page name. ' +
-            'When the user asks to read rows, tables, or a database, ' +
-            'use `notion_query_database` passing the database name. ' +
-            'When the user asks to search or find pages or databases, ' +
-            'use `notion_search`. ' +
-            'When the user asks to create a page, use `notion_create_page`. ' +
-            'Never invent Notion IDs or ask the user which app to use when a Notion tool fits. ' +
-            'When the user asks to send, schedule, or read Slack messages, open ' +
-            'a direct message, or set a Slack reminder, call the matching Slack ' +
-            'tool, passing a channel or person name as-is and letting the tool ' +
-            'resolve it. ' +
-            `Current date and time: ${formatLocalTimestamp(this.clock())} ` +
-            `(${Intl.DateTimeFormat().resolvedOptions().timeZone}). ` +
-            'Whenever the user mentions a relative time (today, tomorrow, next Tuesday, ' +
-            'in two hours, this Friday), work out the exact date first and pass an ' +
-            'absolute ISO 8601 datetime such as 2026-11-13T15:00:00 to the tool. ' +
-            'Never pass a date word to a tool.'
+          content: buildAssistantSystemPrompt(this.clock)
         },
         ...history.map((turn) => ({ role: turn.role, content: turn.content })),
         {
           role: 'user',
-          content:
-            selection === null ? transcript : `${selection}\n\n${transcript}`
+          content: buildAssistantUserPrompt(transcript, selectedText)
         }
       ],
       tools,
