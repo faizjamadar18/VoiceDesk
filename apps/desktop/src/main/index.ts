@@ -1048,7 +1048,7 @@ function createDictationPill(): void {
 }
 
 /**
- * Build the Groq-backed cleanup client backed dynamically by LanguageModelService,
+ * Build the language-model cleanup client backed dynamically by LanguageModelService,
  * so missing or disconnected credentials degrade to rule-only polish cleanly.
  */
 function createTranscriptPolisher(): TranscriptPolisher {
@@ -1240,6 +1240,9 @@ async function initialize(): Promise<void> {
     integrations: composioIntegration,
     history: historyStore,
     getLanguageModelConfig: () => languageModelService?.getActiveConfig() ?? null,
+    onLearnedTextOnly: (provider, model) => {
+      languageModelService?.learnTextOnlyModel(provider, model)
+    },
     allowEnvFallback: false,
     getActiveAppContext: () => {
       const activeWindow = getActiveWindowService().getActiveWindow()
