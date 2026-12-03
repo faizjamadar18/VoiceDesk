@@ -2,10 +2,10 @@ import { useRef, type JSX, type MouseEvent } from 'react'
 import {
   AISparkleIcon,
   BlocksIcon,
-  BrainIcon,
   HistoryIcon,
   HomeIcon,
   InsightsIcon,
+  LanguageModelsIcon,
   MicIcon,
   SpeechModelsIcon
 } from './dashboard-icons'
@@ -35,7 +35,7 @@ export const SIDEBAR_NAV_ITEMS: NavItemConfig[] = [
   { id: 'agent', label: 'Agent', icon: <AISparkleIcon /> },
   { id: 'apps', label: 'Apps', icon: <BlocksIcon /> },
   { id: 'speech-models', label: 'Speech models', icon: <SpeechModelsIcon /> },
-  { id: 'language-models', label: 'Language models', icon: <BrainIcon /> }
+  { id: 'language-models', label: 'Language models', icon: <LanguageModelsIcon /> }
 ]
 
 export interface SidebarNavItemProps {
