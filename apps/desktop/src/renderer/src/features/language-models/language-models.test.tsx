@@ -2,16 +2,25 @@
 import minDocument from 'min-document'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   GROQ_LANGUAGE_MODELS,
-  type ConnectGroqLanguageModelInput,
+  LANGUAGE_MODEL_CATALOGS,
+  LANGUAGE_MODEL_PROVIDERS,
+  OPENROUTER_FALLBACK_MODELS,
+  type ConnectLanguageModelInput,
+  type DisconnectLanguageModelInput,
+  type FetchOpenRouterModelsResult,
   type KestrelApi,
   type LanguageModelActionResult,
+  type LanguageModelProviderId,
   type LanguageModelStatus,
+  type LanguageProviderStatusEntry,
   type SettingsNavigationTab
 } from '../../../../shared/types'
 import { DashboardApp } from '../../App'
+import { BrainIcon, LanguageModelsIcon } from '../../components/dashboard-icons'
 import { SIDEBAR_NAV_ITEMS } from '../../components/Sidebar'
 import { ThemeProvider } from '../../context/ThemeContext'
 import { DEFAULT_SPEECH_STATUS } from '../speech-models/SpeechModelsPage'
@@ -120,6 +129,17 @@ function getAttr(node: MockDomNode, attr: string): string | undefined {
   return undefined
 }
 
+function hasClass(node: MockDomNode, className: string): boolean {
+  const propClass = typeof node.className === 'string' ? node.className : ''
+  const attrClass = getAttr(node, 'class') ?? ''
+  const reactClass = getAttr(node, 'className') ?? ''
+  return [propClass, attrClass, reactClass]
+    .join(' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .includes(className)
+}
+
 function findNode(
   node: MockDomNode,
   predicate: (n: MockDomNode) => boolean
@@ -132,6 +152,20 @@ function findNode(
     }
   }
   return null
+}
+
+function findAllNodes(
+  node: MockDomNode,
+  predicate: (n: MockDomNode) => boolean
+): MockDomNode[] {
+  const matches: MockDomNode[] = []
+  if (predicate(node)) matches.push(node)
+  if (node.childNodes) {
+    for (const child of node.childNodes) {
+      matches.push(...findAllNodes(child, predicate))
+    }
+  }
+  return matches
 }
 
 function getNodeText(node?: MockDomNode | null): string {
@@ -161,13 +195,26 @@ function findButtonByText(root: MockDomNode, text: string): MockDomNode {
   return btn
 }
 
+function findProviderCard(root: MockDomNode, providerName: string): MockDomNode {
+  const card = findNode(root, (n) => {
+    if (!hasClass(n, 'mgr-list-card')) return false
+    const titleNode = findNode(n, (child) => hasClass(child, 'mgr-list-card-name'))
+    return getNodeText(titleNode) === providerName
+  })
+  if (!card) {
+    throw new Error(`Provider card "${providerName}" not found in: ${getNodeText(root)}`)
+  }
+  return card
+}
+
 async function clickNode(node: MockDomNode): Promise<void> {
   const props = getProps(node)
   const onClick = props?.onClick
   if (typeof onClick === 'function') {
     await act(async () => {
-      ;(onClick as (e: { stopPropagation: () => void }) => void)({
-        stopPropagation: () => {}
+      ;(onClick as (e: { stopPropagation: () => void; preventDefault: () => void }) => void)({
+        stopPropagation: () => {},
+        preventDefault: () => {}
       })
     })
   }
@@ -200,12 +247,132 @@ async function submitForm(root: MockDomNode): Promise<void> {
   }
 }
 
+function buildDefaultProvidersMap(
+  overrides: Partial<Record<string, Partial<LanguageProviderStatusEntry>>> = {}
+): Record<string, LanguageProviderStatusEntry> {
+  const map: Record<string, LanguageProviderStatusEntry> = {}
+  for (const meta of LANGUAGE_MODEL_PROVIDERS) {
+    const patch = overrides[meta.id]
+    map[meta.id] = {
+      provider: meta.id,
+      connected: false,
+      model: meta.defaultModel,
+      maskedKey: null,
+      hasSavedKey: false,
+      ...patch
+    }
+  }
+  for (const [key, patch] of Object.entries(overrides)) {
+    if (!(key in map) && patch) {
+      map[key] = {
+        provider: key as LanguageModelProviderId,
+        connected: false,
+        model: '',
+        maskedKey: null,
+        hasSavedKey: false,
+        ...patch
+      }
+    }
+  }
+  return map
+}
+
 function cloneLanguageStatus(overrides: Partial<LanguageModelStatus> = {}): LanguageModelStatus {
+  const provider = overrides.provider ?? DEFAULT_LANGUAGE_MODEL_STATUS.provider
+  const connected = overrides.connected ?? DEFAULT_LANGUAGE_MODEL_STATUS.connected
+  const model = overrides.model ?? DEFAULT_LANGUAGE_MODEL_STATUS.model
+  const maskedKey = overrides.maskedKey ?? DEFAULT_LANGUAGE_MODEL_STATUS.maskedKey
+
+  const providers =
+    overrides.providers ??
+    buildDefaultProvidersMap({
+      [provider]: {
+        provider,
+        connected,
+        model,
+        maskedKey,
+        hasSavedKey: Boolean(maskedKey),
+        ...(overrides.baseUrl ? { baseUrl: overrides.baseUrl } : {}),
+        ...(overrides.customName ? { customName: overrides.customName } : {}),
+        ...(typeof overrides.acceptsImages === 'boolean'
+          ? { acceptsImages: overrides.acceptsImages }
+          : {})
+      }
+    })
+
   return {
     ...DEFAULT_LANGUAGE_MODEL_STATUS,
     availableModels: GROQ_LANGUAGE_MODELS.map((m) => ({ ...m })),
-    ...overrides
+    customApiEntries: [],
+    learnedTextOnlyModels: {},
+    ...overrides,
+    providers
   }
+}
+
+function extractSvgPathDs(markup: string): string[] {
+  return Array.from(markup.matchAll(/<path[^>]*\sd="([^"]+)"/g), (match) => match[1])
+}
+
+function assertPageShellWithoutTabsOrStatusBanner(rootNode: MockDomNode): void {
+  const text = getNodeText(rootNode)
+  expect(text).toContain('Language models')
+  expect(text).toContain('AI Providers')
+  expect(text).toContain('Providers')
+  expect(text).toContain('Groq')
+  expect(text).toContain('Add Custom API')
+
+  // No tabs / Memory panel
+  expect(findNode(rootNode, (n) => getAttr(n, 'role') === 'tablist')).toBeNull()
+  expect(findNode(rootNode, (n) => getAttr(n, 'role') === 'tab')).toBeNull()
+  expect(findNode(rootNode, (n) => hasClass(n, 'apps-tabs-wrapper'))).toBeNull()
+  expect(findNode(rootNode, (n) => hasClass(n, 'models-tab-panel'))).toBeNull()
+  expect(text).not.toContain('Configuration')
+  expect(text).not.toContain('Memory')
+
+  // No Groq preview/status banner
+  expect(findNode(rootNode, (n) => hasClass(n, 'models-status-banner'))).toBeNull()
+  expect(text).not.toContain('Enhance Transcription')
+  expect(
+    findNode(rootNode, (n) => isTag(n, 'button') && getNodeText(n) === 'Setup Groq')
+  ).toBeNull()
+  expect(text).not.toContain('Screen vision:')
+  expect(text).not.toContain('qwen/qwen3.8-27b')
+  expect(
+    findNode(rootNode, (n) => isTag(n, 'button') && getNodeText(n) === 'Configure')
+  ).toBeNull()
+
+  // Providers section sits directly inside .apps-sections-container
+  const sectionsContainer = findNode(rootNode, (n) => hasClass(n, 'apps-sections-container'))
+  expect(sectionsContainer).not.toBeNull()
+  const directProviderSection = (sectionsContainer?.childNodes ?? []).find(
+    (child) =>
+      isTag(child, 'section') &&
+      hasClass(child, 'apps-section') &&
+      hasClass(child, 'mgr-section') &&
+      getAttr(child, 'aria-labelledby') === 'language-providers-heading'
+  )
+  expect(directProviderSection).toBeDefined()
+
+  // AI Providers header icon renders LanguageModelsIcon rather than BrainIcon
+  const cardHeader = findNode(rootNode, (n) => hasClass(n, 'apps-card-header'))
+  expect(cardHeader).not.toBeNull()
+  const headerIcon = findNode(
+    cardHeader!,
+    (n) => isTag(n, 'svg') && hasClass(n, 'apps-section-icon')
+  )
+  expect(headerIcon).not.toBeNull()
+  const renderedPathDs = findAllNodes(headerIcon!, (n) => isTag(n, 'path')).map((p) =>
+    getAttr(p, 'd')
+  )
+  const expectedLanguageIconDs = extractSvgPathDs(
+    renderToStaticMarkup(createElement(LanguageModelsIcon, { className: 'apps-section-icon' }))
+  )
+  const brainIconDs = extractSvgPathDs(
+    renderToStaticMarkup(createElement(BrainIcon, { className: 'apps-section-icon' }))
+  )
+  expect(renderedPathDs).toEqual(expectedLanguageIconDs)
+  expect(renderedPathDs).not.toEqual(brainIconDs)
 }
 
 describe('LanguageModelsPage interactive flows and navigation', () => {
