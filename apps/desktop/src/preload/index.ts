@@ -2,11 +2,15 @@ import { contextBridge, ipcRenderer } from 'electron'
 import {
   IPC,
   type ConnectGroqLanguageModelInput,
+  type ConnectLanguageModelInput,
+  type DisconnectLanguageModelInput,
   type DisconnectSpeechProviderInput,
+  type FetchOpenRouterModelsResult,
   type KestrelApi,
   type KestrelRuntimeState,
   type KestrelSettings,
   type LanguageModelActionResult,
+  type LanguageModelProviderId,
   type LanguageModelStatus,
   type LocalSpeechDownloadCompletePayload,
   type LocalSpeechDownloadErrorPayload,
@@ -207,6 +211,17 @@ const api: KestrelApi = {
     subscribe<LocalSpeechDownloadErrorPayload>(IPC.speechLocalDownloadError, callback),
   getLanguageModelStatus: () =>
     ipcRenderer.invoke(IPC.languageModelGetStatus) as Promise<LanguageModelStatus>,
+  connectLanguageModel: (input: ConnectLanguageModelInput) =>
+    ipcRenderer.invoke(IPC.languageModelConnect, input) as Promise<LanguageModelActionResult>,
+  switchLanguageModel: (provider: LanguageModelProviderId) =>
+    ipcRenderer.invoke(IPC.languageModelSwitch, provider) as Promise<LanguageModelActionResult>,
+  disconnectLanguageModel: (input: DisconnectLanguageModelInput) =>
+    ipcRenderer.invoke(IPC.languageModelDisconnect, input) as Promise<LanguageModelActionResult>,
+  fetchOpenRouterModels: (forceRefresh?: boolean) =>
+    ipcRenderer.invoke(
+      IPC.languageModelFetchOpenRouterModels,
+      forceRefresh
+    ) as Promise<FetchOpenRouterModelsResult>,
   connectGroqLanguageModel: (input: ConnectGroqLanguageModelInput) =>
     ipcRenderer.invoke(
       IPC.languageModelConnectGroq,
