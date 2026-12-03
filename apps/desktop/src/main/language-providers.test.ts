@@ -279,3 +279,103 @@ describe('Anthropic wire protocol', () => {
   })
 })
 
+describe('Google Gemini wire protocol', () => {
+  it('computes Vowen Gemini thinkingConfig and omits temperature on Gemini 3', () => {
+    expect(getGeminiThinkingConfig('gemini-3.8-flash')).toEqual({ thinkingLevel: 'low' })
+    expect(getGeminiThinkingConfig('gemini-3.5-flash-lite')).toEqual({ thinkingLevel: 'minimal' })
+    expect(getGeminiThinkingConfig('gemini-3.1-pro-preview')).toEqual({ thinkingLevel: 'low' })
+    expect(getGeminiThinkingConfig('gemini-2.5-pro')).toEqual({ thinkingBudget: 128 })
+    expect(getGeminiThinkingConfig('gemini-2.5-flash')).toEqual({ thinkingBudget: 0 })
+    expect(getGeminiThinkingConfig('gemini-2.0-flash')).toBeNull()
+
+    expect(getGeminiTemperature('gemini-3.8-flash')).toBeNull()
+    expect(getGeminiTemperature('gemini-2.5-flash')).toBe(0.7)
+
+    expect(
+      sanitizeGeminiSchema({
+        type: 'OBJECT',
+        additionalProperties: false,
+        properties: { count: { type: 'INTEGER', enum: [1, 2, null] } },
+        required: ['count']
+      })
+    ).toEqual({
+      type: 'object',
+      properties: { count: { type: 'integer', enum: [1, 2] } },
+      required: ['count']
+    })
+  })
+
+  it('sends x-goog-api-key and genai-js header, filters thought parts, and parses functionCall tools', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = []
+    const fetchImpl: FetchLike = async (url, init) => {
+      calls.push({ url, init })
+      return jsonResponse({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [
+                { thought: true, text: 'Internal thinking...' },
+                { text: 'OK' }
+              ]
+            }
+          }
+        ]
+      })
+    }
+
+    const res = await testProviderConnection(
+      { provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' },
+      fetchImpl
+    )
+
+    expect(res).toEqual({ response: 'OK' })
+    expect(calls[0].url).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent'
+    )
+    const headers = calls[0].init.headers as Record<string, string>
+    expect(headers['x-goog-api-key']).toBe('AIza-test')
+    expect(headers['x-goog-api-client']).toBe('genai-js/0.24.1')
+
+    const body = JSON.parse(String(calls[0].init.body)) as {
+      generationConfig: Record<string, unknown>
+    }
+    expect(body.generationConfig).toEqual({
+      maxOutputTokens: 10,
+      thinkingConfig: { thinkingLevel: 'low' }
+    })
+
+    const toolFetch: FetchLike = async () =>
+      jsonResponse({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [
+                { thought: true, text: 'planning...' },
+                { functionCall: { name: 'weather_get', args: { location: 'Tokyo' } } }
+              ]
+            }
+          }
+        ]
+      })
+
+    const toolReply = await chooseProviderTools(
+      { provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-2.5-flash' },
+      {
+        systemPrompt: 'sys',
+        userPrompt: 'weather in Tokyo',
+        tools: [
+          {
+            name: 'weather_get',
+            description: 'Get weather',
+            parameters: { type: 'object', properties: { location: { type: 'string' } } }
+          }
+        ]
+      },
+      toolFetch
+    )
+    expect(toolReply.calls).toEqual([{ name: 'weather_get', arguments: { location: 'Tokyo' } }])
+  })
+})
+
