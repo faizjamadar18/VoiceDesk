@@ -638,3 +638,79 @@ describe('Custom API protocol & format detection', () => {
   })
 })
 
+describe('Vision capability rules, enforcement, and learned text-only fallback', () => {
+  it('evaluates Vowen modelAcceptsImages rules and 30-day learned TTL', () => {
+    const now = 1_700_000_000_000
+    expect(modelAcceptsImages('openai', 'gpt-5.4-nano')).toBe(true)
+    expect(modelAcceptsImages('openai', 'o3-mini')).toBe(false)
+    expect(modelAcceptsImages('groq', 'openai/gpt-oss-20b')).toBe(false)
+    expect(modelAcceptsImages('groq', 'qwen/qwen3.8-27b')).toBe(false)
+    expect(modelAcceptsImages('groq', 'meta-llama/llama-4-scout-17b-16e-instruct')).toBe(true)
+    expect(modelAcceptsImages('deepseek', 'deepseek-flash')).toBe(true)
+    expect(modelAcceptsImages('deepseek', 'deepseek-v4-pro')).toBe(false)
+    expect(modelAcceptsImages('mistral', 'mistral-small-latest')).toBe(true)
+    expect(modelAcceptsImages('mistral', 'codestral-latest')).toBe(false)
+    expect(modelAcceptsImages('custom', 'llava')).toBe(false)
+    expect(modelAcceptsImages('custom', 'llava', { acceptsImages: true })).toBe(true)
+
+    // Learned TTL expires after 30 days.
+    expect(
+      modelAcceptsImages('openai', 'gpt-5.4-nano', {
+        learned: { 'openai::gpt-5.4-nano': now - 1000 },
+        now
+      })
+    ).toBe(false)
+    expect(
+      modelAcceptsImages('openai', 'gpt-5.4-nano', {
+        learned: { 'openai::gpt-5.4-nano': now - 31 * 24 * 60 * 60 * 1000 },
+        now
+      })
+    ).toBe(true)
+  })
+
+  it('rejects vision calls on text-only models before hitting fetch, and invokes onLearnedTextOnly on image rejection errors', async () => {
+    const fetchSpy = vi.fn()
+    await expect(
+      completeProviderVision(
+        { provider: 'groq', apiKey: 'gsk', model: 'openai/gpt-oss-20b' },
+        {
+          systemPrompt: 'sys',
+          userPrompt: 'what is on screen?',
+          images: [{ base64: 'YWJj', mimeType: 'image/png' }]
+        },
+        fetchSpy as unknown as FetchLike
+      )
+    ).rejects.toBeInstanceOf(ProviderVisionUnsupportedError)
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    const learned: Array<{ provider: string; model: string }> = []
+    const rejectFetch: FetchLike = async () =>
+      jsonResponse({ error: { message: 'This model does not support image_url input.' } }, 400)
+
+    const customCfg: ProviderRuntimeConfig = {
+      provider: 'custom_1',
+      apiKey: '',
+      model: 'text-only-local',
+      baseUrl: 'http://localhost:11434/v1',
+      acceptsImages: true
+    }
+
+    await expect(
+      completeProviderVision(
+        customCfg,
+        {
+          systemPrompt: 'sys',
+          userPrompt: 'what is on screen?',
+          images: [{ base64: 'YWJj', mimeType: 'image/png' }],
+          onLearnedTextOnly: (provider, model) => learned.push({ provider, model })
+        },
+        rejectFetch
+      )
+    ).rejects.toBeInstanceOf(ProviderVisionUnsupportedError)
+
+    expect(learned).toEqual([{ provider: 'custom_1', model: 'text-only-local' }])
+    expect(isImageRejectionError('Model does not support image input')).toBe(true)
+    expect(shouldRetryWithoutImages({ status: 415, message: 'Unsupported media type' })).toBe(true)
+  })
+})
+
