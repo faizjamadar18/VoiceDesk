@@ -398,7 +398,7 @@ export class AssistantService {
       !(
         response.status === 'error' &&
         response.action === 'none' &&
-        response.message === GROQ_LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE
+        response.message === LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE
       )
     ) {
       this.recordTurn(transcript, response)
@@ -447,8 +447,8 @@ export class AssistantService {
         return actionResponse({
           status: 'error',
           action: 'none',
-          message: GROQ_LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE,
-          spokenResponse: GROQ_LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE,
+          message: LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE,
+          spokenResponse: LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE,
           dryRun
         })
       }
