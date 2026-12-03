@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ENCRYPTED_VALUE_PREFIX,
   ProviderKeyStore,
+  isProviderKeySlot,
+  type ProviderKeySlot,
   type ProviderKeyStoreOptions
 } from './provider-key-store'
 
@@ -185,5 +187,46 @@ describe('ProviderKeyStore', () => {
 
     expect(warnSpy).toHaveBeenCalled()
     expect(keys.getKey('language:groq')).toBe('gsk_plain_fallback')
+  })
+
+  it('supports all built-in language provider slots and dynamic custom_<id> slots independently', () => {
+    const { file } = setup()
+    const keys = createStore(file)
+
+    const builtInSlots: ProviderKeySlot[] = [
+      'language:openai',
+      'language:anthropic',
+      'language:groq',
+      'language:gemini',
+      'language:deepseek',
+      'language:openrouter',
+      'language:mistral',
+      'language:custom',
+      'language:custom_17123456789'
+    ]
+
+    for (const slot of builtInSlots) {
+      expect(isProviderKeySlot(slot)).toBe(true)
+      keys.setKey(slot, `secret_for_${slot}`)
+    }
+
+    for (const slot of builtInSlots) {
+      expect(keys.getKey(slot)).toBe(`secret_for_${slot}`)
+    }
+
+    // Reloading from disk preserves dynamic custom_<id> and built-in slots.
+    const reloaded = createStore(file)
+    expect(reloaded.getKey('language:custom_17123456789')).toBe('secret_for_language:custom_17123456789')
+    expect(reloaded.getKey('language:anthropic')).toBe('secret_for_language:anthropic')
+
+    // Non-Groq language slots never reuse speech Groq keys.
+    expect(reloaded.findReusableGroqKey('language:openai')).toBeNull()
+    expect(reloaded.findReusableGroqKey('language:custom_17123456789')).toBeNull()
+
+    // Invalid slots are rejected by isProviderKeySlot.
+    expect(isProviderKeySlot('language:azure')).toBe(false)
+    expect(isProviderKeySlot('language:custom_')).toBe(false)
+    expect(isProviderKeySlot('language:custom_bad space')).toBe(false)
+    expect(isProviderKeySlot('other:openai')).toBe(false)
   })
 })
