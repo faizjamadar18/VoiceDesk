@@ -97,60 +97,57 @@ function LanguageProviderCard({
       <div
         role="button"
         tabIndex={0}
-        aria-label={isWired ? `Configure ${provider.name} language model` : provider.name}
-        onClick={onOpen}
-        onKeyDown={(e) => handleActivateKeyDown(e, onOpen)}
-        className={cardStateClass}
+        aria-pressed={isConnected ? isActive : undefined}
+        aria-label={item.name}
+        onClick={onCardClick}
+        onKeyDown={(e) => handleActivateKeyDown(e, onCardClick)}
+        className={cardClasses}
       >
         <div className="app-row-left">
           <div className={logoAreaClass}>
             <ProviderLogo
-              provider={provider.logoProvider}
+              provider={item.logoProvider}
               variant="card"
-              inactive={!isActive}
+              inactive={!isActive && !isConnected}
               isDarkMode={isDarkMode}
-              alt={provider.name}
+              alt={item.name}
             />
           </div>
 
           <div className="mgr-list-card-content">
-            <div className="mgr-list-card-name">{provider.name}</div>
-            <div className="mgr-list-card-desc" title={provider.sublabel}>
-              {provider.sublabel}
+            <div className="mgr-list-card-name">{item.name}</div>
+            <div className="mgr-list-card-desc" title={item.sublabel}>
+              {item.sublabel}
             </div>
           </div>
         </div>
 
         <div className="mgr-list-card-action">
-          {isActive ? (
-            <>
-              <ActiveCheckTag />
-              <button
-                type="button"
-                aria-label="Configure Groq language model settings"
-                title="Configure Groq"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onOpen()
-                }}
-                className="mgr-list-card-config-btn"
-              >
-                <GearIcon size={14} />
-              </button>
-            </>
-          ) : isWired ? (
+          {isActive && <ActiveCheckTag />}
+          {isConnected ? (
+            <button
+              type="button"
+              aria-label={`Configure ${item.name} language model settings`}
+              title={`Configure ${item.name}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                onOpenSettings()
+              }}
+              className="mgr-list-card-config-btn"
+            >
+              <GearIcon size={14} />
+            </button>
+          ) : (
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation()
-                onOpen()
+                onOpenSettings()
               }}
               className="mgr-list-card-badge-setup"
             >
               Setup
             </button>
-          ) : (
-            <span className="mgr-list-card-badge-setup">Setup</span>
           )}
         </div>
 
