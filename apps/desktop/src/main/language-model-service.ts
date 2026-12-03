@@ -650,16 +650,103 @@ export class LanguageModelService {
   }
 }
 
-function normalizeConnectInput(raw: unknown): ConnectGroqLanguageModelInput {
+function isCustomProvider(provider: string): boolean {
+  return provider === 'custom' || isCustomLanguageProviderId(provider)
+}
+
+function isValidHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+function snapshotActiveConfig(
+  settings: LanguageModelSettings
+): Record<string, SavedLanguageProviderConfig> {
+  const next: Record<string, SavedLanguageProviderConfig> = { ...settings.configs }
+  const active = settings.provider
+  if (!(active in next) && settings.connected) {
+    next[active] = {
+      provider: active,
+      connected: settings.connected,
+      model: settings.model,
+      ...(settings.baseUrl ? { baseUrl: settings.baseUrl } : {}),
+      ...(settings.customApiFormat ? { customApiFormat: settings.customApiFormat } : {}),
+      ...(typeof settings.acceptsImages === 'boolean'
+        ? { acceptsImages: settings.acceptsImages }
+        : {})
+    }
+  }
+  return next
+}
+
+function upsertCustomApiEntry(
+  entries: LanguageModelSettings['customApiEntries'],
+  id: `custom_${string}`,
+  name: string
+): LanguageModelSettings['customApiEntries'] {
+  const exists = entries.some((entry) => entry.id === id)
+  if (exists) {
+    return entries.map((entry) => (entry.id === id ? { ...entry, name } : { ...entry }))
+  }
+  return [...entries.map((entry) => ({ ...entry })), { id, name }]
+}
+
+function normalizeConnectInput(raw: unknown): ConnectLanguageModelInput {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { model: DEFAULT_GROQ_MODEL }
+    return { provider: 'groq', model: getDefaultLanguageModel('groq') }
+  }
+  const record = raw as Record<string, unknown>
+  const provider: LanguageModelProviderId = isLanguageModelProviderId(record.provider)
+    ? record.provider
+    : ('invalid' as LanguageModelProviderId)
+  return {
+    provider,
+    apiKey: typeof record.apiKey === 'string' ? record.apiKey : undefined,
+    model: typeof record.model === 'string' ? record.model : '',
+    baseUrl: typeof record.baseUrl === 'string' ? record.baseUrl : undefined,
+    customName: typeof record.customName === 'string' ? record.customName : undefined,
+    customApiFormat:
+      record.customApiFormat === 'completions' || record.customApiFormat === 'responses'
+        ? record.customApiFormat
+        : undefined,
+    acceptsImages:
+      typeof record.acceptsImages === 'boolean' ? record.acceptsImages : undefined,
+    removeApiKey: record.removeApiKey === true,
+    reuseSavedGroqKey: record.reuseSavedGroqKey === true
+  }
+}
+
+function normalizeConnectGroqInput(raw: unknown): ConnectGroqLanguageModelInput {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { model: getDefaultLanguageModel('groq') }
   }
   const record = raw as Record<string, unknown>
   return {
     apiKey: typeof record.apiKey === 'string' ? record.apiKey : undefined,
-    model: typeof record.model === 'string' ? record.model : DEFAULT_GROQ_MODEL,
+    model: typeof record.model === 'string' ? record.model : getDefaultLanguageModel('groq'),
     reuseSavedGroqKey: record.reuseSavedGroqKey === true
   }
+}
+
+function normalizeDisconnectInput(raw: unknown): DisconnectLanguageModelInput {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { provider: 'groq' }
+  }
+  const record = raw as Record<string, unknown>
+  const provider: LanguageModelProviderId = isLanguageModelProviderId(record.provider)
+    ? record.provider
+    : ('invalid' as LanguageModelProviderId)
+  const fallbackProvider =
+    record.fallbackProvider === null
+      ? null
+      : isLanguageModelProviderId(record.fallbackProvider)
+        ? record.fallbackProvider
+        : undefined
+  return { provider, fallbackProvider }
 }
 
 /** Wire Language Model IPC handlers and broadcast updates to live windows. */
