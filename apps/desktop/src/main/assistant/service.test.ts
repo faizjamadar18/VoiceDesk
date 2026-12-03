@@ -918,6 +918,7 @@ describe('AssistantService dynamic BYOK language model config', () => {
 
     // Connect with gpt-oss-120b without recreating AssistantService.
     activeConfig = {
+      provider: 'groq',
       apiKey: 'gsk_dynamic_1',
       model: 'openai/gpt-oss-120b',
       visionModel: 'qwen/qwen3.8-27b'
@@ -932,31 +933,49 @@ describe('AssistantService dynamic BYOK language model config', () => {
       model: 'openai/gpt-oss-120b'
     })
 
-    // Screen Q&A uses visionModel (qwen/qwen3.8-27b) on the same Groq key.
+    // Screen Q&A uses ONLY the active model (must NOT silently fall back to qwen/qwen3.8-27b).
+    await expect(
+      service.askScreen({
+        question: 'what error?',
+        imageBase64: PNG_BASE64,
+        marked: false
+      })
+    ).rejects.toMatchObject({ status: 400 })
+    expect(seenRequests).toEqual([
+      { auth: 'Bearer gsk_dynamic_1', model: 'openai/gpt-oss-120b' }
+    ])
+
+    // Switching to a vision-capable Groq model enables Screen Q&A with that model.
+    activeConfig = {
+      provider: 'groq',
+      apiKey: 'gsk_dynamic_1',
+      model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      visionModel: 'meta-llama/llama-4-scout-17b-16e-instruct'
+    }
     const screen = await service.askScreen({
       question: 'what error?',
       imageBase64: PNG_BASE64,
       marked: false
     })
     expect(screen.answer).toBe('Dynamic answer.')
-    expect(screen.model).toBe('qwen/qwen3.8-27b')
-
-    expect(seenRequests).toEqual([
-      { auth: 'Bearer gsk_dynamic_1', model: 'openai/gpt-oss-120b' },
-      { auth: 'Bearer gsk_dynamic_1', model: 'qwen/qwen3.8-27b' }
-    ])
+    expect(screen.model).toBe('meta-llama/llama-4-scout-17b-16e-instruct')
+    expect(seenRequests[1]).toEqual({
+      auth: 'Bearer gsk_dynamic_1',
+      model: 'meta-llama/llama-4-scout-17b-16e-instruct'
+    })
 
     // Disconnect at runtime and confirm immediate re-gating.
     activeConfig = null
     const afterDisconnect = await service.act('open notepad')
     expect(afterDisconnect.status).toBe('error')
-    expect(afterDisconnect.message).toContain('Groq Language Model is not connected')
+    expect(afterDisconnect.message).toBe(LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE)
 
     // Reconnect with a different key and model without restart.
     activeConfig = {
+      provider: 'groq',
       apiKey: 'gsk_dynamic_2',
       model: 'openai/gpt-oss-20b',
-      visionModel: 'qwen/qwen3.8-27b'
+      visionModel: 'openai/gpt-oss-20b'
     }
     const afterReconnect = await service.act('hello again')
     expect(afterReconnect.status).toBe('ok')
