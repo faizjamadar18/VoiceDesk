@@ -59,12 +59,19 @@ interface StoredProviderKeysFile {
   slots: Partial<Record<ProviderKeySlot, string>>
 }
 
+/** Build the encrypted key-store slot identifier for a language model provider. */
+export function languageProviderKeySlot(provider: LanguageModelProviderId): LanguageKeySlot {
+  return `language:${provider}`
+}
+
 /** True when `value` is a recognized provider key slot identifier. */
 export function isProviderKeySlot(value: unknown): value is ProviderKeySlot {
-  return (
-    typeof value === 'string' &&
-    (PROVIDER_KEY_SLOTS as readonly string[]).includes(value)
-  )
+  if (typeof value !== 'string') return false
+  if ((PROVIDER_KEY_SLOTS as readonly string[]).includes(value)) return true
+  if (value.startsWith('language:')) {
+    return isCustomLanguageProviderId(value.slice('language:'.length))
+  }
+  return false
 }
 
 /** Produce a non-secret display preview without leaking short keys. */
