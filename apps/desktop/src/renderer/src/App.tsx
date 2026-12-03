@@ -22,7 +22,6 @@ import type { TabId } from './components/Sidebar'
 import {
   AISparkleIcon,
   BlocksIcon,
-  BrainIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -32,6 +31,7 @@ import {
   HistoryIcon,
   HomeIcon,
   InsightsIcon,
+  LanguageModelsIcon,
   MicIcon,
   SpeechModelsIcon
 } from './components/dashboard-icons'
@@ -66,7 +66,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'agent', label: 'Agent', icon: <AISparkleIcon /> },
   { id: 'apps', label: 'Apps', icon: <BlocksIcon /> },
   { id: 'speech-models', label: 'Speech models', icon: <SpeechModelsIcon /> },
-  { id: 'language-models', label: 'Language models', icon: <BrainIcon /> }
+  { id: 'language-models', label: 'Language models', icon: <LanguageModelsIcon /> }
 ]
 
 const STOPLIGHTS: Array<{ action: WindowAction; ariaLabel: string; color: string }> = [
