@@ -160,11 +160,343 @@ export const GROQ_LANGUAGE_MODELS: readonly LanguageModelOption[] = [
   }
 ] as const
 
+export const OPENROUTER_FALLBACK_MODELS: readonly LanguageModelOption[] = [
+  { id: 'google/gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Recommended)' },
+  { id: 'amazon/nova-lite-v1', label: 'Amazon Nova Lite v1' },
+  { id: 'amazon/nova-micro-v1', label: 'Amazon Nova Micro v1', images: false },
+  { id: 'amazon/nova-pro-v1', label: 'Amazon Nova Pro v1' },
+  { id: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4' },
+  { id: 'anthropic/claude-sonnet-4.5', label: 'Claude Sonnet 4.5' },
+  { id: 'deepseek/deepseek-chat', label: 'DeepSeek Chat', images: false },
+  { id: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+  { id: 'openai/gpt-4.1', label: 'GPT-4.1' },
+  { id: 'openai/gpt-4.1-mini', label: 'GPT-4.1 Mini' }
+] as const
+
+export const LANGUAGE_MODEL_CATALOGS: Record<
+  BuiltInLanguageProviderId,
+  readonly LanguageModelOption[]
+> = {
+  openai: [
+    { id: 'gpt-5.4-nano', label: 'GPT-5.4 Nano (Recommended)' },
+    { id: 'gpt-5.4-mini', label: 'GPT-5.4 Mini' },
+    { id: 'gpt-5.4', label: 'GPT-5.4' },
+    { id: 'gpt-5.4-pro', label: 'GPT-5.4 Pro' },
+    { id: 'gpt-5.5-pro', label: 'GPT-5.5 Pro' },
+    { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
+    { id: 'gpt-6-sol', label: 'GPT-6 Sol' },
+    { id: 'gpt-6-astra', label: 'GPT-6 Astra' }
+  ],
+  anthropic: [
+    { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5 (Recommended)' },
+    { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+    { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' }
+  ],
+  groq: GROQ_LANGUAGE_MODELS,
+  gemini: [
+    {
+      id: 'gemini-3.8-flash',
+      label: 'Gemini 3.8 Flash (Recommended)',
+      description: 'Newest Flash generation'
+    },
+    {
+      id: 'gemini-3.5-flash-lite',
+      label: 'Gemini 3.5 Flash-Lite',
+      description: 'Ultra fast and cost-efficient'
+    },
+    {
+      id: 'gemini-3.5-flash',
+      label: 'Gemini 3.5 Flash',
+      description: 'Best price/performance ratio'
+    },
+    {
+      id: 'gemini-3.6-flash',
+      label: 'Gemini 3.6 Flash',
+      description: 'Newest Flash generation'
+    },
+    {
+      id: 'gemini-3.1-flash-lite',
+      label: 'Gemini 3.1 Flash-Lite',
+      description: 'Ultra fast and cost-efficient'
+    },
+    {
+      id: 'gemini-3.1-pro-preview',
+      label: 'Gemini 3.1 Pro (Preview)',
+      description: 'Advanced reasoning for complex problems'
+    },
+    {
+      id: 'gemini-3-flash-preview',
+      label: 'Gemini 3 Flash (Preview)',
+      description: 'Preview build'
+    },
+    {
+      id: 'gemini-2.5-flash-lite',
+      label: 'Gemini 2.5 Flash-Lite',
+      description: 'Ultra fast and cost-efficient'
+    },
+    {
+      id: 'gemini-2.5-flash',
+      label: 'Gemini 2.5 Flash',
+      description: 'Best price/performance ratio'
+    },
+    {
+      id: 'gemini-2.5-pro',
+      label: 'Gemini 2.5 Pro',
+      description: 'Advanced reasoning for complex problems'
+    }
+  ],
+  deepseek: [
+    { id: 'deepseek-flash', label: 'DeepSeek V4.1 Flash (Recommended)' },
+    { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' }
+  ],
+  openrouter: OPENROUTER_FALLBACK_MODELS,
+  mistral: [
+    { id: 'mistral-small-latest', label: 'Mistral Small (Recommended)' },
+    { id: 'mistral-medium-latest', label: 'Mistral Medium' },
+    { id: 'ministral-14b-latest', label: 'Ministral 14B' },
+    { id: 'ministral-8b-latest', label: 'Ministral 8B' },
+    { id: 'ministral-3b-latest', label: 'Ministral 3B' }
+  ],
+  custom: [
+    { id: 'gpt-4o-mini', label: 'GPT-4o Mini' },
+    { id: 'gpt-4o', label: 'GPT-4o' },
+    { id: 'custom-model', label: 'Custom Model' }
+  ]
+} as const
+
+export const LANGUAGE_MODEL_PROVIDERS: readonly LanguageProviderMeta[] = [
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    sublabel: 'GPT',
+    apiKeyUrl: 'https://platform.openai.com/api-keys',
+    defaultModel: 'gpt-5.4-nano',
+    apiUrl: 'https://api.openai.com/v1/chat/completions'
+  },
+  {
+    id: 'anthropic',
+    name: 'Anthropic',
+    sublabel: 'Claude',
+    apiKeyUrl: 'https://console.anthropic.com/settings/keys',
+    defaultModel: 'claude-haiku-4-5',
+    apiUrl: 'https://api.anthropic.com/v1/messages'
+  },
+  {
+    id: 'groq',
+    name: 'Groq',
+    sublabel: 'Fast Llama',
+    apiKeyUrl: 'https://console.groq.com/keys',
+    defaultModel: 'openai/gpt-oss-20b',
+    apiUrl: 'https://api.groq.com/openai/v1/chat/completions'
+  },
+  {
+    id: 'gemini',
+    name: 'Google',
+    sublabel: 'Gemini',
+    apiKeyUrl: 'https://aistudio.google.com/app/apikey',
+    defaultModel: 'gemini-3.8-flash',
+    apiUrl: 'https://generativelanguage.googleapis.com/v1beta/models'
+  },
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    sublabel: 'Chat',
+    apiKeyUrl: 'https://platform.deepseek.com/api_keys',
+    defaultModel: 'deepseek-flash',
+    apiUrl: 'https://api.deepseek.com/chat/completions'
+  },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    sublabel: 'Multi-Provider',
+    apiKeyUrl: 'https://openrouter.ai/keys',
+    defaultModel: 'google/gemini-3.5-flash-lite',
+    apiUrl: 'https://openrouter.ai/api/v1/chat/completions'
+  },
+  {
+    id: 'mistral',
+    name: 'Mistral',
+    sublabel: 'Small & Medium',
+    apiKeyUrl: 'https://console.mistral.ai/api-keys',
+    defaultModel: 'mistral-small-latest',
+    apiUrl: 'https://api.mistral.ai/v1/chat/completions'
+  },
+  {
+    id: 'custom',
+    name: 'Custom API',
+    sublabel: 'OpenAI-compatible',
+    apiKeyUrl: null,
+    defaultModel: 'gpt-4o-mini',
+    apiUrl: null
+  }
+] as const
+
+export const LANGUAGE_MODEL_PROVIDER_META: Record<
+  BuiltInLanguageProviderId,
+  LanguageProviderMeta
+> = {
+  openai: LANGUAGE_MODEL_PROVIDERS[0],
+  anthropic: LANGUAGE_MODEL_PROVIDERS[1],
+  groq: LANGUAGE_MODEL_PROVIDERS[2],
+  gemini: LANGUAGE_MODEL_PROVIDERS[3],
+  deepseek: LANGUAGE_MODEL_PROVIDERS[4],
+  openrouter: LANGUAGE_MODEL_PROVIDERS[5],
+  mistral: LANGUAGE_MODEL_PROVIDERS[6],
+  custom: LANGUAGE_MODEL_PROVIDERS[7]
+}
+
+/** Return Vowen's default model ID (`Vs`) for a provider, or `''` for `custom_*`. */
+export function getDefaultLanguageModel(provider: LanguageModelProviderId | string): string {
+  if (isBuiltInLanguageProviderId(provider)) {
+    return LANGUAGE_MODEL_PROVIDER_META[provider].defaultModel
+  }
+  if (isCustomLanguageProviderId(provider)) {
+    return ''
+  }
+  return 'gpt-4o-mini'
+}
+
+/** Return the dropdown/catalog options (`br`) for a provider. */
+export function getCatalogModelsForProvider(
+  provider: LanguageModelProviderId | string,
+  dynamicOpenRouterModels?: readonly LanguageModelOption[] | null
+): LanguageModelOption[] {
+  if (provider === 'openrouter') {
+    const source =
+      dynamicOpenRouterModels && dynamicOpenRouterModels.length > 0
+        ? dynamicOpenRouterModels
+        : OPENROUTER_FALLBACK_MODELS
+    return source.map((option) => ({ ...option }))
+  }
+  if (isBuiltInLanguageProviderId(provider)) {
+    return LANGUAGE_MODEL_CATALOGS[provider].map((option) => ({ ...option }))
+  }
+  return []
+}
+
+export const LEARNED_TEXT_ONLY_TTL_MS = 2_592_000_000
+
+const GROQ_VISION_REGEX = /vision|llama-4|llama-3\.2-(11b|90b)/
+const TEXT_ONLY_REGEX =
+  /(^|[-_/.])(o1-mini|o1-preview|o3-mini|gpt-3\.5|gpt-35|gpt-oss|davinci|babbage|deepseek-(chat|reasoner|coder)|deepseek-v4-pro)|llama-?3(\.\d)?-\d+b(?![\w.-]*vision)/
+
+export interface VisionCapabilityContext {
+  learned?: Record<string, number | boolean> | null
+  acceptsImages?: boolean
+  openRouterModalities?: readonly string[] | null
+  catalogImages?: boolean
+  now?: number
+}
+
+export function capabilityKey(provider: string, model: string): string {
+  return `${provider || ''}::${String(model || '').toLowerCase()}`
+}
+
+export function isLearnedTextOnly(
+  map: Record<string, number | boolean> | null | undefined,
+  provider: string,
+  model: string,
+  now = Date.now()
+): boolean {
+  const val = map ? map[capabilityKey(provider, model)] : null
+  return (
+    val === true ||
+    (typeof val === 'number' && val > 0 && now - val < LEARNED_TEXT_ONLY_TTL_MS)
+  )
+}
+
+export function providerRuleAcceptsImages(provider: string, model: string): boolean {
+  if (!provider || provider === 'custom' || provider.startsWith('custom_')) return false
+  const lower = String(model || '').toLowerCase()
+  if (!lower) return false
+  switch (provider) {
+    case 'openai':
+    case 'deepseek':
+      return !TEXT_ONLY_REGEX.test(lower)
+    case 'anthropic':
+      return !/claude-(2|instant)/.test(lower)
+    case 'gemini':
+    case 'openrouter':
+      return true
+    case 'groq':
+      return GROQ_VISION_REGEX.test(lower)
+    case 'mistral':
+      return !/(codestral|devstral|mistral-code|voxtral)/.test(lower)
+    default:
+      return false
+  }
+}
+
+export function modelAcceptsImages(
+  provider: string,
+  model: string,
+  ctx: VisionCapabilityContext = {}
+): boolean {
+  if (!provider) return false
+  if (
+    (provider === 'custom' || provider.startsWith('custom_')) &&
+    typeof ctx.acceptsImages === 'boolean'
+  ) {
+    return ctx.acceptsImages
+  }
+  if (isLearnedTextOnly(ctx.learned, provider, model, ctx.now) || ctx.catalogImages === false) {
+    return false
+  }
+  if (provider === 'openrouter' && Array.isArray(ctx.openRouterModalities)) {
+    return ctx.openRouterModalities.includes('image')
+  }
+  return providerRuleAcceptsImages(provider, model)
+}
+
+export interface SavedLanguageProviderConfig {
+  provider: LanguageModelProviderId
+  connected: boolean
+  model: string
+  baseUrl?: string
+  customApiFormat?: CustomApiFormat
+  acceptsImages?: boolean
+}
+
+export interface CustomApiEntry {
+  id: CustomLanguageProviderId
+  name: string
+}
+
+export interface LanguageProviderStatusEntry {
+  provider: LanguageModelProviderId
+  connected: boolean
+  model: string
+  maskedKey: string | null
+  hasSavedKey: boolean
+  baseUrl?: string
+  customName?: string
+  customApiFormat?: CustomApiFormat
+  acceptsImages?: boolean
+}
+
+export function getLanguageProviderDisplayName(
+  provider: LanguageModelProviderId | string,
+  customApiEntries?: readonly CustomApiEntry[]
+): string {
+  if (isBuiltInLanguageProviderId(provider)) {
+    return LANGUAGE_MODEL_PROVIDER_META[provider].name
+  }
+  if (isCustomLanguageProviderId(provider)) {
+    return customApiEntries?.find((entry) => entry.id === provider)?.name || 'Custom API'
+  }
+  return provider
+}
+
 export interface LanguageModelSettings {
   provider: LanguageModelProviderId
   connected: boolean
   model: string
-  visionModel: string
+  baseUrl?: string
+  customApiFormat?: CustomApiFormat
+  acceptsImages?: boolean
+  configs: Record<string, SavedLanguageProviderConfig>
+  customApiEntries: CustomApiEntry[]
+  learnedTextOnlyModels: Record<string, number>
 }
 
 export interface KestrelSettings {
