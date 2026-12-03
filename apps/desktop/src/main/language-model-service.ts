@@ -1,38 +1,66 @@
 import {
-  GROQ_LANGUAGE_MODELS,
+  BUILT_IN_LANGUAGE_PROVIDER_IDS,
+  capabilityKey,
+  getCatalogModelsForProvider,
+  getDefaultLanguageModel,
+  getLanguageProviderDisplayName,
   IPC,
+  isCustomLanguageProviderId,
+  isLanguageModelProviderId,
+  isLearnedTextOnly,
   type ConnectGroqLanguageModelInput,
+  type ConnectLanguageModelInput,
+  type CustomApiFormat,
+  type DisconnectLanguageModelInput,
+  type FetchOpenRouterModelsResult,
   type LanguageModelActionResult,
-  type LanguageModelStatus
+  type LanguageModelProviderId,
+  type LanguageModelSettings,
+  type LanguageModelStatus,
+  type LanguageProviderStatusEntry,
+  type SavedLanguageProviderConfig
 } from '../shared/types'
 import {
-  DEFAULT_GROQ_MODEL,
-  GroqClient,
-  GroqError,
-  GroqQuotaError,
-  type FetchLike
-} from './assistant/groq'
-import { DEFAULT_VISION_MODEL } from './assistant/vision'
-import { maskApiKey, type ProviderKeyStore } from './provider-key-store'
+  fetchOpenRouterModels as fetchOpenRouterModelsFromApi,
+  formatProviderConnectionError,
+  getCachedOpenRouterModels,
+  getOpenRouterModelMetadata,
+  testProviderConnection,
+  type FetchLike,
+  type ProviderConnectionTestResult
+} from './language-providers'
+import {
+  languageProviderKeySlot,
+  maskApiKey,
+  type ProviderKeyStore
+} from './provider-key-store'
 import type { SettingsStore } from './settings-store'
-
-const LANGUAGE_GROQ_SLOT = 'language:groq' as const
 
 export const GROQ_LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE =
   'Groq Language Model is not connected. Open Language models and connect your Groq API key first.'
 
-const ERROR_NO_API_KEY = 'Please enter your API key'
-const ERROR_INVALID_API_KEY =
-  'Invalid API key. Please check your API key and try again.'
-const ERROR_QUOTA =
-  'API quota exceeded. Your API plan has reached its usage limit. Please check your billing details or try a different model.'
-const ERROR_NETWORK =
-  'Network error. Please check your internet connection and try again. If other apps are online, a VPN, proxy, firewall, or antivirus scanning HTTPS traffic may be blocking the request.'
+export const LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE =
+  'Language model is not connected. Open Language models and connect an AI provider first.'
+
+const ERROR_NO_API_KEY = 'Please enter an API key'
+const ERROR_CUSTOM_NAME_REQUIRED = 'Name is required for custom API'
+const ERROR_CUSTOM_BASE_URL_REQUIRED = 'Base URL is required for custom API'
+const ERROR_INVALID_BASE_URL = 'Enter a valid http:// or https:// Base URL.'
+const ERROR_MODEL_REQUIRED = 'Enter a model ID'
 
 export interface ActiveLanguageModelConfig {
+  provider?: LanguageModelProviderId
   apiKey: string
   model: string
+  /** @deprecated Temporary compatibility field until Task 2 updates AssistantService. */
   visionModel: string
+  baseUrl?: string
+  customName?: string
+  customApiFormat?: CustomApiFormat
+  acceptsImages?: boolean
+  openRouterSupportsTemperature?: boolean
+  openRouterInputModalities?: string[] | null
+  learnedTextOnlyModels?: Record<string, number>
 }
 
 export interface LanguageModelServiceOptions {
@@ -56,40 +84,14 @@ export interface WebContentsWindowLike {
   }
 }
 
-/** Map Groq connection errors into clean user-facing strings without leaking secrets. */
+/** Map connection errors into clean user-facing strings without leaking secrets. */
 export function formatGroqConnectionError(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error ?? '')
-
-  if (
-    error instanceof GroqQuotaError ||
-    (error instanceof GroqError && error.status === 429) ||
-    /rate.?limit|quota|billing|exceeded|\b429\b/i.test(message)
-  ) {
-    return ERROR_QUOTA
-  }
-
-  if (
-    (error instanceof GroqError && error.status === 401) ||
-    /unauthorized|invalid.*api.*key|\b401\b/i.test(message)
-  ) {
-    return ERROR_INVALID_API_KEY
-  }
-
-  if (
-    (error instanceof GroqError && error.status === undefined) ||
-    /timeout|timed out|abort|network|enotfound|econnrefused|econnreset|etimedout|fetch failed|request failed/i.test(
-      message
-    )
-  ) {
-    return ERROR_NETWORK
-  }
-
-  return message.trim() || 'Connection failed'
+  return formatProviderConnectionError(error)
 }
 
 /**
- * Manages Groq Language Model BYOK state across encrypted `ProviderKeyStore`
- * and non-secret `SettingsStore`, with live connection testing.
+ * Manages multi-provider Language Model BYOK state across encrypted
+ * `ProviderKeyStore` and non-secret `SettingsStore`, with live connection testing.
  */
 export class LanguageModelService {
   private readonly keyStore: ProviderKeyStore
