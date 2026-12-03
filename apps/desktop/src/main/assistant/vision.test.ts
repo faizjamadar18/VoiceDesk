@@ -5,11 +5,14 @@ import {
   DEFAULT_VISION_MODEL,
   GROQ_VISION_TIMEOUT_SECONDS,
   GroqVisionClient,
+  ProviderVisionClient,
   VisionNotConfiguredError,
   VisionProviderError,
-  VisionQuotaError
+  VisionQuotaError,
+  VisionUnsupportedError
 } from './vision'
 import type { VisionFetch } from './vision'
+import type { ProviderRuntimeConfig } from '../language-providers'
 
 const IMAGE_BASE64 = Buffer.from(
   '89504e470d0a1a0a66616b652d696d616765',
@@ -308,5 +311,199 @@ describe('GroqVisionClient', () => {
     const message = (error as Error).message
     expect(message).toContain('KESTREL_GROQ_API_KEY')
     expect(message).toContain('GROQ_API_KEY')
+  })
+})
+
+describe('ProviderVisionClient', () => {
+  it.each([
+    {
+      label: 'openai chat',
+      config: { provider: 'openai' as const, apiKey: 'sk-openai', model: 'gpt-5.4-nano' },
+      expectedUrl: 'https://api.openai.com/v1/chat/completions',
+      responseBody: { choices: [{ message: { content: 'Visible button says Submit.' } }] }
+    },
+    {
+      label: 'openai responses (gpt-5.4-pro)',
+      config: { provider: 'openai' as const, apiKey: 'sk-openai', model: 'gpt-5.4-pro' },
+      expectedUrl: 'https://api.openai.com/v1/responses',
+      responseBody: {
+        object: 'response',
+        status: 'completed',
+        output: [
+          { type: 'message', content: [{ type: 'output_text', text: 'Visible button says Submit.' }] }
+        ]
+      }
+    },
+    {
+      label: 'anthropic',
+      config: { provider: 'anthropic' as const, apiKey: 'sk-ant', model: 'claude-haiku-4-5' },
+      expectedUrl: 'https://api.anthropic.com/v1/messages',
+      responseBody: {
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: 'Visible button says Submit.' }]
+      }
+    },
+    {
+      label: 'gemini',
+      config: { provider: 'gemini' as const, apiKey: 'AIza-test', model: 'gemini-3.8-flash' },
+      expectedUrl:
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+      responseBody: {
+        candidates: [
+          { finishReason: 'STOP', content: { parts: [{ text: 'Visible button says Submit.' }] } }
+        ]
+      }
+    },
+    {
+      label: 'groq vision model',
+      config: {
+        provider: 'groq' as const,
+        apiKey: 'gsk-test',
+        model: 'meta-llama/llama-4-scout-17b-16e-instruct'
+      },
+      expectedUrl: 'https://api.groq.com/openai/v1/chat/completions',
+      responseBody: { choices: [{ message: { content: 'Visible button says Submit.' } }] }
+    },
+    {
+      label: 'custom with acceptsImages=true and no API key',
+      config: {
+        provider: 'custom' as const,
+        apiKey: '',
+        model: 'llava-v1.6',
+        baseUrl: 'http://localhost:11434/v1',
+        acceptsImages: true
+      },
+      expectedUrl: 'http://localhost:11434/v1/chat/completions',
+      responseBody: { choices: [{ message: { content: 'Visible button says Submit.' } }] }
+    }
+  ])('routes screen Q&A through $label using only the active model', async ({
+    config,
+    expectedUrl,
+    responseBody
+  }) => {
+    const { fetch, calls } = recordingFetch(() => jsonResponse(responseBody))
+    const client = new ProviderVisionClient(config, { fetch })
+
+    expect(client.model).toBe(config.model)
+    const answer = await client.answer({
+      question: 'What is on the button?',
+      imageBase64: IMAGE_BASE64,
+      mimeType: 'image/png',
+      marked: true
+    })
+
+    expect(answer).toBe('Visible button says Submit.')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].url).toBe(expectedUrl)
+  })
+
+  it.each([
+    {
+      label: 'groq text-only gpt-oss-20b',
+      config: { provider: 'groq' as const, apiKey: 'gsk-1', model: 'openai/gpt-oss-20b' }
+    },
+    {
+      label: 'groq qwen3.8-27b (must not fallback silently)',
+      config: { provider: 'groq' as const, apiKey: 'gsk-1', model: 'qwen/qwen3.8-27b' }
+    },
+    {
+      label: 'deepseek text-only v4-pro',
+      config: { provider: 'deepseek' as const, apiKey: 'sk-ds', model: 'deepseek-v4-pro' }
+    },
+    {
+      label: 'custom without acceptsImages',
+      config: {
+        provider: 'custom' as const,
+        apiKey: '',
+        model: 'llama3.2',
+        baseUrl: 'http://localhost:11434/v1'
+      }
+    }
+  ])('throws VisionUnsupportedError before hitting fetch for $label', async ({ config }) => {
+    const fetchSpy = vi.fn()
+    const client = new ProviderVisionClient(config, {
+      fetch: fetchSpy as unknown as VisionFetch
+    })
+
+    await expect(
+      client.answer({
+        question: 'What is on screen?',
+        imageBase64: IMAGE_BASE64,
+        mimeType: 'image/png',
+        marked: false
+      })
+    ).rejects.toBeInstanceOf(VisionUnsupportedError)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('invokes onLearnedTextOnly and throws VisionUnsupportedError when a provider rejects image input', async () => {
+    const learned: Array<{ provider: string; model: string }> = []
+    const { fetch } = recordingFetch(() =>
+      jsonResponse({ error: { message: 'This model does not support image_url input.' } }, 400)
+    )
+    const config: ProviderRuntimeConfig = {
+      provider: 'openai',
+      apiKey: 'sk-openai',
+      model: 'gpt-custom-text'
+    }
+    const client = new ProviderVisionClient(config, {
+      fetch,
+      onLearnedTextOnly: (provider, model) => learned.push({ provider, model })
+    })
+
+    await expect(
+      client.answer({
+        question: 'What error is shown?',
+        imageBase64: IMAGE_BASE64,
+        mimeType: 'image/png',
+        marked: false
+      })
+    ).rejects.toBeInstanceOf(VisionUnsupportedError)
+    expect(learned).toEqual([{ provider: 'openai', model: 'gpt-custom-text' }])
+  })
+
+  it('maps 429 quota, provider errors, network failures, and empty replies', async () => {
+    const quotaClient = new ProviderVisionClient(
+      { provider: 'openai', apiKey: 'sk-openai', model: 'gpt-5.4-nano' },
+      { fetch: recordingFetch(() => jsonResponse({ error: { message: 'Rate limit' } }, 429)).fetch }
+    )
+    await expect(
+      quotaClient.answer({
+        question: 'test',
+        imageBase64: IMAGE_BASE64,
+        mimeType: 'image/png',
+        marked: false
+      })
+    ).rejects.toBeInstanceOf(VisionQuotaError)
+
+    const emptyClient = new ProviderVisionClient(
+      { provider: 'openai', apiKey: 'sk-openai', model: 'gpt-5.4-nano' },
+      { fetch: recordingFetch(() => jsonResponse({ choices: [{ message: { content: '   ' } }] })).fetch }
+    )
+    await expect(
+      emptyClient.answer({
+        question: 'test',
+        imageBase64: IMAGE_BASE64,
+        mimeType: 'image/png',
+        marked: false
+      })
+    ).rejects.toBeInstanceOf(VisionProviderError)
+
+    const netClient = new ProviderVisionClient(
+      { provider: 'openai', apiKey: 'sk-openai', model: 'gpt-5.4-nano' },
+      {
+        fetch: async () => {
+          throw new TypeError('connection refused')
+        }
+      }
+    )
+    await expect(
+      netClient.answer({
+        question: 'secret hunter2',
+        imageBase64: IMAGE_BASE64,
+        mimeType: 'image/png',
+        marked: false
+      })
+    ).rejects.toBeInstanceOf(VisionProviderError)
   })
 })
