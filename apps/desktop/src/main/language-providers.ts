@@ -1228,3 +1228,260 @@ async function executeGemini(
   }
 }
 
+async function executeGroq(
+  apiKey: string,
+  model: string,
+  req: UnifiedRequestParams,
+  fetchImpl: FetchLike
+): Promise<ProviderToolChoiceResult> {
+  return executeWithReasoningEffortLatch('groq', model, async (includeReasoningEffort) => {
+    const { openAiTools, nameMap, knownNames } = prepareOpenAITools(req.tools)
+    const messages = buildOpenAIMessages(req, true)
+    const body: Record<string, unknown> = {
+      model,
+      messages,
+      ...(req.unboundedOutput ? {} : { max_tokens: req.maxTokens ?? 4096 }),
+      temperature: req.temperature ?? 0.7,
+      ...(includeReasoningEffort ? reasoningEffortParams('groq', model) : {})
+    }
+    if (req.topP !== undefined) {
+      body.top_p = req.topP
+    }
+    if (openAiTools.length > 0) {
+      body.tools = openAiTools
+      body.tool_choice = 'auto'
+    }
+
+    const data = await postJson(
+      fetchImpl,
+      'https://api.groq.com/openai/v1/chat/completions',
+      buildBearerHeaders(apiKey),
+      body,
+      req.timeoutMs,
+      req.signal
+    )
+
+    return parseOpenAICompatibleResponse('Groq', model, data, {
+      nameMap,
+      knownNames,
+      hasTools: openAiTools.length > 0,
+      unboundedOutput: req.unboundedOutput
+    })
+  })
+}
+
+async function executeDeepSeek(
+  apiKey: string,
+  model: string,
+  req: UnifiedRequestParams,
+  fetchImpl: FetchLike
+): Promise<ProviderToolChoiceResult> {
+  const run = async (): Promise<ProviderToolChoiceResult> => {
+    const { openAiTools, nameMap, knownNames } = prepareOpenAITools(req.tools)
+    const messages = buildOpenAIMessages(req, false)
+    const body: Record<string, unknown> = {
+      model,
+      messages,
+      max_tokens: req.maxTokens ?? 4096,
+      temperature: req.temperature ?? 0.7,
+      ...(deepSeekThinkingUnsupported ? {} : { thinking: { type: 'disabled' } })
+    }
+    if (openAiTools.length > 0) {
+      body.tools = openAiTools
+      body.tool_choice = 'auto'
+    }
+
+    const data = await postJson(
+      fetchImpl,
+      'https://api.deepseek.com/chat/completions',
+      buildBearerHeaders(apiKey),
+      body,
+      req.timeoutMs,
+      req.signal
+    )
+
+    return parseOpenAICompatibleResponse('DeepSeek', model, data, {
+      nameMap,
+      knownNames,
+      hasTools: openAiTools.length > 0,
+      requireNonEmptyText: true,
+      includeReasoningInEmptyError: true
+    })
+  }
+
+  try {
+    return await run()
+  } catch (error) {
+    if (!isThinkingParamRejection(error)) throw error
+    deepSeekThinkingUnsupported = true
+    return await run()
+  }
+}
+
+async function executeOpenRouter(
+  config: ProviderRuntimeConfig,
+  model: string,
+  req: UnifiedRequestParams,
+  fetchImpl: FetchLike
+): Promise<ProviderToolChoiceResult> {
+  const { openAiTools, nameMap, knownNames } = prepareOpenAITools(req.tools)
+  const messages = buildOpenAIMessages(req, false)
+  const supportsTemp = openRouterSupportsTemperature(model, config.openRouterSupportsTemperature)
+  const body: Record<string, unknown> = {
+    model,
+    messages,
+    ...(req.unboundedOutput ? {} : { max_tokens: Math.max(16, req.maxTokens ?? 4096) }),
+    ...(supportsTemp ? { temperature: req.temperature ?? 0.7 } : {}),
+    provider: { sort: 'latency' }
+  }
+  if (openAiTools.length > 0) {
+    body.tools = openAiTools
+    body.tool_choice = 'auto'
+  }
+
+  const data = await postJson(
+    fetchImpl,
+    'https://openrouter.ai/api/v1/chat/completions',
+    {
+      ...buildBearerHeaders(config.apiKey),
+      'HTTP-Referer': 'https://vowen.app',
+      'X-Title': 'Vowen'
+    },
+    body,
+    req.timeoutMs,
+    req.signal
+  )
+
+  return parseOpenAICompatibleResponse('OpenRouter', model, data, {
+    nameMap,
+    knownNames,
+    hasTools: openAiTools.length > 0,
+    unboundedOutput: req.unboundedOutput
+  })
+}
+
+async function executeMistral(
+  apiKey: string,
+  model: string,
+  req: UnifiedRequestParams,
+  fetchImpl: FetchLike
+): Promise<ProviderToolChoiceResult> {
+  return executeWithReasoningEffortLatch('mistral', model, async (includeReasoningEffort) => {
+    const { openAiTools, nameMap, knownNames } = prepareOpenAITools(req.tools)
+    const messages = buildOpenAIMessages(req, false)
+    const body: Record<string, unknown> = {
+      model,
+      messages,
+      max_tokens: req.maxTokens ?? 4096,
+      temperature: req.temperature ?? 0.7,
+      ...(includeReasoningEffort ? reasoningEffortParams('mistral', model) : {})
+    }
+    if (openAiTools.length > 0) {
+      body.tools = openAiTools
+      body.tool_choice = 'auto'
+    }
+
+    const data = await postJson(
+      fetchImpl,
+      'https://api.mistral.ai/v1/chat/completions',
+      buildBearerHeaders(apiKey),
+      body,
+      req.timeoutMs,
+      req.signal
+    )
+
+    return parseOpenAICompatibleResponse('Mistral', model, data, {
+      nameMap,
+      knownNames,
+      hasTools: openAiTools.length > 0,
+      requireNonEmptyText: true
+    })
+  })
+}
+
+async function executeCustomProviderRequest(
+  config: ProviderRuntimeConfig,
+  model: string,
+  req: UnifiedRequestParams,
+  fetchImpl: FetchLike
+): Promise<ProviderToolChoiceResult> {
+  const baseUrl = requireCustomBaseUrl(config.baseUrl)
+  const format: CustomApiFormat = config.customApiFormat ?? 'completions'
+  const headers = buildCustomHeaders(config.apiKey)
+
+  if (format === 'responses') {
+    const { mappedTools, nameMap, knownNames } = prepareResponsesTools(req.tools)
+    const hasImages = req.images.length > 0
+    const input =
+      hasImages || req.history.length > 0
+        ? [
+            ...req.history.map((turn) => ({ role: turn.role, content: turn.content })),
+            {
+              role: 'user',
+              content: [
+                { type: 'input_text', text: req.userPrompt },
+                ...req.images.map((img) => ({
+                  type: 'input_image',
+                  image_url: `data:${img.mimeType};base64,${img.base64}`
+                }))
+              ]
+            }
+          ]
+        : req.userPrompt
+
+    const body: Record<string, unknown> = {
+      model,
+      instructions: req.systemPrompt,
+      input,
+      max_output_tokens: req.maxTokens ?? 4096
+    }
+    if (mappedTools.length > 0) {
+      body.tools = mappedTools
+      body.tool_choice = 'auto'
+    }
+
+    const data = await postJson(
+      fetchImpl,
+      `${baseUrl}/responses`,
+      headers,
+      body,
+      req.timeoutMs,
+      req.signal
+    )
+
+    return parseResponsesApiOutput('custom', model, data, {
+      nameMap,
+      knownNames,
+      hasTools: mappedTools.length > 0,
+      customReasoningCheck: true
+    })
+  }
+
+  const { openAiTools, nameMap, knownNames } = prepareOpenAITools(req.tools)
+  const messages = buildOpenAIMessages(req, false, true)
+  const body: Record<string, unknown> = {
+    model,
+    messages,
+    max_tokens: req.maxTokens ?? 4096
+  }
+  if (openAiTools.length > 0) {
+    body.tools = openAiTools
+    body.tool_choice = 'auto'
+  }
+
+  const data = await postJson(
+    fetchImpl,
+    `${baseUrl}/chat/completions`,
+    headers,
+    body,
+    req.timeoutMs,
+    req.signal
+  )
+
+  return parseCustomCompletionsResponse(data, {
+    nameMap,
+    knownNames,
+    hasTools: openAiTools.length > 0
+  })
+}
+
