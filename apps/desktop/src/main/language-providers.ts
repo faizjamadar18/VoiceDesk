@@ -529,3 +529,299 @@ export function formatProviderConnectionError(error: unknown): string {
   return cleaned.length > 300 ? `${cleaned.slice(0, 300)}...` : cleaned
 }
 
+export async function fetchOpenRouterModels(
+  fetchImpl: FetchLike = defaultFetch,
+  options: { forceRefresh?: boolean; timeoutMs?: number } = {}
+): Promise<LanguageModelOption[]> {
+  const now = Date.now()
+  if (
+    !options.forceRefresh &&
+    openRouterModelsCache &&
+    now - openRouterModelsCacheTime < OPENROUTER_MODELS_CACHE_TTL_MS
+  ) {
+    return openRouterModelsCache.map((item) => ({ ...item }))
+  }
+
+  const timeoutMs = options.timeoutMs ?? OPENROUTER_MODELS_TIMEOUT_MS
+  const response = await executeFetch(
+    fetchImpl,
+    'https://openrouter.ai/api/v1/models',
+    {
+      method: 'GET',
+      headers: { Accept: 'application/json' }
+    },
+    timeoutMs,
+    undefined,
+    'OpenRouter models request timed out'
+  )
+
+  if (!response.ok) {
+    throw new ProviderRequestError(
+      `OpenRouter models API returned HTTP ${response.status}`,
+      { status: response.status }
+    )
+  }
+
+  let payload: unknown
+  try {
+    payload = await response.json()
+  } catch {
+    throw new Error('Failed to parse OpenRouter models response')
+  }
+
+  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+    throw new Error('Unexpected response format from OpenRouter models API')
+  }
+
+  const nextModalities: Record<string, string[]> = {}
+  const nextParams: Record<string, Set<string>> = {}
+  const models: LanguageModelOption[] = []
+
+  for (const item of payload.data) {
+    if (!isRecord(item)) continue
+    const id = typeof item.id === 'string' ? item.id : ''
+    const name = typeof item.name === 'string' ? item.name : ''
+    if (!id) continue
+
+    const arch = isRecord(item.architecture) ? item.architecture : null
+    if (arch && Array.isArray(arch.input_modalities)) {
+      nextModalities[id] = arch.input_modalities.filter(
+        (m): m is string => typeof m === 'string'
+      )
+    }
+
+    const supported = Array.isArray(item.supported_parameters)
+      ? item.supported_parameters.filter((p): p is string => typeof p === 'string')
+      : []
+    nextParams[id] = new Set(supported)
+
+    if (name) {
+      const modalities = nextModalities[id]
+      models.push(
+        modalities && !modalities.includes('image')
+          ? { id, label: name, images: false }
+          : { id, label: name }
+      )
+    }
+  }
+
+  models.sort((a, b) => a.label.localeCompare(b.label))
+
+  openRouterModalitiesCache = nextModalities
+  openRouterParamsCache = nextParams
+  openRouterModelsCache = models
+  openRouterModelsCacheTime = now
+
+  return models.map((item) => ({ ...item }))
+}
+
+export async function detectCustomAPIFormat(
+  config: ProviderRuntimeConfig,
+  fetchImpl: FetchLike = defaultFetch,
+  timeoutMs = DEFAULT_TEST_TIMEOUT_MS
+): Promise<{ format: CustomApiFormat; response: string }> {
+  const baseUrl = requireCustomBaseUrl(config.baseUrl)
+  const headers = buildCustomHeaders(config.apiKey)
+
+  try {
+    const res = await postJson(
+      fetchImpl,
+      `${baseUrl}/chat/completions`,
+      headers,
+      {
+        model: config.model,
+        messages: [
+          { role: 'system', content: TEST_SYSTEM_PROMPT },
+          { role: 'user', content: TEST_USER_PROMPT }
+        ],
+        max_tokens: 512
+      },
+      timeoutMs
+    )
+    const extracted = extractCustomApiTestResponse(res)
+    if (extracted !== null) {
+      return { format: 'completions', response: extracted }
+    }
+  } catch {
+    // Fall through to Responses endpoint probe.
+  }
+
+  try {
+    const res = await postJson(
+      fetchImpl,
+      `${baseUrl}/responses`,
+      headers,
+      {
+        model: config.model,
+        instructions: TEST_SYSTEM_PROMPT,
+        input: TEST_USER_PROMPT,
+        max_output_tokens: 512
+      },
+      timeoutMs
+    )
+    const extracted = extractCustomApiTestResponse(res)
+    if (extracted !== null) {
+      return { format: 'responses', response: extracted }
+    }
+  } catch {
+    // Throw Vowen's unified custom_api_no_format error below.
+  }
+
+  throw new ProviderRequestError(ERROR_CUSTOM_API_NO_FORMAT)
+}
+
+export async function testProviderConnection(
+  config: ProviderRuntimeConfig,
+  fetchImpl: FetchLike = defaultFetch
+): Promise<ProviderConnectionTestResult> {
+  if (isCustomProvider(config.provider)) {
+    const detected = await detectCustomAPIFormat(config, fetchImpl, DEFAULT_TEST_TIMEOUT_MS)
+    return {
+      response: detected.response,
+      customApiFormat: detected.format
+    }
+  }
+
+  const response = await completeProviderText(
+    config,
+    {
+      systemPrompt: TEST_SYSTEM_PROMPT,
+      userPrompt: TEST_USER_PROMPT,
+      maxTokens: 10,
+      timeoutMs: DEFAULT_TEST_TIMEOUT_MS
+    },
+    fetchImpl
+  )
+
+  return { response }
+}
+
+export async function completeProviderText(
+  config: ProviderRuntimeConfig,
+  request: ProviderTextRequest,
+  fetchImpl: FetchLike = defaultFetch
+): Promise<string> {
+  const result = await executeProviderRequest(
+    config,
+    {
+      systemPrompt: request.systemPrompt,
+      userPrompt: request.userPrompt,
+      images: [],
+      tools: [],
+      history: [],
+      maxTokens: request.maxTokens,
+      temperature: request.temperature,
+      timeoutMs: request.timeoutMs ?? DEFAULT_TEXT_TIMEOUT_MS,
+      signal: request.signal,
+      promptCacheKey: request.promptCacheKey,
+      unboundedOutput: request.unboundedOutput
+    },
+    fetchImpl
+  )
+  return result.content ?? ''
+}
+
+export async function completeProviderVision(
+  config: ProviderRuntimeConfig,
+  request: ProviderVisionRequest,
+  fetchImpl: FetchLike = defaultFetch
+): Promise<string> {
+  const model = resolveModel(config)
+  const capabilityCtx = buildCapabilityContext(config, model)
+  const hasImages = request.images.length > 0
+
+  if (hasImages && !modelAcceptsImages(config.provider, model, capabilityCtx)) {
+    throw new ProviderVisionUnsupportedError(
+      `Model "${model}" on ${config.provider} does not support images. Choose a vision-capable model in Language models.`
+    )
+  }
+
+  const send = async (images: readonly ProviderVisionImage[]): Promise<string> => {
+    const result = await executeProviderRequest(
+      config,
+      {
+        systemPrompt: request.systemPrompt,
+        userPrompt: request.userPrompt,
+        images,
+        tools: [],
+        history: [],
+        maxTokens: request.maxTokens,
+        temperature: request.temperature,
+        topP: request.topP,
+        timeoutMs: request.timeoutMs ?? DEFAULT_VISION_TIMEOUT_MS,
+        signal: request.signal
+      },
+      fetchImpl
+    )
+    return result.content ?? ''
+  }
+
+  try {
+    return await send(request.images)
+  } catch (error) {
+    if (hasImages && isImageRejectionError(error)) {
+      if (config.provider !== 'gemini' && config.provider !== 'anthropic') {
+        try {
+          request.onLearnedTextOnly?.(config.provider, model)
+        } catch {
+          // ignore callback failures
+        }
+      }
+      if (request.retryWithoutImages) {
+        return await send([])
+      }
+      throw new ProviderVisionUnsupportedError(
+        `Model "${model}" rejected image input. Future requests will treat it as text-only.`,
+        {
+          status:
+            error instanceof ProviderRequestError ? error.status : undefined,
+          bodyText:
+            error instanceof ProviderRequestError ? error.bodyText : undefined
+        }
+      )
+    }
+    throw error
+  }
+}
+
+export async function chooseProviderTools(
+  config: ProviderRuntimeConfig,
+  request: ProviderToolChoiceRequest,
+  fetchImpl: FetchLike = defaultFetch
+): Promise<ProviderToolChoiceResult> {
+  const result = await executeProviderRequest(
+    config,
+    {
+      systemPrompt: request.systemPrompt,
+      userPrompt: request.userPrompt,
+      images: [],
+      tools: request.tools,
+      history: request.history ?? [],
+      maxTokens: request.maxTokens,
+      temperature: request.temperature,
+      timeoutMs: request.timeoutMs ?? DEFAULT_TEXT_TIMEOUT_MS,
+      signal: request.signal
+    },
+    fetchImpl
+  )
+  return {
+    calls: result.calls,
+    content: result.content
+  }
+}
+
+interface UnifiedRequestParams {
+  systemPrompt: string
+  userPrompt: string
+  images: readonly ProviderVisionImage[]
+  tools: readonly ProviderToolDefinition[]
+  history: readonly ProviderToolTurn[]
+  maxTokens?: number
+  temperature?: number
+  topP?: number
+  timeoutMs: number
+  signal?: AbortSignal
+  promptCacheKey?: string
+  unboundedOutput?: boolean
+}
+
