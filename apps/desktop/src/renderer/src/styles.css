@@ -9332,6 +9332,14 @@ html:not(.dark) .app-action-pill--inactive:hover,
   gap: 10px;
 }
 
+:is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--vx-ink);
+}
+
 :is(.kestrel-models-scope, .kestrel-modal-scope) .disconnect-modal-message {
   margin: 0;
   font-size: 12px;
