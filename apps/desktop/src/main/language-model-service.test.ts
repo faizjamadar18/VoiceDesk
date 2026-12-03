@@ -506,7 +506,12 @@ describe('registerLanguageModelIpc', () => {
     }
 
     const { service } = makeHarness({
-      fetch: async () => jsonResponse({ choices: [{ message: { content: 'OK' } }] })
+      fetch: async (url) => {
+        if (url === 'https://openrouter.ai/api/v1/models') {
+          return jsonResponse({ data: [{ id: 'm1', name: 'Model 1' }] })
+        }
+        return jsonResponse({ choices: [{ message: { content: 'OK' } }] })
+      }
     })
 
     const dispose = registerLanguageModelIpc(ipcMain, service, () => [
@@ -518,19 +523,40 @@ describe('registerLanguageModelIpc', () => {
     const status = (await handlers.get(IPC.languageModelGetStatus)?.({})) as LanguageModelStatus
     expect(status.connected).toBe(false)
 
-    await handlers.get(IPC.languageModelConnectGroq)?.({}, {
-      apiKey: 'gsk_ipc_key_1234',
-      model: 'openai/gpt-oss-20b'
-    })
-
+    await handlers.get(IPC.languageModelConnect)?.(
+      {},
+      {
+        provider: 'openai',
+        apiKey: 'sk_ipc_key_1234',
+        model: 'gpt-5.4-nano'
+      }
+    )
     expect(sentLive).toHaveLength(1)
     expect(sentLive[0].channel).toBe(IPC.languageModelChanged)
+    expect((sentLive[0].payload as LanguageModelStatus).provider).toBe('openai')
     expect((sentLive[0].payload as LanguageModelStatus).connected).toBe(true)
-    expect(sentDestroyed).toEqual([])
 
-    await handlers.get(IPC.languageModelDisconnectGroq)?.({})
+    await handlers.get(IPC.languageModelConnectGroq)?.(
+      {},
+      {
+        apiKey: 'gsk_ipc_key_5678',
+        model: 'openai/gpt-oss-20b'
+      }
+    )
     expect(sentLive).toHaveLength(2)
-    expect((sentLive[1].payload as LanguageModelStatus).connected).toBe(false)
+    expect((sentLive[1].payload as LanguageModelStatus).provider).toBe('groq')
+
+    await handlers.get(IPC.languageModelSwitch)?.({}, 'openai')
+    expect(sentLive).toHaveLength(3)
+    expect((sentLive[2].payload as LanguageModelStatus).provider).toBe('openai')
+
+    const orModels = await handlers.get(IPC.languageModelFetchOpenRouterModels)?.({}, false)
+    expect(orModels).toMatchObject({ ok: true, models: [{ id: 'm1', label: 'Model 1' }] })
+
+    await handlers.get(IPC.languageModelDisconnect)?.({}, { provider: 'openai' })
+    expect(sentLive).toHaveLength(4)
+    expect((sentLive[3].payload as LanguageModelStatus).connected).toBe(false)
+    expect(sentDestroyed).toEqual([])
 
     dispose()
   })
