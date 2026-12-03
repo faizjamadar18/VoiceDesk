@@ -668,15 +668,139 @@ export class ResilientLlmClient implements LlmClient {
   }
 }
 
+export interface ProviderLlmClientOptions {
+  fetch?: FetchLike
+  clock?: () => Date
+}
+
+/** Single-model multi-provider planner/synthesis client backed by `language-providers.ts`. */
+export class ProviderLlmClient implements LlmClient {
+  readonly provider: LanguageModelProviderId
+  readonly model: string
+  readonly models: string[]
+  private readonly config: ProviderRuntimeConfig
+  private readonly fetchImpl: FetchLike
+  private readonly clock: () => Date
+
+  constructor(
+    config: ProviderRuntimeConfig,
+    options: ProviderLlmClientOptions = {}
+  ) {
+    this.provider = config.provider
+    this.model = config.model.trim() || getDefaultLanguageModel(config.provider)
+    this.models = [this.model]
+    this.config = { ...config, model: this.model }
+    this.fetchImpl = options.fetch ?? ((url, init) => globalThis.fetch(url, init))
+    this.clock = options.clock ?? (() => new Date())
+  }
+
+  async choose(
+    transcript: string,
+    specs: ToolSpec[],
+    history: ChatTurn[] = [],
+    selectedText?: string | null
+  ): Promise<LlmReply> {
+    const systemPrompt = buildAssistantSystemPrompt(this.clock)
+    const userPrompt = buildAssistantUserPrompt(transcript, selectedText)
+    const timeoutMs = GROQ_TIMEOUT_SECONDS * 1000
+
+    if (specs.length === 0 && history.length === 0) {
+      const text = await completeProviderText(
+        this.config,
+        {
+          systemPrompt,
+          userPrompt,
+          temperature: 0.1,
+          timeoutMs
+        },
+        this.fetchImpl
+      )
+      const trimmed = text.trim()
+      return {
+        calls: [],
+        content: trimmed || null
+      }
+    }
+
+    const reply = await chooseProviderTools(
+      this.config,
+      {
+        systemPrompt,
+        userPrompt,
+        tools: specs.map((spec) => ({
+          name: spec.name,
+          description: spec.description,
+          parameters: spec.parameters
+        })),
+        history: history.map((turn) => ({
+          role: turn.role,
+          content: turn.content
+        })),
+        temperature: 0.1,
+        timeoutMs
+      },
+      this.fetchImpl
+    )
+    const trimmed = reply.content?.trim() ?? ''
+    return {
+      calls: reply.calls.map((call) => ({
+        name: call.name,
+        arguments: call.arguments
+      })),
+      content: trimmed || null
+    }
+  }
+}
+
+export interface ResilientConfigInput {
+  provider?: LanguageModelProviderId
+  apiKey: string
+  model?: string
+  baseUrl?: string
+  customName?: string
+  customApiFormat?: CustomApiFormat
+  acceptsImages?: boolean
+  openRouterSupportsTemperature?: boolean
+  openRouterInputModalities?: readonly string[] | null
+  learnedTextOnlyModels?: Record<string, number> | null
+  fetch?: FetchLike
+  promptClock?: () => Date
+}
+
 export function resilientForConfig(
-  config: {
-    apiKey: string
-    model?: string
-    baseUrl?: string
-    fetch?: FetchLike
-  },
+  config: ResilientConfigInput,
   options: Omit<ResilientLlmClientOptions, 'clock' | 'sleep'> = {}
-): ResilientLlmClient {
+): ResilientLlmClient | ProviderLlmClient {
+  if (config.provider && config.provider !== 'groq') {
+    const resolvedModel = config.model?.trim() || getDefaultLanguageModel(config.provider)
+    return new ProviderLlmClient(
+      {
+        provider: config.provider,
+        apiKey: config.apiKey,
+        model: resolvedModel,
+        ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}),
+        ...(config.customName ? { customName: config.customName } : {}),
+        ...(config.customApiFormat ? { customApiFormat: config.customApiFormat } : {}),
+        ...(typeof config.acceptsImages === 'boolean'
+          ? { acceptsImages: config.acceptsImages }
+          : {}),
+        ...(typeof config.openRouterSupportsTemperature === 'boolean'
+          ? { openRouterSupportsTemperature: config.openRouterSupportsTemperature }
+          : {}),
+        ...(config.openRouterInputModalities !== undefined
+          ? { openRouterInputModalities: config.openRouterInputModalities }
+          : {}),
+        ...(config.learnedTextOnlyModels !== undefined
+          ? { learnedTextOnlyModels: config.learnedTextOnlyModels }
+          : {})
+      },
+      {
+        fetch: config.fetch,
+        clock: config.promptClock
+      }
+    )
+  }
+
   const baseUrl = config.baseUrl ?? DEFAULT_GROQ_BASE_URL
   return new ResilientLlmClient(
     modelChainFor(config.model ?? DEFAULT_GROQ_MODEL).map(
