@@ -1432,6 +1432,16 @@ export interface KestrelApi {
     callback: (payload: LocalSpeechDownloadErrorPayload) => void
   ) => () => void
   getLanguageModelStatus?: () => Promise<LanguageModelStatus>
+  connectLanguageModel?: (
+    input: ConnectLanguageModelInput
+  ) => Promise<LanguageModelActionResult>
+  switchLanguageModel?: (
+    provider: LanguageModelProviderId
+  ) => Promise<LanguageModelActionResult>
+  disconnectLanguageModel?: (
+    input: DisconnectLanguageModelInput
+  ) => Promise<LanguageModelActionResult>
+  fetchOpenRouterModels?: (forceRefresh?: boolean) => Promise<FetchOpenRouterModelsResult>
   connectGroqLanguageModel?: (
     input: ConnectGroqLanguageModelInput
   ) => Promise<LanguageModelActionResult>
