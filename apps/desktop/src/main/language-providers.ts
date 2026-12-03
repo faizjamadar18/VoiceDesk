@@ -1838,3 +1838,503 @@ interface ToolNameMap {
   toQualified: Map<string, string>
 }
 
+export function buildToolNameMap(tools: readonly { name: string }[]): ToolNameMap {
+  const toShort = new Map<string, string>()
+  const toQualified = new Map<string, string>()
+  const used = new Set<string>()
+
+  for (const tool of tools) {
+    const qualified = tool.name
+    let base = qualified.replace(/[^a-zA-Z0-9_-]/g, '_')
+    if (base.length > MAX_TOOL_NAME_LEN) {
+      const hash = djb2Hex8(qualified)
+      base = `${base.slice(0, MAX_TOOL_NAME_LEN - 1 - hash.length)}_${hash}`
+    }
+    let candidate = base
+    let counter = 1
+    while (used.has(candidate)) {
+      const suffix = `_${counter++}`
+      candidate = `${base.slice(0, MAX_TOOL_NAME_LEN - suffix.length)}${suffix}`
+    }
+    used.add(candidate)
+    toShort.set(qualified, candidate)
+    toQualified.set(candidate, qualified)
+  }
+
+  return { toShort, toQualified }
+}
+
+function djb2Hex8(value: string): string {
+  let hash = 0x1505
+  for (let i = 0; i < value.length; i += 1) {
+    hash = ((33 * hash) ^ value.charCodeAt(i)) >>> 0
+  }
+  return hash.toString(16).padStart(8, '0').slice(0, 8)
+}
+
+function isSimpleAdditionalPropertiesSchema(schema: Record<string, unknown>): boolean {
+  return !(schema.anyOf || schema.oneOf || schema.allOf || schema.properties)
+}
+
+function sanitizeJsonSchema(schema: unknown, depth = 0): Record<string, unknown> {
+  if (!isRecord(schema)) return { type: 'object' }
+  if (depth > MAX_SCHEMA_DEPTH) return { type: 'object' }
+
+  const inlineExample =
+    depth > 0 && !schema.properties
+      ? extractInlineExample(schema.examples !== undefined ? schema.examples : schema.example)
+      : null
+
+  let hasDescription = false
+  const out: Record<string, unknown> = {}
+
+  for (const [key, value] of Object.entries(schema)) {
+    if (STRIPPED_SCHEMA_KEYS.has(key)) continue
+
+    if (key === 'additionalProperties' || key === 'additionalItems') {
+      if (typeof value === 'boolean') {
+        if (value === false) continue
+        out[key] = true
+      } else if (isRecord(value) && isSimpleAdditionalPropertiesSchema(value)) {
+        out[key] = sanitizeJsonSchema(value, depth + 1)
+      }
+      continue
+    }
+
+    if (key === 'type' && Array.isArray(value)) {
+      const firstNonNull = value.find((t) => typeof t === 'string' && t !== 'null')
+      if (typeof firstNonNull === 'string') out.type = firstNonNull
+      continue
+    }
+
+    if (key === 'allOf') {
+      if (!Array.isArray(value) || value.length === 0) continue
+      const first = sanitizeJsonSchema(value[0], depth + 1)
+      for (const [fk, fv] of Object.entries(first)) {
+        if (!(fk in out)) out[fk] = fv
+      }
+      continue
+    }
+
+    if (key === 'oneOf' || key === 'anyOf') {
+      if (!Array.isArray(value)) continue
+      out.anyOf = value.map((item) => sanitizeJsonSchema(item, depth + 1))
+      continue
+    }
+
+    if (key === 'properties' && isRecord(value)) {
+      const nextProps: Record<string, unknown> = {}
+      for (const [pk, pv] of Object.entries(value)) {
+        nextProps[pk] = sanitizeJsonSchema(pv, depth + 1)
+      }
+      out.properties = nextProps
+      continue
+    }
+
+    if (key === 'items') {
+      if (Array.isArray(value)) {
+        out.items = value.map((item) => sanitizeJsonSchema(item, depth + 1))
+      } else if (isRecord(value)) {
+        out.items = sanitizeJsonSchema(value, depth + 1)
+      }
+      continue
+    }
+
+    if (key === 'format' && typeof value === 'string') {
+      if (ALLOWED_SCHEMA_FORMATS.has(value)) out.format = value
+      continue
+    }
+
+    if (key === 'description' && typeof value === 'string') {
+      out.description =
+        depth === 0
+          ? compressDescription(value, MCP_DESCRIPTION_MAX_CHARS)
+          : compressParamDescription(value, MCP_PARAM_DESCRIPTION_MAX_CHARS, inlineExample)
+      hasDescription = true
+      continue
+    }
+
+    out[key] = value
+  }
+
+  if (!hasDescription && inlineExample) {
+    out.description = `e.g. ${inlineExample}`
+  }
+  if (!('type' in out) && 'properties' in out) {
+    out.type = 'object'
+  }
+  return out
+}
+
+export function coerceToolSchema(
+  schema: unknown,
+  options: { wrapRootInObject?: boolean } = {}
+): Record<string, unknown> {
+  const sanitized = trimSchemaToSize(sanitizeJsonSchema(schema), MCP_TOOL_SCHEMA_MAX_CHARS)
+  if (options.wrapRootInObject) {
+    if (sanitized.type !== 'object') {
+      return {
+        type: 'object',
+        properties: { input: sanitized },
+        required: ['input']
+      }
+    }
+    if (!sanitized.properties) {
+      sanitized.properties = {}
+    }
+  }
+  return sanitized
+}
+
+function trimSchemaToSize(
+  schema: Record<string, unknown>,
+  maxChars: number
+): Record<string, unknown> {
+  if (!maxChars || maxChars <= 0 || JSON.stringify(schema).length <= maxChars) {
+    return schema
+  }
+  const nodes: Array<{ node: Record<string, unknown>; depth: number; len: number }> = []
+  const visit = (node: unknown, depth: number): void => {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) {
+      node.forEach((child) => visit(child, depth))
+      return
+    }
+    const rec = node as Record<string, unknown>
+    if (depth > 0 && typeof rec.description === 'string') {
+      nodes.push({ node: rec, depth, len: rec.description.length })
+    }
+    for (const key of ['properties', 'items', 'additionalProperties', 'anyOf', 'oneOf', 'allOf']) {
+      const child = rec[key]
+      if (!child || typeof child !== 'object') continue
+      if (key === 'properties' && !Array.isArray(child)) {
+        Object.values(child).forEach((prop) => visit(prop, depth + 1))
+      } else if (Array.isArray(child)) {
+        child.forEach((entry) => visit(entry, depth + 1))
+      } else {
+        visit(child, depth + 1)
+      }
+    }
+  }
+
+  visit(schema, 0)
+  nodes.sort((a, b) => b.len - a.len)
+
+  for (const item of nodes) {
+    if (JSON.stringify(schema).length <= maxChars) break
+    const desc = String(item.node.description || '')
+    const exampleMatch = desc.match(/\se\.g\.\s.+$/)
+    const withoutExample = desc.replace(/\se\.g\.\s.+$/, '')
+    const firstSentence = splitSentences(withoutExample)[0] || ''
+    item.node.description = `${firstSentence}${exampleMatch ? exampleMatch[0] : ''}`.trim()
+  }
+
+  for (const item of nodes) {
+    if (JSON.stringify(schema).length <= maxChars) break
+    delete item.node.description
+  }
+
+  return schema
+}
+
+function extractInlineExample(raw: unknown): string | null {
+  const list = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]
+  for (const candidate of list) {
+    if (candidate == null || typeof candidate === 'object') continue
+    const str = String(candidate).replace(/\s+/g, ' ').trim()
+    if (!str) continue
+    return str.length > MCP_INLINE_EXAMPLE_MAX_CHARS
+      ? `${str.slice(0, MCP_INLINE_EXAMPLE_MAX_CHARS - 1)}…`
+      : str
+  }
+  return null
+}
+
+function splitSentences(text: string): string[] {
+  return text
+    .split(/(?<=[.!?])\s+(?=[A-Z(])/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+}
+
+function compressDescription(description: string, maxChars: number): string {
+  if (!description || typeof description !== 'string') return ''
+  if (!maxChars || maxChars <= 0) return description
+  let out = description.split(/\n\s*\n/)[0].split(/\n\s*[-*]\s/)[0].trim()
+  const sentenceMatch = out.match(/^(.+?[.!?])\s+[A-Z]/)
+  if (sentenceMatch) out = sentenceMatch[1]
+  if (out.length > maxChars) out = `${out.slice(0, maxChars - 1).trim()}…`
+  return out
+}
+
+function compressParamDescription(
+  description: string,
+  maxChars: number,
+  inlineExample: string | null
+): string {
+  if (!description) return inlineExample ? `e.g. ${inlineExample}` : ''
+  if (!maxChars || maxChars <= 0) return description
+  const sentences = splitSentences(description.split(/\n\s*\n/)[0].trim())
+  if (sentences.length === 0) return ''
+  const exampleSuffix = inlineExample ? ` e.g. ${inlineExample}` : ''
+  const limit = Math.max(0, maxChars - exampleSuffix.length)
+  let lead = sentences[0]
+  if (lead.length > limit) {
+    lead = `${lead.slice(0, Math.max(0, limit - 1)).trim()}…`
+  }
+  return `${lead}${exampleSuffix}`
+}
+
+function prepareOpenAITools(tools: readonly ProviderToolDefinition[]) {
+  if (tools.length === 0) {
+    return { openAiTools: [], nameMap: null as ToolNameMap | null, knownNames: new Set<string>() }
+  }
+  const nameMap = buildToolNameMap(tools)
+  const knownNames = new Set(tools.map((t) => t.name))
+  const openAiTools = tools.map((tool) => ({
+    type: 'function' as const,
+    function: {
+      name: nameMap.toShort.get(tool.name) ?? tool.name,
+      description: compressDescription(tool.description || tool.name, MCP_DESCRIPTION_MAX_CHARS),
+      parameters: coerceToolSchema(tool.parameters || { type: 'object', properties: {} })
+    }
+  }))
+  return { openAiTools, nameMap, knownNames }
+}
+
+function prepareResponsesTools(tools: readonly ProviderToolDefinition[]) {
+  if (tools.length === 0) {
+    return { mappedTools: [], nameMap: null as ToolNameMap | null, knownNames: new Set<string>() }
+  }
+  const nameMap = buildToolNameMap(tools)
+  const knownNames = new Set(tools.map((t) => t.name))
+  const mappedTools = tools.map((tool) => ({
+    type: 'function' as const,
+    name: nameMap.toShort.get(tool.name) ?? tool.name,
+    description: compressDescription(tool.description || tool.name, MCP_DESCRIPTION_MAX_CHARS),
+    parameters: coerceToolSchema(tool.parameters || { type: 'object', properties: {} }),
+    strict: false
+  }))
+  return { mappedTools, nameMap, knownNames }
+}
+
+function extractCustomApiTestResponse(res: unknown): string | null {
+  const extracted = extractCustomApiContent(res)
+  if (extracted != null) {
+    const cleaned = stripReasoningTags(extracted)
+    return cleaned || 'OK'
+  }
+  return isValidCustomApiEnvelope(res) ? 'OK' : null
+}
+
+function stripReasoningTags(text: string): string {
+  if (!text) return ''
+  return text
+    .replace(/<thinking>[\s\S]*?<\/thinking>/g, '')
+    .replace(/<think>[\s\S]*?<\/think>/g, '')
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/g, '')
+    .replace(/<(?:thinking|think|reasoning)>[\s\S]*$/, '')
+    .trim()
+    .replace(/^(?:\s*<\/?transcript\s*>)+/i, '')
+    .replace(/(?:<\/?transcript\s*>\s*)+$/i, '')
+    .trim()
+}
+
+function buildCapabilityContext(
+  config: ProviderRuntimeConfig,
+  model: string
+): VisionCapabilityContext {
+  const openRouterMeta =
+    config.provider === 'openrouter' ? getOpenRouterModelMetadata(model) : null
+  return {
+    learned: config.learnedTextOnlyModels ?? null,
+    acceptsImages: config.acceptsImages,
+    openRouterModalities:
+      config.openRouterInputModalities !== undefined
+        ? config.openRouterInputModalities
+        : openRouterMeta?.inputModalities ?? null
+  }
+}
+
+function resolveModel(config: ProviderRuntimeConfig): string {
+  const trimmed = typeof config.model === 'string' ? config.model.trim() : ''
+  return trimmed || getDefaultLanguageModel(config.provider)
+}
+
+function isCustomProvider(provider: string): boolean {
+  return provider === 'custom' || isCustomLanguageProviderId(provider)
+}
+
+function requireCustomBaseUrl(baseUrl: string | undefined): string {
+  const cleaned = typeof baseUrl === 'string' ? baseUrl.trim().replace(/\/+$/, '') : ''
+  if (!cleaned) {
+    throw new ProviderRequestError('Base URL is required for custom API')
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(cleaned)
+  } catch {
+    throw new ProviderRequestError('Invalid Base URL: must start with http:// or https://')
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new ProviderRequestError('Invalid Base URL: must start with http:// or https://')
+  }
+  return cleaned
+}
+
+function buildBearerHeaders(apiKey: string): Record<string, string> {
+  return {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`
+  }
+}
+
+function buildCustomHeaders(apiKey: string): Record<string, string> {
+  const trimmed = typeof apiKey === 'string' ? apiKey.trim() : ''
+  return {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    ...(trimmed ? { Authorization: `Bearer ${trimmed}` } : {})
+  }
+}
+
+function outputTruncatedError(providerName: string, model: string): ProviderRequestError {
+  const modelSuffix = model ? ` (${model})` : ''
+  return new ProviderRequestError(
+    `${providerName}${modelSuffix} stopped before finishing the summary: it reached the most this model can write in one reply. Try a different model.`
+  )
+}
+
+async function postJson(
+  fetchImpl: FetchLike,
+  url: string,
+  headers: Record<string, string>,
+  body: Record<string, unknown>,
+  timeoutMs: number,
+  callerSignal?: AbortSignal
+): Promise<unknown> {
+  const response = await executeFetch(
+    fetchImpl,
+    url,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body)
+    },
+    timeoutMs,
+    callerSignal
+  )
+
+  const rawText = await readResponseText(response)
+  const parsed = safeJsonParse(rawText)
+
+  if (response.status === 429) {
+    const errMsg = extractErrorMessage(parsed, rawText) || `Quota exhausted (HTTP 429).`
+    throw new ProviderQuotaError(errMsg, { status: 429, bodyText: rawText })
+  }
+
+  if (!response.ok) {
+    const errMsg =
+      extractErrorMessage(parsed, rawText) || `Provider returned HTTP ${response.status}.`
+    throw new ProviderRequestError(errMsg, { status: response.status, bodyText: rawText })
+  }
+
+  if (isRecord(parsed) && parsed.error) {
+    const errMsg =
+      extractErrorMessage(parsed, rawText) || JSON.stringify(parsed.error)
+    throw new ProviderRequestError(errMsg, { status: response.status, bodyText: rawText })
+  }
+
+  if (parsed === null) {
+    throw new ProviderRequestError('Provider response was not valid JSON.', {
+      status: response.status,
+      bodyText: rawText
+    })
+  }
+
+  return parsed
+}
+
+async function executeFetch(
+  fetchImpl: FetchLike,
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  callerSignal?: AbortSignal,
+  timeoutMessage?: string
+): Promise<Response> {
+  const controller = new AbortController()
+  let timedOut = false
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true
+          controller.abort()
+        }, timeoutMs)
+      : null
+
+  const onCallerAbort = (): void => controller.abort()
+  if (callerSignal) {
+    if (callerSignal.aborted) controller.abort()
+    else callerSignal.addEventListener('abort', onCallerAbort, { once: true })
+  }
+
+  try {
+    return await fetchImpl(url, {
+      ...init,
+      signal: controller.signal
+    })
+  } catch (error) {
+    if (timedOut) {
+      throw new ProviderRequestError(timeoutMessage || 'Request timed out', {
+        isNetworkError: true
+      })
+    }
+    const msg = error instanceof Error ? error.message : String(error ?? 'Network request failed')
+    throw new ProviderRequestError(msg, { isNetworkError: true })
+  } finally {
+    if (timer !== null) clearTimeout(timer)
+    if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort)
+  }
+}
+
+async function readResponseText(response: Response): Promise<string> {
+  try {
+    return await response.text()
+  } catch {
+    return ''
+  }
+}
+
+function safeJsonParse(raw: string): unknown {
+  if (!raw.trim()) return null
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+function extractErrorMessage(parsed: unknown, rawText: string): string {
+  if (isRecord(parsed)) {
+    if (isRecord(parsed.error) && typeof parsed.error.message === 'string') {
+      return parsed.error.message
+    }
+    if (typeof parsed.error === 'string') {
+      return parsed.error
+    }
+    if (typeof parsed.message === 'string') {
+      return parsed.message
+    }
+  }
+  return rawText.slice(0, 300).trim()
+}
+
+function defaultFetch(url: string, init: RequestInit): Promise<Response> {
+  return globalThis.fetch(url, init)
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
