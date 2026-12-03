@@ -150,9 +150,11 @@ export interface AssistantServiceOptions {
   getActiveAppContext?: () => { appName?: string | null; appIcon?: string | null }
   /** Dynamic BYOK Language Model configuration resolver (ignores .env keys when supplied). */
   getLanguageModelConfig?: () => ActiveLanguageModelConfig | null
+  /** Persists a learned text-only `(provider, model)` capability entry after an image rejection. */
+  onLearnedTextOnly?: (provider: LanguageModelProviderId, model: string) => void
   /** Set false to disable `.env` `GROQ_API_KEY` fallback even without `getLanguageModelConfig`. */
   allowEnvFallback?: boolean
-  /** Optional fetch implementation for dynamically created Groq/Vision clients. */
+  /** Optional fetch implementation for dynamically created language/vision clients. */
   groqFetch?: FetchLike
 }
 
@@ -169,7 +171,7 @@ export interface TranscriptionResponse {
 }
 
 export interface PlannerStatusResponse {
-  provider: string
+  provider: LanguageModelProviderId | string
   configured: boolean
   model: string
 }
