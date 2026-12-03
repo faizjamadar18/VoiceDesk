@@ -1268,8 +1268,39 @@ export interface LanguageModelStatus {
   model: string
   availableModels: LanguageModelOption[]
   maskedKey: string | null
-  visionModel: string
+  /** @deprecated Temporary compatibility field until Task 2/3 removes it. */
+  visionModel?: string
   hasReusableSpeechGroqKey: boolean
+  baseUrl?: string
+  customName?: string
+  customApiFormat?: CustomApiFormat
+  acceptsImages?: boolean
+  providers?: Record<string, LanguageProviderStatusEntry>
+  customApiEntries?: CustomApiEntry[]
+  learnedTextOnlyModels?: Record<string, number>
+}
+
+export interface ConnectLanguageModelInput {
+  provider: LanguageModelProviderId
+  apiKey?: string
+  model: string
+  baseUrl?: string
+  customName?: string
+  customApiFormat?: CustomApiFormat
+  acceptsImages?: boolean
+  removeApiKey?: boolean
+  reuseSavedGroqKey?: boolean
+}
+
+export interface DisconnectLanguageModelInput {
+  provider: LanguageModelProviderId
+  fallbackProvider?: LanguageModelProviderId | null
+}
+
+export interface FetchOpenRouterModelsResult {
+  ok: boolean
+  models: LanguageModelOption[]
+  error?: string
 }
 
 export interface ConnectGroqLanguageModelInput {
