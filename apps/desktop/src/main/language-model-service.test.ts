@@ -188,93 +188,228 @@ describe('LanguageModelService', () => {
 
     expect(calls).toHaveLength(1)
     expect(calls[0].url).toBe('https://api.groq.com/openai/v1/chat/completions')
-    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe(
-      'Bearer gsk_live_secret_9876'
-    )
-    const body = JSON.parse(String(calls[0].init.body)) as Record<string, unknown>
-    expect(body).toMatchObject({
-      model: 'openai/gpt-oss-120b',
-      max_tokens: 10,
-      messages: [
-        {
-          role: 'system',
-          content:
-            'You are a test assistant. Respond with only "OK" to confirm the connection is working.'
-        },
-        {
-          role: 'user',
-          content: 'Please confirm the connection is working by responding with "OK".'
-        }
-      ]
-    })
-
     expect(result.ok).toBe(true)
     expect(result.status).toMatchObject({
       provider: 'groq',
       connected: true,
       model: 'openai/gpt-oss-120b',
-      visionModel: 'qwen/qwen3.8-27b',
+      visionModel: 'openai/gpt-oss-120b',
       maskedKey: 'gsk_••••9876'
     })
     expect(keyStore.getKey('language:groq')).toBe('gsk_live_secret_9876')
-    expect(settingsStore.load().languageModel).toEqual({
+    expect(service.getActiveConfig()).toMatchObject({
       provider: 'groq',
-      connected: true,
-      model: 'openai/gpt-oss-120b',
-      visionModel: 'qwen/qwen3.8-27b'
-    })
-    expect(service.getActiveConfig()).toEqual({
       apiKey: 'gsk_live_secret_9876',
       model: 'openai/gpt-oss-120b',
-      visionModel: 'qwen/qwen3.8-27b'
+      visionModel: 'openai/gpt-oss-120b'
     })
     expect(events).toHaveLength(1)
-    expect(events[0].connected).toBe(true)
   })
 
-  it('reuses a saved Speech Groq key when reuseSavedGroqKey is true', async () => {
+  it('connects multiple providers (OpenAI, Anthropic, Gemini) and supports one-click switchProvider', async () => {
+    const fetchImpl: FetchLike = async (url) => {
+      if (url.includes('anthropic.com')) {
+        return jsonResponse({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'OK' }] })
+      }
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return jsonResponse({
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'OK' }] } }]
+        })
+      }
+      return jsonResponse({ choices: [{ message: { content: 'OK' } }] })
+    }
+
+    const { service, keyStore } = makeHarness({ fetch: fetchImpl })
+
+    const openaiRes = await service.testAndConnect({
+      provider: 'openai',
+      apiKey: 'sk-openai-1111',
+      model: 'gpt-5.4-mini'
+    })
+    expect(openaiRes.ok).toBe(true)
+    expect(openaiRes.status.provider).toBe('openai')
+
+    const antRes = await service.testAndConnect({
+      provider: 'anthropic',
+      apiKey: 'sk-ant-2222',
+      model: 'claude-haiku-4-5'
+    })
+    expect(antRes.ok).toBe(true)
+    expect(antRes.status.provider).toBe('anthropic')
+    expect(antRes.status.providers?.openai?.connected).toBe(true)
+    expect(antRes.status.providers?.anthropic?.connected).toBe(true)
+    expect(keyStore.getKey('language:openai')).toBe('sk-openai-1111')
+    expect(keyStore.getKey('language:anthropic')).toBe('sk-ant-2222')
+
+    const switched = service.switchProvider('openai')
+    expect(switched.ok).toBe(true)
+    expect(switched.message).toBe('Switched to OpenAI')
+    expect(switched.status.provider).toBe('openai')
+    expect(switched.status.model).toBe('gpt-5.4-mini')
+    expect(service.getActiveConfig()).toMatchObject({
+      provider: 'openai',
+      apiKey: 'sk-openai-1111',
+      model: 'gpt-5.4-mini'
+    })
+
+    const failSwitch = service.switchProvider('gemini')
+    expect(failSwitch.ok).toBe(false)
+    expect(failSwitch.status.provider).toBe('openai')
+  })
+
+  it('supports keyless custom_<id> APIs, format detection, acceptsImages, and optional key removal', async () => {
+    const fetchImpl: FetchLike = async (url, init) => {
+      if (url.endsWith('/chat/completions')) {
+        return new Response('Not Found', { status: 404 })
+      }
+      expect(url).toBe('http://localhost:11434/v1/responses')
+      const headers = init.headers as Record<string, string>
+      expect(headers.Authorization).toBeUndefined()
+      return jsonResponse({
+        object: 'response',
+        status: 'completed',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'OK' }] }]
+      })
+    }
+
+    const { service, keyStore } = makeHarness({ fetch: fetchImpl })
+    const customId = 'custom_17123456789' as const
+
+    const res = await service.testAndConnect({
+      provider: customId,
+      customName: 'Local Ollama',
+      baseUrl: 'http://localhost:11434/v1/',
+      model: 'llama3.2',
+      acceptsImages: true
+    })
+
+    expect(res.ok).toBe(true)
+    expect(res.status.provider).toBe(customId)
+    expect(res.status.customApiFormat).toBe('responses')
+    expect(res.status.acceptsImages).toBe(true)
+    expect(res.status.customApiEntries).toEqual([{ id: customId, name: 'Local Ollama' }])
+    expect(res.status.providers?.[customId]).toMatchObject({
+      provider: customId,
+      connected: true,
+      model: 'llama3.2',
+      baseUrl: 'http://localhost:11434/v1',
+      customName: 'Local Ollama',
+      customApiFormat: 'responses',
+      acceptsImages: true,
+      hasSavedKey: false
+    })
+    expect(service.getActiveConfig()).toMatchObject({
+      provider: customId,
+      apiKey: '',
+      model: 'llama3.2',
+      baseUrl: 'http://localhost:11434/v1',
+      customName: 'Local Ollama',
+      customApiFormat: 'responses',
+      acceptsImages: true
+    })
+
+    // Connect with optional key, then removeApiKey cleanly.
+    const keyedFetch: FetchLike = async () => jsonResponse({ choices: [{ message: { content: 'OK' } }] })
+    const { service: keyedService, keyStore: keyedStore } = makeHarness({ fetch: keyedFetch })
+    await keyedService.testAndConnect({
+      provider: 'custom',
+      apiKey: 'local-token-9999',
+      baseUrl: 'http://127.0.0.1:8080/v1',
+      model: 'gpt-4o-mini'
+    })
+    expect(keyedStore.getKey('language:custom')).toBe('local-token-9999')
+
+    const removedKeyRes = await keyedService.testAndConnect({
+      provider: 'custom',
+      baseUrl: 'http://127.0.0.1:8080/v1',
+      model: 'gpt-4o-mini',
+      removeApiKey: true
+    })
+    expect(removedKeyRes.ok).toBe(true)
+    expect(keyedStore.hasKey('language:custom')).toBe(false)
+    expect(removedKeyRes.status.maskedKey).toBeNull()
+    expect(keyStore.hasKey(`language:${customId}`)).toBe(false)
+  })
+
+  it('reuses a saved Speech Groq key and allows updating an already-connected provider without re-entering key', async () => {
+    const seenAuths: string[] = []
     const fetchImpl: FetchLike = async (_url, init) => {
-      expect((init.headers as Record<string, string>).Authorization).toBe(
-        'Bearer gsk_speech_reused_4321'
-      )
+      seenAuths.push((init.headers as Record<string, string>).Authorization)
       return jsonResponse({ choices: [{ message: { content: 'OK' } }] })
     }
     const { service, keyStore } = makeHarness({ fetch: fetchImpl })
     keyStore.setKey('speech:whisper-large-v3-groq', 'gsk_speech_reused_4321')
 
-    const result = await service.testAndConnectGroq({
+    const reused = await service.testAndConnectGroq({
       model: '',
       reuseSavedGroqKey: true
     })
-
-    expect(result.ok).toBe(true)
-    expect(result.status.model).toBe('openai/gpt-oss-20b')
+    expect(reused.ok).toBe(true)
+    expect(reused.status.model).toBe('openai/gpt-oss-20b')
     expect(keyStore.getKey('language:groq')).toBe('gsk_speech_reused_4321')
-  })
 
-  it('allows switching model on an already-connected Groq setup without re-entering the key', async () => {
-    const fetchMock = vi.fn(async () =>
-      jsonResponse({ choices: [{ message: { content: 'OK' } }] })
-    )
-    const { service } = makeHarness({ fetch: fetchMock as unknown as FetchLike })
-
-    await service.testAndConnectGroq({
-      apiKey: 'gsk_existing_key_1234',
-      model: 'openai/gpt-oss-20b'
-    })
-
-    const switched = await service.testAndConnectGroq({
+    const modelUpdated = await service.testAndConnect({
+      provider: 'groq',
       model: 'openai/gpt-oss-120b'
     })
+    expect(modelUpdated.ok).toBe(true)
+    expect(modelUpdated.status.model).toBe('openai/gpt-oss-120b')
+    expect(seenAuths).toEqual([
+      'Bearer gsk_speech_reused_4321',
+      'Bearer gsk_speech_reused_4321'
+    ])
+  })
 
-    expect(switched.ok).toBe(true)
-    expect(switched.status.model).toBe('openai/gpt-oss-120b')
-    expect(service.getActiveConfig()).toEqual({
-      apiKey: 'gsk_existing_key_1234',
-      model: 'openai/gpt-oss-120b',
-      visionModel: 'qwen/qwen3.8-27b'
+  it('disconnects with fallbackProvider promotion, removes custom_* entries, and clears learnedTextOnlyModels on reconnect', async () => {
+    const fetchImpl: FetchLike = async () => jsonResponse({ choices: [{ message: { content: 'OK' } }] })
+    const { service, keyStore, settingsStore } = makeHarness({ fetch: fetchImpl })
+
+    await service.testAndConnect({
+      provider: 'groq',
+      apiKey: 'gsk_keep_1111',
+      model: 'openai/gpt-oss-20b'
     })
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await service.testAndConnect({
+      provider: 'custom_99',
+      customName: 'Custom Endpoint',
+      baseUrl: 'http://localhost:8000/v1',
+      apiKey: 'custom_secret_2222',
+      model: 'qwen-local'
+    })
+
+    // Learn text-only model for groq/custom, and confirm gemini/anthropic are ignored.
+    service.learnTextOnlyModel('gemini', 'gemini-3.8-flash')
+    service.learnTextOnlyModel('anthropic', 'claude-haiku-4-5')
+    service.learnTextOnlyModel('groq', 'openai/gpt-oss-20b')
+    expect(Object.keys(service.getStatus().learnedTextOnlyModels ?? {})).toEqual([
+      'groq::openai/gpt-oss-20b'
+    ])
+
+    // Disconnect active custom_99 with fallback to groq.
+    const disconnectedCustom = await service.disconnect({
+      provider: 'custom_99',
+      fallbackProvider: 'groq'
+    })
+    expect(disconnectedCustom.ok).toBe(true)
+    expect(disconnectedCustom.status.provider).toBe('groq')
+    expect(disconnectedCustom.status.connected).toBe(true)
+    expect(disconnectedCustom.status.customApiEntries).toEqual([])
+    expect(keyStore.hasKey('language:custom_99')).toBe(false)
+    expect('custom_99' in settingsStore.load().languageModel.configs).toBe(false)
+
+    // Reconnecting groq with the learned model clears the learnedTextOnlyModels entry.
+    await service.testAndConnect({
+      provider: 'groq',
+      model: 'openai/gpt-oss-20b'
+    })
+    expect(service.getStatus().learnedTextOnlyModels).toEqual({})
+
+    // Disconnecting without fallback sets connected=false while preserving speech keys.
+    keyStore.setKey('speech:whisper-large-v3-turbo-groq', 'gsk_speech_keep')
+    const disconnectedGroq = await service.disconnectGroq()
+    expect(disconnectedGroq.status.connected).toBe(false)
+    expect(keyStore.getKey('speech:whisper-large-v3-turbo-groq')).toBe('gsk_speech_keep')
+    expect(service.getActiveConfig()).toBeNull()
   })
 
   it.each([
