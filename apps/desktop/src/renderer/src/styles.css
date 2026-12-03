@@ -9157,6 +9157,12 @@ html:not(.dark) .app-action-pill--inactive:hover,
   color: var(--vx-text);
 }
 
+:is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-label.mgr-expand-config-label--inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 :is(.kestrel-models-scope, .kestrel-modal-scope) .mgr-expand-config-input {
   width: 100%;
   max-width: none;
