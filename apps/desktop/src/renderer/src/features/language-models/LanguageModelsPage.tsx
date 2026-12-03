@@ -1,19 +1,30 @@
 import { useEffect, useState, type JSX, type KeyboardEvent } from 'react'
-import { BrainIcon } from '../../components/dashboard-icons'
+import { LanguageModelsIcon } from '../../components/dashboard-icons'
 import { useSystemTheme } from '../../context/ThemeContext'
 import {
   GROQ_LANGUAGE_MODELS,
-  type LanguageModelStatus
+  LANGUAGE_MODEL_PROVIDERS,
+  type LanguageModelOption,
+  type LanguageModelProviderId,
+  type LanguageModelStatus,
+  type LanguageProviderStatusEntry
 } from '../../../../shared/types'
-import {
-  ActiveCheckTag,
-  GearIcon,
-  LockProTag,
-  PlusBoxIcon,
-  ProviderLogo
-} from '../models/ProviderLogos'
-import { ModelModalShell } from '../models/ModelShared'
-import { GroqLanguageModelModal } from './GroqLanguageModelModal'
+import { ActiveCheckTag, CloseXIcon, GearIcon, PlusBoxIcon, ProviderLogo } from '../models/ProviderLogos'
+import { isLanguageProviderConnected, LanguageProviderModal } from './LanguageProviderModal'
+
+function buildDefaultProviders(): Record<string, LanguageProviderStatusEntry> {
+  const providers: Record<string, LanguageProviderStatusEntry> = {}
+  for (const meta of LANGUAGE_MODEL_PROVIDERS) {
+    providers[meta.id] = {
+      provider: meta.id,
+      connected: false,
+      model: meta.defaultModel,
+      maskedKey: null,
+      hasSavedKey: false
+    }
+  }
+  return providers
+}
 
 export const DEFAULT_LANGUAGE_MODEL_STATUS: LanguageModelStatus = {
   provider: 'groq',
@@ -21,8 +32,10 @@ export const DEFAULT_LANGUAGE_MODEL_STATUS: LanguageModelStatus = {
   model: GROQ_LANGUAGE_MODELS[0]?.id ?? 'openai/gpt-oss-20b',
   availableModels: GROQ_LANGUAGE_MODELS.map((option) => ({ ...option })),
   maskedKey: null,
-  visionModel: 'qwen/qwen3.8-27b',
-  hasReusableSpeechGroqKey: false
+  hasReusableSpeechGroqKey: false,
+  providers: buildDefaultProviders(),
+  customApiEntries: [],
+  learnedTextOnlyModels: {}
 }
 
 export interface LanguageModelsPageProps {
@@ -31,51 +44,11 @@ export interface LanguageModelsPageProps {
   portal?: boolean
 }
 
-type LanguageSetupTab = 'configuration' | 'memory'
-
-interface LanguageProviderItem {
-  id: string
+interface ProviderCardDescriptor {
+  id: LanguageModelProviderId
   name: string
   sublabel: string
   logoProvider: string
-}
-
-const LANGUAGE_PROVIDERS: readonly LanguageProviderItem[] = [
-  { id: 'openai', name: 'OpenAI', sublabel: 'GPT', logoProvider: 'openai' },
-  { id: 'anthropic', name: 'Anthropic', sublabel: 'Claude', logoProvider: 'anthropic' },
-  { id: 'groq', name: 'Groq', sublabel: 'Fast Llama', logoProvider: 'groq' },
-  { id: 'gemini', name: 'Google', sublabel: 'Gemini', logoProvider: 'google' },
-  { id: 'deepseek', name: 'DeepSeek', sublabel: 'Chat', logoProvider: 'deepseek' },
-  { id: 'openrouter', name: 'OpenRouter', sublabel: 'Multi-Provider', logoProvider: 'openrouter' },
-  { id: 'mistral', name: 'Mistral', sublabel: 'Small & Medium', logoProvider: 'mistral' },
-  { id: 'custom', name: 'Custom API', sublabel: 'OpenAI-compatible', logoProvider: 'custom' }
-]
-
-const ADD_CUSTOM_API_TARGET: LanguageProviderItem = {
-  id: 'add-custom-api',
-  name: 'Add Custom API',
-  sublabel: 'OpenAI-compatible',
-  logoProvider: 'custom'
-}
-
-function LockOutlineIcon(): JSX.Element {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="locked-feature-card-icon"
-    >
-      <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-    </svg>
-  )
 }
 
 function handleActivateKeyDown(
@@ -89,28 +62,34 @@ function handleActivateKeyDown(
 }
 
 interface LanguageProviderCardProps {
-  provider: LanguageProviderItem
-  isWired: boolean
+  item: ProviderCardDescriptor
+  isConnected: boolean
   isActive: boolean
   isDarkMode: boolean
   showSeparator?: boolean
-  onOpen: () => void
+  onCardClick: () => void
+  onOpenSettings: () => void
 }
 
 function LanguageProviderCard({
-  provider,
-  isWired,
+  item,
+  isConnected,
   isActive,
   isDarkMode,
   showSeparator = true,
-  onOpen
+  onCardClick,
+  onOpenSettings
 }: LanguageProviderCardProps): JSX.Element {
-  const cardStateClass = isActive
-    ? 'mgr-list-card mgr-list-card-active'
-    : 'mgr-list-card mgr-list-card-not-installed'
+  const cardClasses = [
+    'mgr-list-card',
+    isActive ? 'mgr-list-card-active' : '',
+    !isConnected && !isActive ? 'mgr-list-card-not-installed' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   const logoAreaClass = `mgr-list-card-logo-area${
-    provider.id === 'openai' ? ' mgr-list-card-logo-openai' : ''
+    item.id === 'openai' ? ' mgr-list-card-logo-openai' : ''
   }`
 
   return (
