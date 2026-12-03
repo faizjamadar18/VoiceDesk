@@ -1002,20 +1002,29 @@ export class AssistantService {
 
   private resolveDynamicBundle(): { client: LlmClient; planner: Planner } | null {
     const config = this.options.getLanguageModelConfig?.() ?? null
-    const apiKey = config?.apiKey.trim() ?? ''
-    if (!config || !apiKey) {
+    if (!isConfigConnected(config)) {
       this.cachedDynamic = null
       return null
     }
-    const model = config.model.trim() || DEFAULT_GROQ_MODEL
-    const key = `${apiKey}\0${model}`
+    const provider = config.provider ?? 'groq'
+    const apiKey = config.apiKey.trim()
+    const model = config.model.trim() || getDefaultLanguageModel(provider)
+    const baseUrl = config.baseUrl?.trim() ?? ''
+    const customApiFormat = config.customApiFormat ?? ''
+    const key = `${provider}\0${apiKey}\0${model}\0${baseUrl}\0${customApiFormat}\0${String(
+      config.openRouterSupportsTemperature ?? ''
+    )}`
     if (this.cachedDynamic?.key === key) {
       return this.cachedDynamic
     }
     const client = resilientForConfig({
+      ...config,
+      provider,
       apiKey,
       model,
-      fetch: this.options.groqFetch
+      ...(baseUrl ? { baseUrl } : {}),
+      fetch: this.options.groqFetch,
+      promptClock: this.clock
     })
     const planner = new FallbackPlanner(
       new GroqPlanner(this.registry, client, this.recentContext),
@@ -1100,6 +1109,21 @@ export class AssistantService {
       return null
     }
   }
+}
+
+function isCustomProvider(provider: string | undefined): boolean {
+  return provider === 'custom' || isCustomLanguageProviderId(provider)
+}
+
+function isConfigConnected(
+  config: ActiveLanguageModelConfig | null | undefined
+): config is ActiveLanguageModelConfig {
+  if (!config) return false
+  const provider = config.provider ?? 'groq'
+  if (isCustomProvider(provider)) {
+    return Boolean(config.baseUrl?.trim())
+  }
+  return Boolean(config.apiKey.trim())
 }
 
 function extractLlmClient(planner: Planner | undefined): LlmClient | null {
