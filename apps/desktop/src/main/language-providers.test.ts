@@ -714,3 +714,25 @@ describe('Vision capability rules, enforcement, and learned text-only fallback',
   })
 })
 
+describe('formatProviderConnectionError', () => {
+  it('strips SDK prefixes, maps 429/401/network, and truncates long errors at 300 chars', () => {
+    expect(
+      formatProviderConnectionError(
+        new Error('[GoogleGenerativeAI Error]: API key not valid. Please pass a valid API key.')
+      )
+    ).toBe('Invalid API key. Please check your API key and try again.')
+
+    expect(
+      formatProviderConnectionError(new Error('Error fetching from https://api.groq.com: 429 quota exceeded'))
+    ).toBe(
+      'API quota exceeded. Your API plan has reached its usage limit. Please check your billing details or try a different model.'
+    )
+
+    expect(formatProviderConnectionError(new Error('connect ECONNREFUSED 127.0.0.1:11434'))).toBe(
+      'Network error. Please check your internet connection and try again. If other apps are online, a VPN, proxy, firewall, or antivirus scanning HTTPS traffic may be blocking the request.'
+    )
+
+    const longMessage = 'x'.repeat(350)
+    expect(formatProviderConnectionError(new Error(longMessage))).toBe(`${'x'.repeat(300)}...`)
+  })
+})
