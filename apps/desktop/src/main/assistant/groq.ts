@@ -808,7 +808,8 @@ export function resilientForConfig(
         new GroqClient(config.apiKey, {
           baseUrl,
           model,
-          fetch: config.fetch
+          fetch: config.fetch,
+          clock: config.promptClock
         })
     ),
     options
@@ -827,5 +828,5 @@ export function resilientFromEnv(
       model: process.env.KESTREL_GROQ_MODEL || DEFAULT_GROQ_MODEL
     },
     options
-  )
+  ) as ResilientLlmClient
 }
