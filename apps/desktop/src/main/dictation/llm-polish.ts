@@ -306,6 +306,48 @@ export class GroqTranscriptPolisher implements TranscriptPolisher {
     if (credentials === null) return request.text
 
     const { system, user } = buildPolishPrompt(request)
+    if (
+      credentials.provider !== undefined &&
+      (!this.hasExplicitBaseUrl || isCustomProvider(credentials.provider))
+    ) {
+      const runtimeConfig: ProviderRuntimeConfig = {
+        provider: credentials.provider,
+        apiKey: credentials.apiKey,
+        model: credentials.model,
+        ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
+        ...(credentials.customName ? { customName: credentials.customName } : {}),
+        ...(credentials.customApiFormat ? { customApiFormat: credentials.customApiFormat } : {}),
+        ...(typeof credentials.acceptsImages === 'boolean'
+          ? { acceptsImages: credentials.acceptsImages }
+          : {}),
+        ...(typeof credentials.openRouterSupportsTemperature === 'boolean'
+          ? { openRouterSupportsTemperature: credentials.openRouterSupportsTemperature }
+          : {}),
+        ...(credentials.openRouterInputModalities !== undefined
+          ? { openRouterInputModalities: credentials.openRouterInputModalities }
+          : {}),
+        ...(credentials.learnedTextOnlyModels !== undefined
+          ? { learnedTextOnlyModels: credentials.learnedTextOnlyModels }
+          : {})
+      }
+      try {
+        const content = await completeProviderText(
+          runtimeConfig,
+          {
+            systemPrompt: system,
+            userPrompt: user,
+            maxTokens: 1024,
+            temperature: 0,
+            timeoutMs: this.timeoutMs
+          },
+          this.fetchImpl
+        )
+        return sanitizePolishOutput(content, request.text) ?? request.text
+      } catch {
+        return request.text
+      }
+    }
+
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this.timeoutMs)
 
