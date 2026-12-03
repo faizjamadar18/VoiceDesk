@@ -80,22 +80,113 @@ function normalizeSpeechSettings(raw: unknown): SpeechSettings {
   }
 }
 
-function normalizeLanguageModelSettings(raw: unknown): LanguageModelSettings {
-  const source = isRecord(raw) ? raw : {}
+function normalizeOptionalBaseUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim().replace(/\/+$/, '')
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+function normalizeCustomApiFormat(value: unknown): CustomApiFormat | undefined {
+  return value === 'completions' || value === 'responses' ? value : undefined
+}
+
+function normalizeSavedProviderConfig(
+  provider: LanguageModelProviderId,
+  raw: Record<string, unknown>
+): SavedLanguageProviderConfig {
   const model =
-    typeof source.model === 'string' && source.model.trim().length > 0
-      ? source.model.trim()
-      : DEFAULT_GROQ_MODEL
-  const visionModel =
-    typeof source.visionModel === 'string' && source.visionModel.trim().length > 0
-      ? source.visionModel.trim()
-      : DEFAULT_VISION_MODEL
+    typeof raw.model === 'string' && raw.model.trim().length > 0
+      ? raw.model.trim()
+      : getDefaultLanguageModel(provider)
+  const baseUrl = normalizeOptionalBaseUrl(raw.baseUrl)
+  const customApiFormat = normalizeCustomApiFormat(raw.customApiFormat)
+  const acceptsImages = typeof raw.acceptsImages === 'boolean' ? raw.acceptsImages : undefined
 
   return {
-    provider: 'groq',
-    connected: source.connected === true,
+    provider,
+    connected: raw.connected === true,
     model,
-    visionModel
+    ...(baseUrl !== undefined ? { baseUrl } : {}),
+    ...(customApiFormat !== undefined ? { customApiFormat } : {}),
+    ...(acceptsImages !== undefined ? { acceptsImages } : {})
+  }
+}
+
+function normalizeCustomApiEntries(raw: unknown): CustomApiEntry[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const entries: CustomApiEntry[] = []
+  for (const item of raw) {
+    if (!isRecord(item) || !isCustomLanguageProviderId(item.id)) continue
+    if (typeof item.name !== 'string') continue
+    const name = item.name.trim()
+    if (!name || seen.has(item.id)) continue
+    seen.add(item.id)
+    entries.push({ id: item.id, name })
+  }
+  return entries
+}
+
+function normalizeLearnedTextOnlyModels(raw: unknown): Record<string, number> {
+  if (!isRecord(raw)) return {}
+  const result: Record<string, number> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (!key.trim()) continue
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      result[key] = value
+    }
+  }
+  return result
+}
+
+function normalizeLanguageModelSettings(raw: unknown): LanguageModelSettings {
+  const source = isRecord(raw) ? raw : {}
+  const provider: LanguageModelProviderId = isLanguageModelProviderId(source.provider)
+    ? source.provider
+    : 'groq'
+  const connected = source.connected === true
+  const rawModel = typeof source.model === 'string' ? source.model.trim() : ''
+  const model = rawModel || getDefaultLanguageModel(provider)
+  const baseUrl = normalizeOptionalBaseUrl(source.baseUrl)
+  const customApiFormat = normalizeCustomApiFormat(source.customApiFormat)
+  const acceptsImages = typeof source.acceptsImages === 'boolean' ? source.acceptsImages : undefined
+
+  const configs: Record<string, SavedLanguageProviderConfig> = {}
+  if (isRecord(source.configs)) {
+    for (const [key, value] of Object.entries(source.configs)) {
+      if (!isLanguageModelProviderId(key) || !isRecord(value)) continue
+      configs[key] = normalizeSavedProviderConfig(key, value)
+    }
+  }
+
+  // Migrate legacy single-provider settings (or top-level active state) into configs[provider].
+  const hasExplicitActiveState =
+    connected ||
+    baseUrl !== undefined ||
+    customApiFormat !== undefined ||
+    acceptsImages !== undefined ||
+    (rawModel.length > 0 && rawModel !== getDefaultLanguageModel(provider))
+  if (!(provider in configs) && hasExplicitActiveState) {
+    configs[provider] = {
+      provider,
+      connected,
+      model,
+      ...(baseUrl !== undefined ? { baseUrl } : {}),
+      ...(customApiFormat !== undefined ? { customApiFormat } : {}),
+      ...(acceptsImages !== undefined ? { acceptsImages } : {})
+    }
+  }
+
+  return {
+    provider,
+    connected,
+    model,
+    ...(baseUrl !== undefined ? { baseUrl } : {}),
+    ...(customApiFormat !== undefined ? { customApiFormat } : {}),
+    ...(acceptsImages !== undefined ? { acceptsImages } : {}),
+    configs,
+    customApiEntries: normalizeCustomApiEntries(source.customApiEntries),
+    learnedTextOnlyModels: normalizeLearnedTextOnlyModels(source.learnedTextOnlyModels)
   }
 }
 
