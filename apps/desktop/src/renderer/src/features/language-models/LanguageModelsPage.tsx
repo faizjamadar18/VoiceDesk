@@ -294,45 +294,27 @@ export function LanguageModelsPage({
       <div className="apps-card">
         <div className="apps-card-header">
           <div className="apps-header-left">
-            <BrainIcon className="apps-section-icon" />
+            <LanguageModelsIcon className="apps-section-icon" />
             <div className="apps-header-text">
               <h2 className="apps-header-title">AI Providers</h2>
               <p className="apps-header-desc">
-                Connect Groq with your own API key to power AI polishing, Screen Q&amp;A, and Agent
-                Mode.
+                Connect your own API key to power AI polishing, Screen Q&amp;A, and Agent Mode.
               </p>
             </div>
-          </div>
-        </div>
-
-        <div className="apps-tabs-wrapper">
-          <div className="apps-segmented-group" role="tablist" aria-label="Language model sections">
-            {(
-              [
-                { id: 'configuration', label: 'Configuration' },
-                { id: 'memory', label: 'Memory' }
-              ] as const
-            ).map((tab) => {
-              const selected = activeTab === tab.id
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`apps-segmented-btn ${selected ? 'apps-segmented-btn--selected' : ''}`}
-                >
-                  {tab.label}
-                </button>
-              )
-            })}
           </div>
         </div>
 
         {loadError && (
           <div role="alert" className="ai-error-container" style={{ marginTop: 0, marginBottom: 16 }}>
             <span className="test-result error">{loadError}</span>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setLoadError(null)}
+              className="ai-error-dismiss-btn"
+            >
+              <CloseXIcon size={14} />
+            </button>
           </div>
         )}
 
@@ -350,184 +332,82 @@ export function LanguageModelsPage({
           </div>
         )}
 
-        {activeTab === 'configuration' ? (
-          <div className="models-tab-panel">
-            {status.connected ? (
-              <div className="models-status-banner">
-                <div className="app-row-left">
-                  <div className="mgr-list-card-logo-area">
-                    <ProviderLogo
-                      provider="groq"
-                      variant="card"
-                      isDarkMode={isDarkMode}
-                      alt="Groq"
-                    />
-                  </div>
-                  <div className="mgr-list-card-content">
-                    <span className="mgr-list-card-name">Connected Groq - {status.model}</span>
-                    <p className="mgr-list-card-desc font-mono" style={{ margin: 0 }}>
-                      Screen vision: {visionModel}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsGroqModalOpen(true)}
-                  className="vx-btn vx-btn--secondary vx-btn--small shrink-0"
+        <div className="apps-sections-container">
+          <section className="apps-section mgr-section" aria-labelledby="language-providers-heading">
+            <h3 id="language-providers-heading" className="apps-section-title">
+              Providers
+            </h3>
+
+            <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
+              {providerCards.map((item) => {
+                const isActive = status.connected && status.provider === item.id
+                const isConnected = isLanguageProviderConnected(status, item.id) || isActive
+
+                return (
+                  <LanguageProviderCard
+                    key={item.id}
+                    item={item}
+                    isConnected={isConnected}
+                    isActive={isActive}
+                    isDarkMode={isDarkMode}
+                    onCardClick={() => {
+                      if (modalProviderId === item.id) return
+                      if (isConnected && !isActive) {
+                        void handleSwitchProvider(item.id, item.name)
+                      } else {
+                        setModalProviderId(item.id)
+                      }
+                    }}
+                    onOpenSettings={() => setModalProviderId(item.id)}
+                  />
+                )
+              })}
+
+              <div className="mgr-list-card-wrapper">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Add Custom API"
+                  onClick={handleAddCustomApi}
+                  onKeyDown={(e) => handleActivateKeyDown(e, handleAddCustomApi)}
+                  className="mgr-list-card cu-create-card"
                 >
-                  Configure
-                </button>
-              </div>
-            ) : (
-              <div className="models-status-banner models-status-banner--stacked">
-                <div className="models-status-banner-title-row">
-                  <LockOutlineIcon />
-                  <span className="models-status-banner-title">Enhance Transcription</span>
-                </div>
-                <p className="models-status-banner-desc">
-                  Automatically clean up filler words, fix punctuation, and format your
-                  transcriptions using an AI model of your choice.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setIsGroqModalOpen(true)}
-                  className="vx-btn vx-btn--primary vx-btn--small"
-                  style={{ marginTop: 4 }}
-                >
-                  Setup Groq
-                </button>
-              </div>
-            )}
-
-            <section className="apps-section mgr-section" aria-labelledby="language-providers-heading">
-              <h3 id="language-providers-heading" className="apps-section-title">
-                Providers
-              </h3>
-
-              <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
-                {LANGUAGE_PROVIDERS.map((provider, index) => {
-                  const isGroq = provider.id === 'groq'
-                  return (
-                    <LanguageProviderCard
-                      key={provider.id}
-                      provider={provider}
-                      isWired={isGroq}
-                      isActive={isGroq && status.connected}
-                      isDarkMode={isDarkMode}
-                      showSeparator={index < LANGUAGE_PROVIDERS.length - 1}
-                      onOpen={() => {
-                        if (isGroq) {
-                          setIsGroqModalOpen(true)
-                        } else {
-                          setComingSoonProvider(provider)
-                        }
-                      }}
-                    />
-                  )
-                })}
-
-                <div className="mgr-list-card-wrapper">
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    aria-label="Add Custom API"
-                    onClick={() => setComingSoonProvider(ADD_CUSTOM_API_TARGET)}
-                    onKeyDown={(e) =>
-                      handleActivateKeyDown(e, () => setComingSoonProvider(ADD_CUSTOM_API_TARGET))
-                    }
-                    className="mgr-list-card cu-create-card"
-                  >
-                    <div className="app-row-left">
-                      <div className="cu-create-tile" aria-hidden="true">
-                        <PlusBoxIcon size={16} />
-                      </div>
-                      <div className="mgr-list-card-content">
-                        <div className="mgr-list-card-name">Add Custom API</div>
-                        <div className="mgr-list-card-desc">OpenAI-compatible</div>
-                      </div>
+                  <div className="app-row-left">
+                    <div className="cu-create-tile" aria-hidden="true">
+                      <PlusBoxIcon size={16} />
                     </div>
-                    <div className="mgr-list-card-action">
-                      <LockProTag />
+                    <div className="mgr-list-card-content">
+                      <div className="mgr-list-card-name">Add Custom API</div>
+                      <div className="mgr-list-card-desc">OpenAI-compatible</div>
                     </div>
                   </div>
                 </div>
               </div>
-            </section>
-          </div>
-        ) : (
-          <div className="models-tab-panel">
-            <div className="models-status-banner models-status-banner--stacked">
-              <div className="models-status-banner-title-row">
-                <LockOutlineIcon />
-                <span className="models-status-banner-title">Memory</span>
-              </div>
-              <p className="models-status-banner-desc">
-                {status.connected
-                  ? 'Memory is coming soon in this build.'
-                  : 'Remember context across your recordings — names, preferences, and recurring topics — so your transcriptions stay relevant over time.'}
-              </p>
-              <button
-                type="button"
-                onClick={() => setActiveTab('configuration')}
-                className="vx-btn vx-btn--secondary vx-btn--small locked-feature-card-cta"
-              >
-                {status.connected ? 'Back to Configuration' : 'Connect an AI provider'}
-              </button>
             </div>
-          </div>
-        )}
+          </section>
+        </div>
       </div>
 
-      <GroqLanguageModelModal
-        isOpen={isGroqModalOpen}
+      <LanguageProviderModal
+        isOpen={modalProviderId !== null}
+        providerId={modalProviderId}
         status={status}
-        onClose={() => setIsGroqModalOpen(false)}
-        onConnected={(nextStatus, connectedModel) => {
+        openRouterModels={openRouterModels}
+        isLoadingOpenRouter={openRouterModelsLoading}
+        onClose={() => setModalProviderId(null)}
+        onConnected={(nextStatus, message) => {
+          setLoadError(null)
           setStatus(nextStatus)
-          setStatusToast(`Connected Groq - ${connectedModel}`)
+          setStatusToast(message)
         }}
-        onDisconnected={(nextStatus) => {
+        onDisconnected={(nextStatus, message) => {
+          setLoadError(null)
           setStatus(nextStatus)
-          setStatusToast(null)
+          setStatusToast(message)
         }}
         isDarkMode={isDarkMode}
         portal={portal}
       />
-
-      <ModelModalShell
-        isOpen={comingSoonProvider !== null}
-        title={comingSoonProvider?.name ?? ''}
-        subtitle={comingSoonProvider?.sublabel}
-        logoProvider={comingSoonProvider?.logoProvider}
-        logoAlt={comingSoonProvider?.name ?? ''}
-        onClose={() => setComingSoonProvider(null)}
-        isDarkMode={isDarkMode}
-        portal={portal}
-      >
-        <div className="mgr-expand-config">
-          <div className="mgr-expand-config-form">
-            <p
-              className="mgr-expand-config-hint"
-              style={{
-                marginTop: 0,
-                color: 'var(--vx-text)',
-                fontSize: 'var(--vx-fs-body)'
-              }}
-            >
-              This provider isn&apos;t connected in this build yet.
-            </p>
-            <div className="mgr-expand-config-actions" style={{ justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={() => setComingSoonProvider(null)}
-                className="vx-btn vx-btn--secondary vx-btn--small"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      </ModelModalShell>
     </div>
   )
 }
