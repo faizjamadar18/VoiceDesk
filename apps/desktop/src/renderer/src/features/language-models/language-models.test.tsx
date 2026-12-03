@@ -391,31 +391,400 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
     delete (globalThis.window as unknown as { kestrel?: unknown }).kestrel
   })
 
-  it('omits removed toggles and executes live Groq connect, custom model, error, and disconnect flows', async () => {
+  it('renders all 8 built-in providers and unlocked Add Custom API without tabs or status banner', async () => {
+    await act(async () => {
+      root.render(
+        createElement(LanguageModelsPage, {
+          initialStatus: cloneLanguageStatus({ connected: false }),
+          isDarkMode: true,
+          portal: false
+        })
+      )
+    })
+
+    assertPageShellWithoutTabsOrStatusBanner(container)
+
+    const text = getNodeText(container)
+    expect(text).toContain(
+      'Connect your own API key to power AI polishing, Screen Q&A, and Agent Mode.'
+    )
+
+    for (const meta of LANGUAGE_MODEL_PROVIDERS) {
+      const card = findProviderCard(container, meta.name)
+      expect(getNodeText(card)).toContain(meta.sublabel)
+      expect(getNodeText(card)).toContain('Setup')
+    }
+
+    const addCustomCard = findProviderCard(container, 'Add Custom API')
+    expect(getNodeText(addCustomCard)).toContain('OpenAI-compatible')
+    expect(findNode(addCustomCard, (n) => hasClass(n, 'vx-pro-tag'))).toBeNull()
+    expect(getNodeText(addCustomCard)).not.toContain('Pro')
+  })
+
+  it('opens each built-in provider modal with exact catalog, key help URL, __custom_model_id__, and Text only pill', async () => {
+    const openSpy = vi.fn()
+    ;(globalThis.window as unknown as { open: unknown }).open = openSpy
+
+    await act(async () => {
+      root.render(
+        createElement(LanguageModelsPage, {
+          initialStatus: cloneLanguageStatus({ connected: false }),
+          isDarkMode: true,
+          portal: false
+        })
+      )
+    })
+
+    const builtInToInspect = LANGUAGE_MODEL_PROVIDERS.filter((p) => p.id !== 'custom')
+    for (const meta of builtInToInspect) {
+      await clickNode(findProviderCard(container, meta.name))
+      const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+      expect(dialog).not.toBeNull()
+
+      const dialogText = getNodeText(dialog)
+      expect(dialogText).toContain(`${meta.name} (${meta.sublabel})`)
+      expect(dialogText).toContain(`Configure your ${meta.name} API connection`)
+
+      const helpLink = findNode(
+        dialog,
+        (n) => isTag(n, 'a') && getNodeText(n) === 'here'
+      )
+      expect(helpLink).not.toBeNull()
+      expect(dialogText).toContain('See how to retrieve API key')
+      await clickNode(helpLink!)
+      expect(openSpy).toHaveBeenCalledWith(meta.apiKeyUrl, '_blank', 'noopener,noreferrer')
+
+      const select = findNode(
+        dialog,
+        (n) => isTag(n, 'select') && getAttr(n, 'id') === `ai-model-${meta.id}`
+      )!
+      expect(select).not.toBeNull()
+      const optionValues = findAllNodes(select, (n) => isTag(n, 'option')).map((o) =>
+        getAttr(o, 'value')
+      )
+      for (const expectedOpt of LANGUAGE_MODEL_CATALOGS[meta.id]) {
+        expect(optionValues).toContain(expectedOpt.id)
+      }
+      expect(optionValues).toContain('__custom_model_id__')
+      expect(getNodeText(select)).toContain('Custom model ID…')
+
+      await clickNode(findButtonByText(dialog, 'Cancel'))
+      expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+    }
+
+    // Verify __custom_model_id__ flow and Text only pill on OpenAI
+    await clickNode(findProviderCard(container, 'OpenAI'))
+    let dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(getNodeText(dialog)).not.toContain('Text only')
+
+    const openaiSelect = findNode(
+      dialog,
+      (n) => isTag(n, 'select') && getAttr(n, 'id') === 'ai-model-openai'
+    )!
+    await changeControl(openaiSelect, '__custom_model_id__')
+    dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(getNodeText(dialog)).toContain(
+      "Use the exact ID from the provider's docs. It is tested when you click Connect."
+    )
+
+    // Submitting custom model ID mode with empty ID shows validation error
+    const keyInput = findNode(
+      dialog,
+      (n) => isTag(n, 'input') && getAttr(n, 'id') === 'ai-key-openai'
+    )!
+    await changeControl(keyInput, 'sk-test-openai')
+    await submitForm(dialog)
+    expect(getNodeText(dialog)).toContain('Enter a model ID')
+
+    // Entering a text-only model shows Text only pill
+    const customModelInput = findNode(
+      dialog,
+      (n) => isTag(n, 'input') && getAttr(n, 'placeholder') === 'Enter the exact model ID'
+    )!
+    await changeControl(customModelInput, 'o3-mini')
+    expect(getNodeText(dialog)).toContain('Text only')
+  })
+
+  it('fetches OpenRouter models on mount with loading state and falls back cleanly on error', async () => {
+    let resolveFetch: ((res: FetchOpenRouterModelsResult) => void) | null = null
+    const fetchOpenRouterModels = vi.fn(
+      (): Promise<FetchOpenRouterModelsResult> =>
+        new Promise((resolve) => {
+          resolveFetch = resolve
+        })
+    )
+
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel = {
+      getLanguageModelStatus: vi.fn(async () => cloneLanguageStatus({ connected: false })),
+      onLanguageModelChanged: vi.fn(() => () => {}),
+      fetchOpenRouterModels
+    }
+
+    await act(async () => {
+      root.render(createElement(LanguageModelsPage, { isDarkMode: true, portal: false }))
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(fetchOpenRouterModels).toHaveBeenCalledTimes(1)
+
+    await clickNode(findProviderCard(container, 'OpenRouter'))
+    let dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(getNodeText(dialog)).toContain('Loading models...')
+
+    await act(async () => {
+      resolveFetch?.({
+        ok: true,
+        models: [
+          { id: 'anthropic/claude-sonnet-4.5', label: 'Claude Sonnet 4.5' },
+          { id: 'meta-llama/llama-3.3-70b', label: 'Llama 3.3 70B', images: false }
+        ]
+      })
+    })
+
+    dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(getNodeText(dialog)).not.toContain('Loading models...')
+    expect(getNodeText(dialog)).toContain('Claude Sonnet 4.5')
+    expect(getNodeText(dialog)).toContain('Llama 3.3 70B')
+
+    const orSelect = findNode(
+      dialog,
+      (n) => isTag(n, 'select') && getAttr(n, 'id') === 'ai-model-openrouter'
+    )!
+    await changeControl(orSelect, 'meta-llama/llama-3.3-70b')
+    expect(getNodeText(dialog)).toContain('Text only')
+
+    // Unmount and verify fallback when fetch fails
+    await act(async () => {
+      root.unmount()
+    })
+    container = (minDocument as unknown as { createElement: (t: string) => MockDomNode }).createElement('div')
+    root = createRoot(container as unknown as HTMLElement)
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel = {
+      getLanguageModelStatus: vi.fn(async () => cloneLanguageStatus({ connected: false })),
+      onLanguageModelChanged: vi.fn(() => () => {}),
+      fetchOpenRouterModels: vi.fn(async () => {
+        throw new Error('network error')
+      })
+    }
+
+    await act(async () => {
+      root.render(createElement(LanguageModelsPage, { isDarkMode: true, portal: false }))
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    await clickNode(findProviderCard(container, 'OpenRouter'))
+    dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    const fallbackSelect = findNode(
+      dialog,
+      (n) => isTag(n, 'select') && getAttr(n, 'id') === 'ai-model-openrouter'
+    )!
+    const fallbackValues = findAllNodes(fallbackSelect, (n) => isTag(n, 'option')).map((o) =>
+      getAttr(o, 'value')
+    )
+    expect(fallbackValues).toContain(OPENROUTER_FALLBACK_MODELS[0].id)
+  })
+
+  it('supports Custom API and unlocked Add Custom API (custom_*) with Base URL, optional API key, and Accepts images toggle', async () => {
+    const connectLanguageModel = vi.fn(
+      async (input: ConnectLanguageModelInput): Promise<LanguageModelActionResult> => {
+        const entryName = input.customName || 'Custom API'
+        const isDyn = input.provider.startsWith('custom_')
+        return {
+          ok: true,
+          message: `Successfully connected to "${entryName} - ${input.model}"`,
+          status: cloneLanguageStatus({
+            provider: input.provider,
+            connected: true,
+            model: input.model,
+            baseUrl: input.baseUrl,
+            customName: input.customName,
+            acceptsImages: input.acceptsImages,
+            customApiEntries: isDyn
+              ? [{ id: input.provider as `custom_${string}`, name: entryName }]
+              : [],
+            providers: buildDefaultProvidersMap({
+              [input.provider]: {
+                provider: input.provider,
+                connected: true,
+                model: input.model,
+                maskedKey: input.apiKey ? 'sk-c••••99' : null,
+                hasSavedKey: Boolean(input.apiKey),
+                baseUrl: input.baseUrl,
+                customName: input.customName,
+                acceptsImages: input.acceptsImages
+              }
+            })
+          })
+        }
+      }
+    )
+
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel = {
+      getLanguageModelStatus: vi.fn(async () => cloneLanguageStatus({ connected: false })),
+      onLanguageModelChanged: vi.fn(() => () => {}),
+      connectLanguageModel
+    }
+
+    await act(async () => {
+      root.render(createElement(LanguageModelsPage, { isDarkMode: true, portal: false }))
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    // Built-in Custom API card
+    await clickNode(findProviderCard(container, 'Custom API'))
+    let dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(getNodeText(dialog)).toContain('API Key (optional)')
+    expect(getNodeText(dialog)).toContain('Base URL')
+    expect(getNodeText(dialog)).toContain('Accepts images')
+    expect(getNodeText(dialog)).toContain('Text only')
+
+    // Missing Base URL shows inline error
+    await submitForm(dialog)
+    expect(getNodeText(dialog)).toContain('Base URL is required for custom API')
+
+    // Toggle Accepts images ON -> Text only pill disappears
+    const visionSwitch = findNode(
+      dialog,
+      (n) => isTag(n, 'button') && getAttr(n, 'role') === 'switch'
+    )!
+    expect(getAttr(visionSwitch, 'aria-checked')).toBe('false')
+    await clickNode(visionSwitch)
+    expect(getAttr(visionSwitch, 'aria-checked')).toBe('true')
+    expect(getNodeText(dialog)).not.toContain('Text only')
+
+    await clickNode(findButtonByText(dialog, 'Cancel'))
+
+    // Unlocked Add Custom API flow (custom_*)
+    await clickNode(findProviderCard(container, 'Add Custom API'))
+    dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(getNodeText(dialog)).toContain('New Custom API (OpenAI-compatible)')
+    expect(getNodeText(dialog)).toContain('Configure your custom API connection')
+
+    await submitForm(dialog)
+    expect(getNodeText(dialog)).toContain('Name is required for custom API')
+
+    const nameInput = findNode(
+      dialog,
+      (n) => isTag(n, 'input') && getAttr(n, 'placeholder') === 'e.g., My Ollama, Local LLM'
+    )!
+    const baseUrlInput = findNode(
+      dialog,
+      (n) =>
+        isTag(n, 'input') &&
+        getAttr(n, 'placeholder') === 'e.g., http://localhost:11434/v1 (Ollama)'
+    )!
+    const modelInput = findNode(
+      dialog,
+      (n) => isTag(n, 'input') && getAttr(n, 'placeholder') === 'e.g., llama3.2, mistral:7b-instruct'
+    )!
+
+    await changeControl(nameInput, 'My Ollama')
+    expect(getNodeText(dialog)).toContain('My Ollama (OpenAI-compatible)')
+
+    await changeControl(baseUrlInput, 'http://localhost:11434/v1')
+    await changeControl(modelInput, 'llama3.2')
+    await submitForm(dialog)
+
+    expect(connectLanguageModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'llama3.2',
+        baseUrl: 'http://localhost:11434/v1',
+        customName: 'My Ollama',
+        acceptsImages: false
+      })
+    )
+    const sentProvider = connectLanguageModel.mock.calls[0]?.[0]?.provider
+    expect(sentProvider).toMatch(/^custom_/)
+
+    // New dynamic entry card appears with Active check and OpenAI-compatible sublabel
+    const ollamaCard = findProviderCard(container, 'My Ollama')
+    expect(getNodeText(ollamaCard)).toContain('OpenAI-compatible')
+    expect(findNode(ollamaCard, (n) => getAttr(n, 'aria-label') === 'Active')).not.toBeNull()
+
+    const toast = findNode(
+      container,
+      (n) => getAttr(n, 'role') === 'status' && hasClass(n, 'models-toast-banner')
+    )
+    expect(getNodeText(toast)).toContain('Successfully connected to "My Ollama - llama3.2"')
+  })
+
+  it('switches between connected providers with one click and executes live Groq connect, error dismiss, and disconnect', async () => {
     const initial = cloneLanguageStatus({
-      connected: false,
-      hasReusableSpeechGroqKey: true
+      provider: 'openai',
+      connected: true,
+      model: 'gpt-5.4-nano',
+      maskedKey: 'sk-o••••1111',
+      hasReusableSpeechGroqKey: true,
+      providers: buildDefaultProvidersMap({
+        openai: {
+          provider: 'openai',
+          connected: true,
+          model: 'gpt-5.4-nano',
+          maskedKey: 'sk-o••••1111',
+          hasSavedKey: true
+        },
+        anthropic: {
+          provider: 'anthropic',
+          connected: true,
+          model: 'claude-haiku-4-5',
+          maskedKey: 'sk-a••••2222',
+          hasSavedKey: true
+        }
+      })
     })
 
     let resolveConnect: ((res: LanguageModelActionResult) => void) | null = null
-    const connectGroqLanguageModel = vi.fn(
-      (_input: ConnectGroqLanguageModelInput): Promise<LanguageModelActionResult> =>
+    const connectLanguageModel = vi.fn(
+      (_input: ConnectLanguageModelInput): Promise<LanguageModelActionResult> =>
         new Promise((resolve) => {
           resolveConnect = resolve
         })
     )
-    const disconnectGroqLanguageModel = vi.fn(
-      async (): Promise<LanguageModelActionResult> => ({
+    const switchLanguageModel = vi.fn(
+      async (provider: LanguageModelProviderId): Promise<LanguageModelActionResult> => ({
         ok: true,
-        status: cloneLanguageStatus({ connected: false })
+        message: 'Switched to Anthropic',
+        status: cloneLanguageStatus({
+          ...initial,
+          provider,
+          connected: true,
+          model: 'claude-haiku-4-5',
+          maskedKey: 'sk-a••••2222'
+        })
+      })
+    )
+    const disconnectLanguageModel = vi.fn(
+      async (_input: DisconnectLanguageModelInput): Promise<LanguageModelActionResult> => ({
+        ok: true,
+        status: cloneLanguageStatus({
+          provider: 'anthropic',
+          connected: true,
+          model: 'claude-haiku-4-5',
+          maskedKey: 'sk-a••••2222',
+          providers: buildDefaultProvidersMap({
+            anthropic: {
+              provider: 'anthropic',
+              connected: true,
+              model: 'claude-haiku-4-5',
+              maskedKey: 'sk-a••••2222',
+              hasSavedKey: true
+            }
+          })
+        })
       })
     )
 
     ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel = {
       getLanguageModelStatus: vi.fn(async () => initial),
       onLanguageModelChanged: vi.fn(() => () => {}),
-      connectGroqLanguageModel,
-      disconnectGroqLanguageModel
+      connectLanguageModel,
+      switchLanguageModel,
+      disconnectLanguageModel
     }
 
     await act(async () => {
