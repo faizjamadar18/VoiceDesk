@@ -87,12 +87,59 @@ export interface SpeechSettings {
   customServer: CustomSpeechServerConfig
 }
 
-export type LanguageModelProviderId = 'groq'
+export const BUILT_IN_LANGUAGE_PROVIDER_IDS = [
+  'openai',
+  'anthropic',
+  'groq',
+  'gemini',
+  'deepseek',
+  'openrouter',
+  'mistral',
+  'custom'
+] as const
+
+export type BuiltInLanguageProviderId = (typeof BUILT_IN_LANGUAGE_PROVIDER_IDS)[number]
+export type CustomLanguageProviderId = `custom_${string}`
+export type LanguageModelProviderId = BuiltInLanguageProviderId | CustomLanguageProviderId
+export type CustomApiFormat = 'completions' | 'responses'
+
+/** True when `value` is one of the 8 built-in language model providers. */
+export function isBuiltInLanguageProviderId(value: unknown): value is BuiltInLanguageProviderId {
+  return (
+    typeof value === 'string' &&
+    (BUILT_IN_LANGUAGE_PROVIDER_IDS as readonly string[]).includes(value)
+  )
+}
+
+/** True when `value` is a dynamic custom language provider identifier (`custom_<id>`). */
+export function isCustomLanguageProviderId(value: unknown): value is CustomLanguageProviderId {
+  return (
+    typeof value === 'string' &&
+    value.startsWith('custom_') &&
+    value.length > 'custom_'.length &&
+    !/\s/.test(value)
+  )
+}
+
+/** True when `value` is a supported built-in or dynamic custom language provider identifier. */
+export function isLanguageModelProviderId(value: unknown): value is LanguageModelProviderId {
+  return isBuiltInLanguageProviderId(value) || isCustomLanguageProviderId(value)
+}
 
 export interface LanguageModelOption {
   id: string
   label: string
   description?: string
+  images?: boolean
+}
+
+export interface LanguageProviderMeta {
+  id: BuiltInLanguageProviderId
+  name: string
+  sublabel: string
+  apiKeyUrl: string | null
+  defaultModel: string
+  apiUrl: string | null
 }
 
 export const GROQ_LANGUAGE_MODELS: readonly LanguageModelOption[] = [
