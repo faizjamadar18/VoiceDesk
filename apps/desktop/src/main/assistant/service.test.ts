@@ -984,4 +984,300 @@ describe('AssistantService dynamic BYOK language model config', () => {
       model: 'openai/gpt-oss-20b'
     })
   })
+
+  it('invalidates cached planner/client on provider, baseUrl, or customApiFormat changes and supports key-less custom APIs', async () => {
+    const registry = new ToolRegistry()
+    registry.register({
+      spec: {
+        name: 'notion_read_page',
+        description: 'read a Notion page',
+        parameters: { type: 'object', properties: {}, required: [] },
+        risk: 'read',
+        requiresConfirmation: false,
+        actionLabel: 'read a Notion page'
+      },
+      run: () => ({
+        status: 'ok',
+        action: 'read a Notion page',
+        message: 'Raw DP note'
+      })
+    })
+
+    let activeConfig: ActiveLanguageModelConfig | null = {
+      provider: 'openai',
+      apiKey: 'sk-openai',
+      model: 'gpt-5.4-nano',
+      visionModel: 'gpt-5.4-nano'
+    }
+    const urls: string[] = []
+    const authHeaders: Array<string | undefined> = []
+
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      urls.push(url)
+      const headers = init.headers as Record<string, string>
+      authHeaders.push(headers.Authorization)
+      if (url.includes('/v1/messages')) {
+        return new Response(
+          JSON.stringify({
+            stop_reason: 'end_turn',
+            content: [{ type: 'text', text: 'Anthropic reply.' }]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      if (url.endsWith('/responses')) {
+        return new Response(
+          JSON.stringify({
+            object: 'response',
+            status: 'completed',
+            output: [{ type: 'message', content: [{ type: 'output_text', text: 'Responses reply.' }] }]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      if (urls.length === 1) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: null,
+                  tool_calls: [
+                    { id: 'c1', type: 'function', function: { name: 'notion_read_page', arguments: '{}' } }
+                  ]
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'Completions reply.' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    })
+
+    const service = new AssistantService({
+      registry,
+      getLanguageModelConfig: () => activeConfig,
+      groqFetch: fetchImpl as unknown as typeof fetch
+    })
+
+    // 1. OpenAI tool call + synthesis.
+    expect(service.plannerStatus()).toEqual({
+      provider: 'openai',
+      configured: true,
+      model: 'gpt-5.4-nano'
+    })
+    const openAiRes = await service.act('summarize my DP notes')
+    expect(openAiRes.message).toBe('Completions reply.')
+    expect(urls).toEqual([
+      'https://api.openai.com/v1/chat/completions',
+      'https://api.openai.com/v1/chat/completions'
+    ])
+
+    // 2. Switch to Anthropic immediately without restart.
+    activeConfig = {
+      provider: 'anthropic',
+      apiKey: 'sk-ant',
+      model: 'claude-haiku-4-5',
+      visionModel: 'claude-haiku-4-5'
+    }
+    expect(service.plannerStatus()).toEqual({
+      provider: 'anthropic',
+      configured: true,
+      model: 'claude-haiku-4-5'
+    })
+    const antRes = await service.act('hello')
+    expect(antRes.message).toBe('Anthropic reply.')
+    expect(urls[2]).toBe('https://api.anthropic.com/v1/messages')
+
+    // 3. Switch to custom_* without API key (completions).
+    activeConfig = {
+      provider: 'custom_1700000000000',
+      apiKey: '',
+      model: 'llama3.2',
+      visionModel: 'llama3.2',
+      baseUrl: 'http://localhost:11434/v1',
+      customApiFormat: 'completions'
+    }
+    expect(service.plannerStatus()).toEqual({
+      provider: 'custom_1700000000000',
+      configured: true,
+      model: 'llama3.2'
+    })
+    const customCompRes = await service.act('hello')
+    expect(customCompRes.message).toBe('Completions reply.')
+    expect(urls[3]).toBe('http://localhost:11434/v1/chat/completions')
+    expect(authHeaders[3]).toBeUndefined()
+
+    // 4. Mutate custom_* baseUrl and customApiFormat -> cache must invalidate immediately.
+    activeConfig = {
+      ...activeConfig,
+      baseUrl: 'http://127.0.0.1:9000/v1',
+      customApiFormat: 'responses'
+    }
+    const customRespRes = await service.act('hello')
+    expect(customRespRes.message).toBe('Responses reply.')
+    expect(urls[4]).toBe('http://127.0.0.1:9000/v1/responses')
+
+    // 5. Custom with blank baseUrl is treated as disconnected.
+    activeConfig = {
+      provider: 'custom',
+      apiKey: '',
+      model: 'llama3.2',
+      visionModel: 'llama3.2',
+      baseUrl: '   '
+    }
+    expect(service.plannerStatus()).toEqual({
+      provider: 'custom',
+      configured: false,
+      model: 'llama3.2'
+    })
+    const blockedCustom = await service.act('hello')
+    expect(blockedCustom.status).toBe('error')
+    expect(blockedCustom.message).toBe(LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE)
+  })
+
+  it('routes askScreen through active vision model, rejects text-only models with 400, and triggers onLearnedTextOnly', async () => {
+    const learned: Array<{ provider: string; model: string }> = []
+    let activeConfig: ActiveLanguageModelConfig = {
+      provider: 'gemini',
+      apiKey: 'AIza-test',
+      model: 'gemini-3.8-flash',
+      visionModel: 'gemini-3.8-flash',
+      learnedTextOnlyModels: {}
+    }
+
+    let rejectNextImage = false
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (rejectNextImage) {
+        return new Response(
+          JSON.stringify({ error: { message: 'This model does not support image_url input.' } }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              { finishReason: 'STOP', content: { parts: [{ text: 'Gemini sees a dialog.' }] } }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'Custom vision sees a dialog.' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    })
+
+    const service = new AssistantService({
+      registry: new ToolRegistry(),
+      getLanguageModelConfig: () => activeConfig,
+      onLearnedTextOnly: (provider, model) => {
+        learned.push({ provider, model })
+        activeConfig = {
+          ...activeConfig,
+          learnedTextOnlyModels: {
+            ...(activeConfig.learnedTextOnlyModels ?? {}),
+            [`${provider}::${model.toLowerCase()}`]: Date.now()
+          }
+        }
+      },
+      groqFetch: fetchImpl as unknown as typeof fetch
+    })
+
+    // Gemini vision succeeds and returns active model.
+    const geminiScreen = await service.askScreen({
+      question: 'what is shown?',
+      imageBase64: PNG_BASE64,
+      marked: true
+    })
+    expect(geminiScreen).toMatchObject({
+      answer: 'Gemini sees a dialog.',
+      model: 'gemini-3.8-flash'
+    })
+
+    // DeepSeek text-only model is rejected with 400 before fetch.
+    activeConfig = {
+      provider: 'deepseek',
+      apiKey: 'sk-ds',
+      model: 'deepseek-v4-pro',
+      visionModel: 'deepseek-v4-pro'
+    }
+    const countBeforeTextOnly = fetchImpl.mock.calls.length
+    await expect(
+      service.askScreen({
+        question: 'what is shown?',
+        imageBase64: PNG_BASE64,
+        marked: false
+      })
+    ).rejects.toMatchObject({ status: 400 })
+    expect(fetchImpl.mock.calls.length).toBe(countBeforeTextOnly)
+
+    // Custom without acceptsImages=true is rejected with 400 before fetch.
+    activeConfig = {
+      provider: 'custom',
+      apiKey: '',
+      model: 'llava',
+      visionModel: 'llava',
+      baseUrl: 'http://localhost:11434/v1'
+    }
+    await expect(
+      service.askScreen({
+        question: 'what is shown?',
+        imageBase64: PNG_BASE64,
+        marked: false
+      })
+    ).rejects.toMatchObject({ status: 400 })
+    expect(fetchImpl.mock.calls.length).toBe(countBeforeTextOnly)
+
+    // Custom with acceptsImages=true succeeds without API key.
+    activeConfig = {
+      ...activeConfig,
+      acceptsImages: true
+    }
+    const customScreen = await service.askScreen({
+      question: 'what is shown?',
+      imageBase64: PNG_BASE64,
+      marked: false
+    })
+    expect(customScreen).toMatchObject({
+      answer: 'Custom vision sees a dialog.',
+      model: 'llava'
+    })
+
+    // Runtime image rejection on OpenAI custom model invokes onLearnedTextOnly and rejects with 400.
+    activeConfig = {
+      provider: 'openai',
+      apiKey: 'sk-openai',
+      model: 'gpt-text-only-custom',
+      visionModel: 'gpt-text-only-custom',
+      learnedTextOnlyModels: {}
+    }
+    rejectNextImage = true
+    await expect(
+      service.askScreen({
+        question: 'what is shown?',
+        imageBase64: PNG_BASE64,
+        marked: false
+      })
+    ).rejects.toMatchObject({ status: 400 })
+    expect(learned).toEqual([{ provider: 'openai', model: 'gpt-text-only-custom' }])
+
+    // Subsequent call uses learnedTextOnlyModels and short-circuits before fetch.
+    rejectNextImage = false
+    const callsAfterLearned = fetchImpl.mock.calls.length
+    await expect(
+      service.askScreen({
+        question: 'what is shown?',
+        imageBase64: PNG_BASE64,
+        marked: false
+      })
+    ).rejects.toMatchObject({ status: 400 })
+    expect(fetchImpl.mock.calls.length).toBe(callsAfterLearned)
+  })
 })
