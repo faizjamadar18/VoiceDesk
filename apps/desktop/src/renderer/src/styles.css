@@ -8340,6 +8340,56 @@ html:not(.dark) .app-action-pill--inactive:hover,
   flex-shrink: 0;
 }
 
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-vision-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  margin-bottom: 6px;
+  border-radius: var(--vx-r-pill);
+  background: var(--vx-warn-bg);
+  border: 1px solid color-mix(in srgb, var(--vx-warn) 26%, transparent);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--vx-warn);
+  white-space: nowrap;
+}
+
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-vision-tag svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-vision-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--vx-subtle);
+  border: 1px solid var(--vx-line);
+}
+
+:is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .vx-vision-choice {
+  background: rgba(255, 255, 255, 0.035);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+:is(.kestrel-models-scope, .kestrel-modal-scope) .vx-vision-choice-text {
+  flex: 1;
+  min-width: 0;
+}
+
+:is(.kestrel-models-scope, .kestrel-modal-scope) .agent-switch:focus-visible {
+  outline: 2px solid var(--vx-focus);
+  outline-offset: 2px;
+}
+
 :is(.kestrel-models-scope, .kestrel-modal-scope) .vx-shimmer {
   background: linear-gradient(
     90deg,
