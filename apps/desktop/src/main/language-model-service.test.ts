@@ -117,7 +117,11 @@ describe('LanguageModelService', () => {
         provider: 'groq',
         connected: true,
         model: 'openai/gpt-oss-120b',
-        visionModel: DEFAULT_VISION_MODEL
+        configs: {
+          groq: { provider: 'groq', connected: true, model: 'openai/gpt-oss-120b' }
+        },
+        customApiEntries: [],
+        learnedTextOnlyModels: {}
       }
     })
     expect(service.getStatus().connected).toBe(false)
@@ -128,7 +132,11 @@ describe('LanguageModelService', () => {
         provider: 'groq',
         connected: false,
         model: 'openai/gpt-oss-120b',
-        visionModel: DEFAULT_VISION_MODEL
+        configs: {
+          groq: { provider: 'groq', connected: false, model: 'openai/gpt-oss-120b' }
+        },
+        customApiEntries: [],
+        learnedTextOnlyModels: {}
       }
     })
     keyStore.setKey('language:groq', 'gsk_orphan_key')
@@ -147,28 +155,29 @@ describe('LanguageModelService', () => {
     expect(service.getStatus().hasReusableSpeechGroqKey).toBe(true)
   })
 
-  it('rejects a blank API key when disconnected without making any request', async () => {
+  it('rejects a blank API key for non-custom providers when disconnected without making any request', async () => {
     const fetchMock = vi.fn()
     const { service } = makeHarness({ fetch: fetchMock as unknown as FetchLike })
 
-    const result = await service.testAndConnectGroq({
+    const result = await service.testAndConnect({
+      provider: 'openai',
       apiKey: '   ',
-      model: 'openai/gpt-oss-20b'
+      model: 'gpt-5.4-nano'
     })
 
     expect(result.ok).toBe(false)
-    expect(result.error).toBe('Please enter your API key')
+    expect(result.error).toBe('Please enter an API key')
     expect(result.status.connected).toBe(false)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('runs live OK test, then saves key and model only after success', async () => {
+  it('connects Groq via legacy testAndConnectGroq wrapper and sets active model without hardcoded vision fallback', async () => {
     const calls: Array<{ url: string; init: RequestInit }> = []
     const fetchImpl: FetchLike = async (url, init) => {
       calls.push({ url, init })
       return jsonResponse({ choices: [{ message: { content: 'OK' } }] })
     }
-    const { service, keyStore, settingsStore } = makeHarness({ fetch: fetchImpl })
+    const { service, keyStore } = makeHarness({ fetch: fetchImpl })
     const events: LanguageModelStatus[] = []
     service.onChange((status) => events.push(status))
 
