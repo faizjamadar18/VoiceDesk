@@ -825,3 +825,406 @@ interface UnifiedRequestParams {
   unboundedOutput?: boolean
 }
 
+async function executeProviderRequest(
+  config: ProviderRuntimeConfig,
+  req: UnifiedRequestParams,
+  fetchImpl: FetchLike
+): Promise<ProviderToolChoiceResult> {
+  const provider = config.provider
+  const model = resolveModel(config)
+
+  if (isCustomProvider(provider)) {
+    return executeCustomProviderRequest(config, model, req, fetchImpl)
+  }
+
+  if (!isBuiltInLanguageProviderId(provider)) {
+    throw new ProviderRequestError(`Unsupported language model provider: ${provider}`)
+  }
+
+  switch (provider) {
+    case 'openai':
+      return isOpenAIResponsesOnly(model)
+        ? executeOpenAIResponses(config.apiKey, model, req, fetchImpl)
+        : executeOpenAIChatCompletions(config.apiKey, model, req, fetchImpl)
+    case 'anthropic':
+      return executeAnthropic(config.apiKey, model, req, fetchImpl)
+    case 'gemini':
+      return executeGemini(config.apiKey, model, req, fetchImpl)
+    case 'groq':
+      return executeGroq(config.apiKey, model, req, fetchImpl)
+    case 'deepseek':
+      return executeDeepSeek(config.apiKey, model, req, fetchImpl)
+    case 'openrouter':
+      return executeOpenRouter(config, model, req, fetchImpl)
+    case 'mistral':
+      return executeMistral(config.apiKey, model, req, fetchImpl)
+    case 'custom':
+      return executeCustomProviderRequest(config, model, req, fetchImpl)
+  }
+}
+
+async function executeOpenAIChatCompletions(
+  apiKey: string,
+  model: string,
+  req: UnifiedRequestParams,
+  fetchImpl: FetchLike
+): Promise<ProviderToolChoiceResult> {
+  const { openAiTools, nameMap, knownNames } = prepareOpenAITools(req.tools)
+  const messages = buildOpenAIMessages(req, false)
+  const reasoningEffort = getOpenAIReasoningEffort(model)
+
+  const body: Record<string, unknown> = {
+    model,
+    messages,
+    ...(req.unboundedOutput ? {} : { max_completion_tokens: req.maxTokens ?? 4096 }),
+    ...(openAISupportsTemperature(model) ? { temperature: req.temperature ?? 0.7 } : {}),
+    prompt_cache_key: req.promptCacheKey ?? 'vowen-transcription-enhancer'
+  }
+  if (reasoningEffort) {
+    body.reasoning_effort = reasoningEffort
+  }
+  if (openAiTools.length > 0) {
+    body.tools = openAiTools
+    body.tool_choice = 'auto'
+    const keepNone = /^gpt-6/i.test(model) && body.reasoning_effort === 'none'
+    if ('reasoning_effort' in body && !keepNone) {
+      delete body.reasoning_effort
+    }
+  }
+
+  const data = await postJson(
+    fetchImpl,
+    'https://api.openai.com/v1/chat/completions',
+    buildBearerHeaders(apiKey),
+    body,
+    req.timeoutMs,
+    req.signal
+  )
+
+  return parseOpenAICompatibleResponse('OpenAI', model, data, {
+    nameMap,
+    knownNames,
+    hasTools: openAiTools.length > 0,
+    unboundedOutput: req.unboundedOutput
+  })
+}
+
+async function executeOpenAIResponses(
+  apiKey: string,
+  model: string,
+  req: UnifiedRequestParams,
+  fetchImpl: FetchLike
+): Promise<ProviderToolChoiceResult> {
+  const { mappedTools, nameMap, knownNames } = prepareResponsesTools(req.tools)
+  const reasoningEffort = getOpenAIReasoningEffort(model)
+
+  const input: unknown[] = [
+    req.tools.length > 0
+      ? { role: 'system', content: req.systemPrompt }
+      : { role: 'system', content: [{ type: 'input_text', text: req.systemPrompt }] },
+    ...req.history.map((turn) => ({
+      role: turn.role,
+      content: turn.content
+    })),
+    {
+      role: 'user',
+      content: [
+        { type: 'input_text', text: req.userPrompt },
+        ...req.images.map((img) => ({
+          type: 'input_image',
+          image_url: `data:${img.mimeType};base64,${img.base64}`,
+          detail: 'high'
+        }))
+      ]
+    }
+  ]
+
+  const body: Record<string, unknown> = {
+    model,
+    input,
+    ...(req.unboundedOutput ? {} : { max_output_tokens: Math.max(16, req.maxTokens ?? 4096) }),
+    prompt_cache_key: req.promptCacheKey ?? 'vowen-transcription-enhancer'
+  }
+  if (reasoningEffort) {
+    body.reasoning = { effort: reasoningEffort }
+  }
+  if (mappedTools.length > 0) {
+    body.tools = mappedTools
+    body.tool_choice = 'auto'
+  }
+
+  const data = await postJson(
+    fetchImpl,
+    'https://api.openai.com/v1/responses',
+    buildBearerHeaders(apiKey),
+    body,
+    req.timeoutMs,
+    req.signal
+  )
+
+  return parseResponsesApiOutput('openai', model, data, {
+    nameMap,
+    knownNames,
+    hasTools: mappedTools.length > 0,
+    unboundedOutput: req.unboundedOutput
+  })
+}
+
+async function executeAnthropic(
+  apiKey: string,
+  model: string,
+  req: UnifiedRequestParams,
+  fetchImpl: FetchLike
+): Promise<ProviderToolChoiceResult> {
+  const tools = req.tools
+  const nameMap = tools.length > 0 ? buildToolNameMap(tools) : null
+  const anthropicTools = tools.map((tool) => ({
+    name: nameMap?.toShort.get(tool.name) ?? tool.name,
+    description: compressDescription(tool.description || tool.name, MCP_DESCRIPTION_MAX_CHARS),
+    input_schema: coerceToolSchema(tool.parameters || { type: 'object', properties: {} }, {
+      wrapRootInObject: true
+    })
+  }))
+
+  const userContent: Array<Record<string, unknown>> = [
+    ...req.images.map((img) => ({
+      type: 'image',
+      source: {
+        type: 'base64',
+        media_type: img.mimeType,
+        data: img.base64
+      }
+    })),
+    { type: 'text', text: req.userPrompt }
+  ]
+
+  const messages = [
+    ...req.history.map((turn) => ({
+      role: turn.role,
+      content: turn.content
+    })),
+    {
+      role: 'user',
+      content: userContent
+    }
+  ]
+
+  const body: Record<string, unknown> = {
+    model,
+    max_tokens: req.maxTokens ?? 4096,
+    system: [
+      {
+        type: 'text',
+        text: req.systemPrompt,
+        cache_control: { type: 'ephemeral', ttl: '1h' }
+      }
+    ],
+    messages
+  }
+  if (anthropicTools.length > 0) {
+    body.tools = anthropicTools
+  }
+
+  const data = await postJson(
+    fetchImpl,
+    'https://api.anthropic.com/v1/messages',
+    {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'X-Api-Key': apiKey,
+      'anthropic-version': '2023-06-01'
+    },
+    body,
+    req.timeoutMs,
+    req.signal
+  )
+
+  if (!isRecord(data)) {
+    throw new ProviderRequestError('Anthropic response was not a JSON object.')
+  }
+
+  const blocks = Array.isArray(data.content) ? data.content : []
+  const calls: Array<{ name: string; arguments: Record<string, unknown> }> = []
+  const textParts: string[] = []
+
+  for (const block of blocks) {
+    if (!isRecord(block)) continue
+    if (block.type === 'tool_use' && typeof block.name === 'string') {
+      const qualified = nameMap?.toQualified.get(block.name) ?? block.name
+      calls.push({
+        name: qualified,
+        arguments: isRecord(block.input) ? block.input : {}
+      })
+    } else if (block.type === 'text' && typeof block.text === 'string') {
+      textParts.push(block.text)
+    }
+  }
+
+  const stopReason = typeof data.stop_reason === 'string' ? data.stop_reason : 'unknown'
+  if (
+    req.unboundedOutput &&
+    (stopReason === 'max_tokens' || stopReason === 'model_context_window_exceeded')
+  ) {
+    throw outputTruncatedError('Anthropic', model)
+  }
+
+  const text = textParts.join('')
+  if (calls.length === 0 && !text.trim()) {
+    const blockTypes =
+      blocks
+        .map((b) => (isRecord(b) && typeof b.type === 'string' ? b.type : null))
+        .filter(Boolean)
+        .join(', ') || 'none'
+    throw new ProviderRequestError(
+      `Anthropic returned no text content (stop_reason: ${stopReason}, blocks: ${blockTypes}). ` +
+        (stopReason === 'max_tokens'
+          ? 'The response hit the max_tokens limit before producing output.'
+          : 'This usually means the request was accepted but produced no usable output.')
+    )
+  }
+
+  return {
+    calls,
+    content: text.trim() ? text : null
+  }
+}
+
+async function executeGemini(
+  apiKey: string,
+  model: string,
+  req: UnifiedRequestParams,
+  fetchImpl: FetchLike
+): Promise<ProviderToolChoiceResult> {
+  const cleanModel = model.replace(/^models\//, '')
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`
+
+  const defaultTemp = getGeminiTemperature(model)
+  const generationConfig: Record<string, unknown> = {
+    ...(req.temperature !== undefined
+      ? defaultTemp === null
+        ? {}
+        : { temperature: req.temperature }
+      : defaultTemp !== null
+        ? { temperature: defaultTemp }
+        : {})
+  }
+  if (req.maxTokens !== undefined) {
+    generationConfig.maxOutputTokens = req.maxTokens
+  }
+  if (req.topP !== undefined) {
+    generationConfig.topP = req.topP
+  }
+  const thinkingConfig = getGeminiThinkingConfig(model)
+  if (thinkingConfig) {
+    generationConfig.thinkingConfig = thinkingConfig
+  }
+
+  const contents: Array<Record<string, unknown>> = [
+    ...req.history.map((turn) => ({
+      role: turn.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: turn.content }]
+    })),
+    {
+      role: 'user',
+      parts: [
+        { text: req.userPrompt },
+        ...req.images.map((img) => ({
+          inlineData: {
+            mimeType: img.mimeType,
+            data: img.base64
+          }
+        }))
+      ]
+    }
+  ]
+
+  const body: Record<string, unknown> = {
+    systemInstruction: {
+      role: 'system',
+      parts: [{ text: req.systemPrompt }]
+    },
+    generationConfig,
+    safetySettings: [],
+    contents
+  }
+
+  if (req.tools.length > 0) {
+    body.tools = [
+      {
+        functionDeclarations: req.tools.map((tool) => ({
+          name: tool.name,
+          description: compressDescription(tool.description || tool.name, MCP_DESCRIPTION_MAX_CHARS),
+          parameters: sanitizeGeminiSchema(tool.parameters)
+        }))
+      }
+    ]
+  }
+
+  const data = await postJson(
+    fetchImpl,
+    url,
+    {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+      'x-goog-api-client': 'genai-js/0.24.1'
+    },
+    body,
+    req.timeoutMs,
+    req.signal
+  )
+
+  if (!isRecord(data)) {
+    throw new ProviderRequestError('Gemini response was not a JSON object.')
+  }
+
+  const promptFeedback = isRecord(data.promptFeedback) ? data.promptFeedback : null
+  if (promptFeedback && typeof promptFeedback.blockReason === 'string') {
+    throw new ProviderRequestError(
+      `[GoogleGenerativeAI Error]: Candidate was blocked due to ${promptFeedback.blockReason}`
+    )
+  }
+
+  const candidates = Array.isArray(data.candidates) ? data.candidates : []
+  const firstCandidate = isRecord(candidates[0]) ? candidates[0] : null
+  if (!firstCandidate) {
+    throw new ProviderRequestError('[GoogleGenerativeAI Error]: Gemini returned no candidates.')
+  }
+
+  const finishReason =
+    typeof firstCandidate.finishReason === 'string' ? firstCandidate.finishReason : 'unknown'
+  if (req.unboundedOutput && finishReason === 'MAX_TOKENS') {
+    throw outputTruncatedError('Google', model)
+  }
+
+  const contentObj = isRecord(firstCandidate.content) ? firstCandidate.content : null
+  const parts = contentObj && Array.isArray(contentObj.parts) ? contentObj.parts : []
+  const textParts: string[] = []
+  const calls: Array<{ name: string; arguments: Record<string, unknown> }> = []
+
+  for (const part of parts) {
+    if (!isRecord(part)) continue
+    if (part.thought === true) continue
+    if (typeof part.text === 'string' && part.text) {
+      textParts.push(part.text)
+    }
+    if (isRecord(part.functionCall) && typeof part.functionCall.name === 'string') {
+      calls.push({
+        name: part.functionCall.name,
+        arguments: isRecord(part.functionCall.args) ? part.functionCall.args : {}
+      })
+    }
+  }
+
+  const text = textParts.join('')
+  if (calls.length === 0 && !text.trim()) {
+    throw new ProviderRequestError(
+      `[GoogleGenerativeAI Error]: Gemini returned no usable text (finishReason: ${finishReason}).`
+    )
+  }
+
+  return {
+    calls,
+    content: text.trim() ? text : null
+  }
+}
+
