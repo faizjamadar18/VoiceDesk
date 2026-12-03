@@ -212,6 +212,92 @@ export class GroqVisionClient implements VisionClient {
   }
 }
 
+export interface ProviderVisionClientOptions {
+  fetch?: VisionFetch
+  timeout?: number
+  onLearnedTextOnly?: (provider: LanguageModelProviderId, model: string) => void
+}
+
+/** Multi-provider vision client using only the active provider's selected model. */
+export class ProviderVisionClient implements VisionClient {
+  readonly model: string
+  readonly timeout: number
+  private readonly config: ProviderRuntimeConfig
+  private readonly fetchImpl: VisionFetch
+  private readonly onLearnedTextOnly?: (
+    provider: LanguageModelProviderId,
+    model: string
+  ) => void
+
+  constructor(
+    config: ProviderRuntimeConfig,
+    options: ProviderVisionClientOptions = {}
+  ) {
+    const resolvedModel =
+      config.model.trim() || getDefaultLanguageModel(config.provider)
+    this.model = resolvedModel
+    this.config = { ...config, model: resolvedModel }
+    this.timeout = options.timeout ?? GROQ_VISION_TIMEOUT_SECONDS
+    this.fetchImpl =
+      options.fetch ?? ((url, init) => globalThis.fetch(url, init))
+    this.onLearnedTextOnly = options.onLearnedTextOnly
+  }
+
+  async answer(request: {
+    question: string
+    imageBase64: string
+    mimeType: string
+    marked: boolean
+  }): Promise<string> {
+    const timeoutMs = Number.isFinite(this.timeout)
+      ? Math.max(0, Math.round(this.timeout * 1000))
+      : GROQ_VISION_TIMEOUT_SECONDS * 1000
+
+    let raw: string
+    try {
+      raw = await completeProviderVision(
+        this.config,
+        {
+          systemPrompt: SYSTEM_PROMPT,
+          userPrompt: userText(request.question, request.marked),
+          images: [{ base64: request.imageBase64, mimeType: request.mimeType }],
+          maxTokens: VISION_MAX_COMPLETION_TOKENS,
+          temperature: 0.2,
+          topP: 0.8,
+          timeoutMs,
+          onLearnedTextOnly: this.onLearnedTextOnly
+        },
+        this.fetchImpl
+      )
+    } catch (error) {
+      if (error instanceof ProviderVisionUnsupportedError) {
+        throw new VisionUnsupportedError(error.message, {
+          status: error.status
+        })
+      }
+      if (error instanceof ProviderQuotaError) {
+        throw new VisionQuotaError(formatProviderConnectionError(error), {
+          status: error.status
+        })
+      }
+      if (error instanceof ProviderRequestError) {
+        throw new VisionProviderError(formatProviderConnectionError(error), {
+          status: error.status
+        })
+      }
+      throw new VisionProviderError(
+        `Vision request failed (${errorName(error)}).`
+      )
+    }
+
+    const answer = raw.trim()
+    if (!answer) {
+      throw new VisionProviderError('Vision provider returned an empty answer.')
+    }
+    return answer
+  }
+}
+
 function userText(question: string, marked: boolean): string {
   const marker = marked
     ? 'The blue mark is present.'
