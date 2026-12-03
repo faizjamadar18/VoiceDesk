@@ -653,13 +653,23 @@ export class AssistantService {
       if (resolvedVision === undefined) {
         if (useDynamicVision) {
           const config = this.options.getLanguageModelConfig?.() ?? null
-          if (!config || !config.apiKey.trim()) {
-            throw new VisionNotConfiguredError(GROQ_LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE)
+          if (!isConfigConnected(config)) {
+            throw new VisionNotConfiguredError(LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE)
           }
-          resolvedVision = new GroqVisionClient(config.apiKey.trim(), {
-            model: config.visionModel.trim() || DEFAULT_VISION_MODEL,
-            fetch: this.options.groqFetch
-          })
+          const provider = config.provider ?? 'groq'
+          const activeModel = config.model.trim() || getDefaultLanguageModel(provider)
+          resolvedVision = new ProviderVisionClient(
+            {
+              ...config,
+              provider,
+              apiKey: config.apiKey.trim(),
+              model: activeModel
+            },
+            {
+              fetch: this.options.groqFetch,
+              onLearnedTextOnly: this.options.onLearnedTextOnly
+            }
+          )
         } else {
           resolvedVision = GroqVisionClient.fromEnv()
         }
@@ -671,6 +681,12 @@ export class AssistantService {
         marked: input.marked
       })
     } catch (error) {
+      if (
+        error instanceof VisionUnsupportedError ||
+        error instanceof ProviderVisionUnsupportedError
+      ) {
+        throw new AssistantHttpError(400, error.message)
+      }
       if (error instanceof VisionNotConfiguredError) {
         throw new AssistantHttpError(503, error.message)
       }
@@ -727,10 +743,11 @@ export class AssistantService {
   plannerStatus(): PlannerStatusResponse {
     if (this.dynamicMode) {
       const config = this.options.getLanguageModelConfig?.() ?? null
+      const provider = config?.provider ?? 'groq'
       return {
-        provider: 'groq',
-        configured: Boolean(config && config.apiKey.trim()),
-        model: config?.model.trim() || DEFAULT_GROQ_MODEL
+        provider,
+        configured: isConfigConnected(config),
+        model: config?.model.trim() || getDefaultLanguageModel(provider)
       }
     }
     return {
