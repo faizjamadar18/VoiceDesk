@@ -545,3 +545,96 @@ describe('Groq, DeepSeek, OpenRouter, Mistral wire protocols', () => {
   })
 })
 
+describe('Custom API protocol & format detection', () => {
+  it('detects completions first and falls back to responses when completions fails', async () => {
+    const urls: string[] = []
+    const fetchImpl: FetchLike = async (url, init) => {
+      urls.push(url)
+      const headers = init.headers as Record<string, string>
+      expect(headers.Authorization).toBeUndefined()
+      if (url.endsWith('/chat/completions')) {
+        return textResponse('Not found', 404)
+      }
+      return jsonResponse({
+        object: 'response',
+        status: 'completed',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'OK' }] }]
+      })
+    }
+
+    const detected = await detectCustomAPIFormat(
+      { provider: 'custom_123', apiKey: '', model: 'llama3.2', baseUrl: 'http://localhost:11434/v1/' },
+      fetchImpl
+    )
+
+    expect(urls).toEqual([
+      'http://localhost:11434/v1/chat/completions',
+      'http://localhost:11434/v1/responses'
+    ])
+    expect(detected).toEqual({ format: 'responses', response: 'OK' })
+  })
+
+  it('throws Vowen custom_api_no_format when both completions and responses fail', async () => {
+    const fetchImpl: FetchLike = async () => textResponse('Bad Gateway', 502)
+
+    await expect(
+      testProviderConnection(
+        { provider: 'custom', apiKey: '', model: 'gpt-4o-mini', baseUrl: 'http://127.0.0.1:9999/v1' },
+        fetchImpl
+      )
+    ).rejects.toThrow(
+      'Custom API server did not respond to either chat/completions or responses format. Check your Base URL and model name.'
+    )
+  })
+
+  it('supports JSON tool_calls fallback and detects reasoning-only responses on custom APIs', async () => {
+    const toolFetch: FetchLike = async () =>
+      jsonResponse({
+        choices: [
+          {
+            message: {
+              content: '{"tool_calls":[{"name":"open_app","arguments":{"app":"Notion"}}]}'
+            }
+          }
+        ]
+      })
+
+    const toolReply = await chooseProviderTools(
+      {
+        provider: 'custom',
+        apiKey: 'opt-key',
+        model: 'local-model',
+        baseUrl: 'http://localhost:8000/v1',
+        customApiFormat: 'completions'
+      },
+      {
+        systemPrompt: 'sys',
+        userPrompt: 'open notion',
+        tools: [{ name: 'open_app', description: 'Open app', parameters: { type: 'object' } }]
+      },
+      toolFetch
+    )
+    expect(toolReply).toEqual({
+      calls: [{ name: 'open_app', arguments: { app: 'Notion' } }],
+      content: null
+    })
+
+    const reasoningOnlyFetch: FetchLike = async () =>
+      jsonResponse({
+        choices: [{ message: { content: null, reasoning_content: 'ran out of budget' } }]
+      })
+    await expect(
+      completeProviderText(
+        {
+          provider: 'custom',
+          apiKey: '',
+          model: 'thinking-model',
+          baseUrl: 'http://localhost:8000/v1'
+        },
+        { systemPrompt: 'sys', userPrompt: 'hi' },
+        reasoningOnlyFetch
+      )
+    ).rejects.toThrow(/spent its entire token budget on reasoning/i)
+  })
+})
+
