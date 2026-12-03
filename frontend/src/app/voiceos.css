@@ -1032,12 +1032,6 @@ button.jsx-2ae46a08699e61e9{-webkit-tap-highlight-color:transparent;border:none!
   pointer-events: none;
 }
 
-/* Fixed 236px (base) cannot hold the longer status label; size to content like voiceos.com's wrap */
-.glassmorphic-button-wrap:has(.glassmorphic-button.is-status),
-.glassmorphic-button.is-status {
-  width: fit-content;
-}
-
 .glassmorphic-button.is-status > span > span,
 .glassmorphic-button.is-status > span > span > span {
   width: auto;
