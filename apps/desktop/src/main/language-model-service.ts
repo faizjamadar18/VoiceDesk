@@ -113,100 +113,384 @@ export class LanguageModelService {
   }
 
   getStatus(): LanguageModelStatus {
-    const languageModel = this.settingsStore.load().languageModel
-    const storedKey = this.keyStore.getKey(LANGUAGE_GROQ_SLOT)
-    const connected = languageModel.connected === true && storedKey !== null
+    const settings = this.settingsStore.load().languageModel
+    const providers = this.buildProvidersStatusMap(settings)
+    const activeProvider = settings.provider
+    const activeEntry = providers[activeProvider]
+    const activeModel = activeEntry?.model || getDefaultLanguageModel(activeProvider)
+    const activeConnected = activeEntry?.connected ?? false
+    const cachedOpenRouter =
+      activeProvider === 'openrouter' ? getCachedOpenRouterModels() : null
 
     return {
-      provider: 'groq',
-      connected,
-      model: languageModel.model.trim() || DEFAULT_GROQ_MODEL,
-      availableModels: GROQ_LANGUAGE_MODELS.map((option) => ({ ...option })),
-      maskedKey: connected ? maskApiKey(storedKey) : null,
-      visionModel: DEFAULT_VISION_MODEL,
-      hasReusableSpeechGroqKey: this.keyStore.hasReusableGroqKey(LANGUAGE_GROQ_SLOT)
+      provider: activeProvider,
+      connected: activeConnected,
+      model: activeModel,
+      availableModels: getCatalogModelsForProvider(activeProvider, cachedOpenRouter),
+      maskedKey: activeConnected ? (activeEntry?.maskedKey ?? null) : null,
+      visionModel: activeModel,
+      hasReusableSpeechGroqKey: this.keyStore.hasReusableGroqKey('language:groq'),
+      ...(activeEntry?.baseUrl ? { baseUrl: activeEntry.baseUrl } : {}),
+      ...(activeEntry?.customName ? { customName: activeEntry.customName } : {}),
+      ...(activeEntry?.customApiFormat
+        ? { customApiFormat: activeEntry.customApiFormat }
+        : {}),
+      ...(typeof activeEntry?.acceptsImages === 'boolean'
+        ? { acceptsImages: activeEntry.acceptsImages }
+        : {}),
+      providers,
+      customApiEntries: settings.customApiEntries.map((entry) => ({ ...entry })),
+      learnedTextOnlyModels: { ...settings.learnedTextOnlyModels }
     }
   }
 
   getActiveConfig(): ActiveLanguageModelConfig | null {
-    const languageModel = this.settingsStore.load().languageModel
-    if (languageModel.connected !== true) {
+    const settings = this.settingsStore.load().languageModel
+    const provider = settings.provider
+    if (settings.connected !== true) {
       return null
     }
-    const apiKey = this.keyStore.getKey(LANGUAGE_GROQ_SLOT)
-    if (apiKey === null) {
+
+    const isCustom = isCustomProvider(provider)
+    const storedKey = this.keyStore.getKey(languageProviderKeySlot(provider))
+    if (!isCustom && storedKey === null) {
       return null
     }
+
+    const saved = settings.configs[provider]
+    const baseUrl = saved?.baseUrl ?? settings.baseUrl
+    if (isCustom && !(baseUrl && baseUrl.trim())) {
+      return null
+    }
+
+    const model = (saved?.model || settings.model).trim() || getDefaultLanguageModel(provider)
+    const customApiFormat = saved?.customApiFormat ?? settings.customApiFormat
+    const acceptsImages =
+      typeof saved?.acceptsImages === 'boolean'
+        ? saved.acceptsImages
+        : settings.acceptsImages
+    const customName = isCustomLanguageProviderId(provider)
+      ? settings.customApiEntries.find((entry) => entry.id === provider)?.name
+      : undefined
+    const openRouterMeta =
+      provider === 'openrouter' ? getOpenRouterModelMetadata(model) : null
+
     return {
-      apiKey,
-      model: languageModel.model.trim() || DEFAULT_GROQ_MODEL,
-      visionModel: DEFAULT_VISION_MODEL
+      provider,
+      apiKey: storedKey ?? '',
+      model,
+      visionModel: model,
+      ...(baseUrl ? { baseUrl } : {}),
+      ...(customName ? { customName } : {}),
+      ...(customApiFormat ? { customApiFormat } : {}),
+      ...(typeof acceptsImages === 'boolean' ? { acceptsImages } : {}),
+      ...(openRouterMeta
+        ? {
+            openRouterSupportsTemperature: openRouterMeta.supportsTemperature,
+            openRouterInputModalities: openRouterMeta.inputModalities
+          }
+        : {}),
+      learnedTextOnlyModels: { ...settings.learnedTextOnlyModels }
     }
   }
 
-  async testAndConnectGroq(
-    input: ConnectGroqLanguageModelInput
+  async testAndConnect(
+    input: ConnectLanguageModelInput
   ): Promise<LanguageModelActionResult> {
-    const candidateKey = this.resolveCandidateKey(input)
-    if (candidateKey === null) {
+    const provider = input.provider
+    if (!isLanguageModelProviderId(provider)) {
       return {
         ok: false,
         status: this.getStatus(),
-        error: ERROR_NO_API_KEY
+        error: 'Unsupported language model provider.'
       }
     }
 
-    const targetModel =
-      typeof input.model === 'string' && input.model.trim()
-        ? input.model.trim()
-        : DEFAULT_GROQ_MODEL
+    const current = this.settingsStore.load().languageModel
+    const isDynamicCustom = isCustomLanguageProviderId(provider)
+    const isCustom = isCustomProvider(provider)
+    const existingConfig = current.configs[provider]
+    const existingEntry = isDynamicCustom
+      ? current.customApiEntries.find((entry) => entry.id === provider)
+      : undefined
 
-    const client = new GroqClient(candidateKey, {
-      model: targetModel,
-      fetch: this.fetchImpl
-    })
+    const resolvedCustomName =
+      typeof input.customName === 'string' && input.customName.trim()
+        ? input.customName.trim()
+        : existingEntry?.name ?? ''
+    if (isDynamicCustom && !resolvedCustomName) {
+      return { ok: false, status: this.getStatus(), error: ERROR_CUSTOM_NAME_REQUIRED }
+    }
 
+    const baseUrl =
+      typeof input.baseUrl === 'string'
+        ? input.baseUrl.trim().replace(/\/+$/, '')
+        : existingConfig?.baseUrl ?? (current.provider === provider ? current.baseUrl ?? '' : '')
+    if (isCustom) {
+      if (!baseUrl) {
+        return { ok: false, status: this.getStatus(), error: ERROR_CUSTOM_BASE_URL_REQUIRED }
+      }
+      if (!isValidHttpUrl(baseUrl)) {
+        return { ok: false, status: this.getStatus(), error: ERROR_INVALID_BASE_URL }
+      }
+    }
+
+    const trimmedModel = typeof input.model === 'string' ? input.model.trim() : ''
+    const targetModel = trimmedModel || getDefaultLanguageModel(provider)
+    if (!targetModel) {
+      return { ok: false, status: this.getStatus(), error: ERROR_MODEL_REQUIRED }
+    }
+
+    const candidateKey = this.resolveCandidateKey(provider, input, current)
+    if (!isCustom && !candidateKey) {
+      return { ok: false, status: this.getStatus(), error: ERROR_NO_API_KEY }
+    }
+
+    let testResult: ProviderConnectionTestResult
     try {
-      await client.testConnection()
+      testResult = await testProviderConnection(
+        {
+          provider,
+          apiKey: candidateKey,
+          model: targetModel,
+          ...(isCustom ? { baseUrl } : {}),
+          customApiFormat: input.customApiFormat ?? existingConfig?.customApiFormat,
+          acceptsImages:
+            typeof input.acceptsImages === 'boolean'
+              ? input.acceptsImages
+              : existingConfig?.acceptsImages
+        },
+        this.fetchImpl
+      )
     } catch (error) {
       return {
         ok: false,
         status: this.getStatus(),
-        error: formatGroqConnectionError(error)
+        error: formatProviderConnectionError(error)
       }
     }
 
-    this.keyStore.setKey(LANGUAGE_GROQ_SLOT, candidateKey)
+    const slot = languageProviderKeySlot(provider)
+    if (candidateKey) {
+      this.keyStore.setKey(slot, candidateKey)
+    } else if (isCustom) {
+      this.keyStore.clearKey(slot)
+    }
+
+    const resolvedFormat =
+      testResult.customApiFormat ?? input.customApiFormat ?? existingConfig?.customApiFormat
+    const resolvedAcceptsImages =
+      typeof input.acceptsImages === 'boolean'
+        ? input.acceptsImages
+        : existingConfig?.acceptsImages
+
+    const nextConfigs = snapshotActiveConfig(current)
+    const savedConfig: SavedLanguageProviderConfig = {
+      provider,
+      connected: true,
+      model: targetModel,
+      ...(isCustom && baseUrl ? { baseUrl } : {}),
+      ...(isCustom && resolvedFormat ? { customApiFormat: resolvedFormat } : {}),
+      ...(typeof resolvedAcceptsImages === 'boolean'
+        ? { acceptsImages: resolvedAcceptsImages }
+        : {})
+    }
+    nextConfigs[provider] = savedConfig
+
+    const nextEntries = isDynamicCustom
+      ? upsertCustomApiEntry(current.customApiEntries, provider, resolvedCustomName)
+      : current.customApiEntries
+
+    const nextLearned = { ...current.learnedTextOnlyModels }
+    delete nextLearned[capabilityKey(provider, targetModel)]
+
     this.settingsStore.save({
       languageModel: {
-        provider: 'groq',
+        provider,
         connected: true,
         model: targetModel,
-        visionModel: DEFAULT_VISION_MODEL
+        ...(isCustom && baseUrl ? { baseUrl } : {}),
+        ...(isCustom && resolvedFormat ? { customApiFormat: resolvedFormat } : {}),
+        ...(typeof resolvedAcceptsImages === 'boolean'
+          ? { acceptsImages: resolvedAcceptsImages }
+          : {}),
+        configs: nextConfigs,
+        customApiEntries: nextEntries,
+        learnedTextOnlyModels: nextLearned
       }
     })
 
     const status = this.getStatus()
     this.notify(status)
 
+    const displayName = getLanguageProviderDisplayName(provider, nextEntries)
     return {
       ok: true,
       status,
-      message: `Successfully connected to "${targetModel}"`
+      message: `Successfully connected to "${displayName} - ${targetModel}"`
     }
   }
 
-  async disconnectGroq(): Promise<LanguageModelActionResult> {
-    this.keyStore.clearKey(LANGUAGE_GROQ_SLOT)
+  async testAndConnectGroq(
+    input: ConnectGroqLanguageModelInput
+  ): Promise<LanguageModelActionResult> {
+    return this.testAndConnect({
+      provider: 'groq',
+      apiKey: input.apiKey,
+      model: input.model,
+      reuseSavedGroqKey: input.reuseSavedGroqKey
+    })
+  }
+
+  switchProvider(provider: LanguageModelProviderId): LanguageModelActionResult {
+    if (!isLanguageModelProviderId(provider)) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: 'Unsupported language model provider.'
+      }
+    }
+
     const current = this.settingsStore.load().languageModel
+    const nextConfigs = snapshotActiveConfig(current)
+    const targetConfig = nextConfigs[provider]
+
+    if (!targetConfig || !this.isConfigUsable(provider, targetConfig)) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: 'Provider is not connected.'
+      }
+    }
+
+    const targetModel = targetConfig.model.trim() || getDefaultLanguageModel(provider)
+    const isCustom = isCustomProvider(provider)
+
     this.settingsStore.save({
       languageModel: {
-        provider: 'groq',
-        connected: false,
-        model: current.model.trim() || DEFAULT_GROQ_MODEL,
-        visionModel: DEFAULT_VISION_MODEL
+        provider,
+        connected: true,
+        model: targetModel,
+        ...(isCustom && targetConfig.baseUrl ? { baseUrl: targetConfig.baseUrl } : {}),
+        ...(isCustom && targetConfig.customApiFormat
+          ? { customApiFormat: targetConfig.customApiFormat }
+          : {}),
+        ...(typeof targetConfig.acceptsImages === 'boolean'
+          ? { acceptsImages: targetConfig.acceptsImages }
+          : {}),
+        configs: nextConfigs,
+        customApiEntries: current.customApiEntries,
+        learnedTextOnlyModels: current.learnedTextOnlyModels
       }
     })
+
+    const status = this.getStatus()
+    this.notify(status)
+
+    const displayName = getLanguageProviderDisplayName(provider, current.customApiEntries)
+    return {
+      ok: true,
+      status,
+      message: `Switched to ${displayName}`
+    }
+  }
+
+  async disconnect(
+    input: DisconnectLanguageModelInput
+  ): Promise<LanguageModelActionResult> {
+    const target = input.provider
+    if (!isLanguageModelProviderId(target)) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: 'Unsupported language model provider.'
+      }
+    }
+
+    this.keyStore.clearKey(languageProviderKeySlot(target))
+    const current = this.settingsStore.load().languageModel
+    const nextConfigs = snapshotActiveConfig(current)
+    let nextEntries = [...current.customApiEntries]
+
+    if (isCustomLanguageProviderId(target)) {
+      delete nextConfigs[target]
+      nextEntries = nextEntries.filter((entry) => entry.id !== target)
+    } else {
+      const existing = nextConfigs[target]
+      nextConfigs[target] = {
+        ...(existing ?? {
+          provider: target,
+          model: getDefaultLanguageModel(target)
+        }),
+        provider: target,
+        connected: false
+      }
+    }
+
+    let nextSettings: LanguageModelSettings
+    if (current.provider === target) {
+      const fallback = input.fallbackProvider
+      const fallbackConfig =
+        fallback && fallback !== target && isLanguageModelProviderId(fallback)
+          ? nextConfigs[fallback]
+          : undefined
+
+      if (fallback && fallbackConfig && this.isConfigUsable(fallback, fallbackConfig)) {
+        const isFallbackCustom = isCustomProvider(fallback)
+        nextSettings = {
+          provider: fallback,
+          connected: true,
+          model: fallbackConfig.model.trim() || getDefaultLanguageModel(fallback),
+          ...(isFallbackCustom && fallbackConfig.baseUrl
+            ? { baseUrl: fallbackConfig.baseUrl }
+            : {}),
+          ...(isFallbackCustom && fallbackConfig.customApiFormat
+            ? { customApiFormat: fallbackConfig.customApiFormat }
+            : {}),
+          ...(typeof fallbackConfig.acceptsImages === 'boolean'
+            ? { acceptsImages: fallbackConfig.acceptsImages }
+            : {}),
+          configs: nextConfigs,
+          customApiEntries: nextEntries,
+          learnedTextOnlyModels: current.learnedTextOnlyModels
+        }
+      } else if (isCustomLanguageProviderId(target)) {
+        const groqModel = nextConfigs.groq?.model || getDefaultLanguageModel('groq')
+        nextSettings = {
+          provider: 'groq',
+          connected: false,
+          model: groqModel,
+          configs: nextConfigs,
+          customApiEntries: nextEntries,
+          learnedTextOnlyModels: current.learnedTextOnlyModels
+        }
+      } else {
+        const existingTarget = nextConfigs[target]
+        nextSettings = {
+          provider: target,
+          connected: false,
+          model: existingTarget?.model || current.model.trim() || getDefaultLanguageModel(target),
+          ...(existingTarget?.baseUrl ? { baseUrl: existingTarget.baseUrl } : {}),
+          ...(existingTarget?.customApiFormat
+            ? { customApiFormat: existingTarget.customApiFormat }
+            : {}),
+          ...(typeof existingTarget?.acceptsImages === 'boolean'
+            ? { acceptsImages: existingTarget.acceptsImages }
+            : {}),
+          configs: nextConfigs,
+          customApiEntries: nextEntries,
+          learnedTextOnlyModels: current.learnedTextOnlyModels
+        }
+      }
+    } else {
+      nextSettings = {
+        ...current,
+        configs: nextConfigs,
+        customApiEntries: nextEntries
+      }
+    }
+
+    this.settingsStore.save({ languageModel: nextSettings })
 
     const status = this.getStatus()
     this.notify(status)
@@ -217,23 +501,146 @@ export class LanguageModelService {
     }
   }
 
-  private resolveCandidateKey(input: ConnectGroqLanguageModelInput): string | null {
+  async disconnectGroq(): Promise<LanguageModelActionResult> {
+    return this.disconnect({ provider: 'groq' })
+  }
+
+  learnTextOnlyModel(provider: LanguageModelProviderId, model: string): void {
+    const trimmedModel = typeof model === 'string' ? model.trim() : ''
+    if (!provider || !trimmedModel || provider === 'gemini' || provider === 'anthropic') {
+      return
+    }
+    const current = this.settingsStore.load().languageModel
+    if (isLearnedTextOnly(current.learnedTextOnlyModels, provider, trimmedModel)) {
+      return
+    }
+    const key = capabilityKey(provider, trimmedModel)
+    this.settingsStore.save({
+      languageModel: {
+        ...current,
+        learnedTextOnlyModels: {
+          ...current.learnedTextOnlyModels,
+          [key]: Date.now()
+        }
+      }
+    })
+    this.notify(this.getStatus())
+  }
+
+  async fetchOpenRouterModels(forceRefresh = false): Promise<FetchOpenRouterModelsResult> {
+    try {
+      const models = await fetchOpenRouterModelsFromApi(this.fetchImpl, { forceRefresh })
+      return { ok: true, models }
+    } catch (error) {
+      return {
+        ok: false,
+        models: getCatalogModelsForProvider('openrouter'),
+        error: formatProviderConnectionError(error)
+      }
+    }
+  }
+
+  private buildProvidersStatusMap(
+    settings: LanguageModelSettings
+  ): Record<string, LanguageProviderStatusEntry> {
+    const map: Record<string, LanguageProviderStatusEntry> = {}
+
+    const addEntry = (id: LanguageModelProviderId, customName?: string): void => {
+      const saved =
+        settings.configs[id] ??
+        (settings.provider === id
+          ? {
+              provider: id,
+              connected: settings.connected,
+              model: settings.model,
+              ...(settings.baseUrl ? { baseUrl: settings.baseUrl } : {}),
+              ...(settings.customApiFormat
+                ? { customApiFormat: settings.customApiFormat }
+                : {}),
+              ...(typeof settings.acceptsImages === 'boolean'
+                ? { acceptsImages: settings.acceptsImages }
+                : {})
+            }
+          : undefined)
+
+      const storedKey = this.keyStore.getKey(languageProviderKeySlot(id))
+      const isCustom = isCustomProvider(id)
+      const baseUrl = saved?.baseUrl
+      const connected = isCustom
+        ? Boolean(saved?.connected === true && baseUrl && baseUrl.trim())
+        : Boolean(saved?.connected === true && storedKey !== null)
+
+      map[id] = {
+        provider: id,
+        connected,
+        model: saved?.model?.trim() || getDefaultLanguageModel(id),
+        maskedKey: connected && storedKey !== null ? maskApiKey(storedKey) : null,
+        hasSavedKey: storedKey !== null,
+        ...(baseUrl ? { baseUrl } : {}),
+        ...(customName ? { customName } : {}),
+        ...(saved?.customApiFormat ? { customApiFormat: saved.customApiFormat } : {}),
+        ...(typeof saved?.acceptsImages === 'boolean'
+          ? { acceptsImages: saved.acceptsImages }
+          : {})
+      }
+    }
+
+    for (const id of BUILT_IN_LANGUAGE_PROVIDER_IDS) {
+      addEntry(id)
+    }
+
+    for (const entry of settings.customApiEntries) {
+      addEntry(entry.id, entry.name)
+    }
+
+    if (isCustomLanguageProviderId(settings.provider) && !(settings.provider in map)) {
+      addEntry(settings.provider, 'Custom API')
+    }
+
+    return map
+  }
+
+  private isConfigUsable(
+    provider: LanguageModelProviderId,
+    config: SavedLanguageProviderConfig
+  ): boolean {
+    if (config.connected !== true) return false
+    if (isCustomProvider(provider)) {
+      return Boolean(config.baseUrl && config.baseUrl.trim())
+    }
+    return this.keyStore.getKey(languageProviderKeySlot(provider)) !== null
+  }
+
+  private resolveCandidateKey(
+    provider: LanguageModelProviderId,
+    input: ConnectLanguageModelInput,
+    current: LanguageModelSettings
+  ): string {
+    const isCustom = isCustomProvider(provider)
+    if (input.removeApiKey === true && isCustom) {
+      return ''
+    }
+
     const explicitKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : ''
     if (explicitKey) {
       return explicitKey
     }
 
-    if (input.reuseSavedGroqKey) {
-      return this.keyStore.findReusableGroqKey(LANGUAGE_GROQ_SLOT)
+    const slot = languageProviderKeySlot(provider)
+    if (provider === 'groq' && input.reuseSavedGroqKey) {
+      return this.keyStore.findReusableGroqKey(slot) ?? ''
     }
 
-    const savedKey = this.keyStore.getKey(LANGUAGE_GROQ_SLOT)
-    const isConnected = this.settingsStore.load().languageModel.connected === true
-    if (isConnected && savedKey !== null) {
+    const existingConfig = current.configs[provider]
+    const wasConnected =
+      existingConfig?.connected === true ||
+      (current.provider === provider && current.connected === true)
+    const savedKey = this.keyStore.getKey(slot)
+    if (wasConnected && savedKey !== null) {
       return savedKey
     }
 
-    return null
+    return ''
   }
 
   private notify(status: LanguageModelStatus): void {
