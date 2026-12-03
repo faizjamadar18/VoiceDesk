@@ -245,3 +245,287 @@ let openRouterModelsCacheTime = 0
 let openRouterModalitiesCache: Record<string, string[]> = {}
 let openRouterParamsCache: Record<string, Set<string>> = {}
 
+export function clearOpenRouterModelsCache(): void {
+  openRouterModelsCache = null
+  openRouterModelsCacheTime = 0
+  openRouterModalitiesCache = {}
+  openRouterParamsCache = {}
+}
+
+export function clearProviderLatches(): void {
+  REASONING_EFFORT_UNSUPPORTED.clear()
+  deepSeekThinkingUnsupported = false
+}
+
+export function getCachedOpenRouterModels(): LanguageModelOption[] | null {
+  if (!openRouterModelsCache) return null
+  return openRouterModelsCache.map((item) => ({ ...item }))
+}
+
+export function getOpenRouterModelMetadata(modelId: string): OpenRouterModelMetadata | null {
+  const modalities = openRouterModalitiesCache[modelId] ?? null
+  const params = openRouterParamsCache[modelId]
+  if (!modalities && !params) return null
+  return {
+    inputModalities: modalities ? [...modalities] : null,
+    supportsTemperature: params
+      ? params.has('temperature')
+      : openRouterFallbackSupportsTemperature(modelId)
+  }
+}
+
+function openRouterFallbackSupportsTemperature(model: string): boolean {
+  return !/(^|\/)(gpt-5|o1|o3|o4)(\b|[-.])/i.test(model)
+}
+
+export function openRouterSupportsTemperature(
+  model: string,
+  explicitOverride?: boolean
+): boolean {
+  if (typeof explicitOverride === 'boolean') return explicitOverride
+  if (!model) return true
+  const params = openRouterParamsCache[model]
+  return params ? params.has('temperature') : openRouterFallbackSupportsTemperature(model)
+}
+
+export function isOpenAIResponsesOnly(model: string): boolean {
+  return typeof model === 'string' && /^gpt-5(\.\d+)?-pro\b/.test(model.toLowerCase())
+}
+
+export function getOpenAIReasoningEffort(
+  model: string
+): 'none' | 'minimal' | 'low' | 'medium' | 'high' | null {
+  if (!model || typeof model !== 'string') return null
+  const lower = model.toLowerCase()
+  if (lower.startsWith('gpt-5')) {
+    const match = lower.match(/^gpt-5\.(\d+)/)
+    const minor = match ? parseInt(match[1], 10) : -1
+    if (/-pro\b/.test(lower)) {
+      return minor === -1 ? 'high' : 'medium'
+    }
+    return minor >= 4 ? 'none' : 'minimal'
+  }
+  if (lower.startsWith('gpt-6')) {
+    return lower.startsWith('gpt-6-astra') ? 'low' : 'none'
+  }
+  if (lower.startsWith('o1') || lower.startsWith('o3') || lower.startsWith('o4')) {
+    return 'low'
+  }
+  return null
+}
+
+export function openAISupportsTemperature(model: string): boolean {
+  if (!model || typeof model !== 'string') return true
+  if (!/^gpt-6/i.test(model)) return true
+  return getOpenAIReasoningEffort(model) === 'none'
+}
+
+export function isGemini3(model: string): boolean {
+  return typeof model === 'string' && /gemini-3(\.\d+)?[-.]/i.test(model)
+}
+
+export function getGeminiThinkingConfig(
+  model: string
+): { thinkingLevel: 'low' | 'minimal' } | { thinkingBudget: number } | null {
+  if (!model || typeof model !== 'string') return null
+  const lower = model.toLowerCase()
+  if (isGemini3(model)) {
+    const rejectsMinimal = /-pro\b/.test(lower) || /gemini-3\.8[-.]/.test(lower)
+    return { thinkingLevel: rejectsMinimal ? 'low' : 'minimal' }
+  }
+  if (lower.includes('gemini-2.5-pro')) {
+    return { thinkingBudget: 128 }
+  }
+  if (lower.includes('gemini-2.5-flash') || lower.includes('gemini-2.5-flash-lite')) {
+    return { thinkingBudget: 0 }
+  }
+  return null
+}
+
+export function getGeminiTemperature(model: string): number | null {
+  return isGemini3(model) ? null : 0.7
+}
+
+export function sanitizeGeminiSchema(schema: unknown): Record<string, unknown> {
+  if (!isRecord(schema)) return { type: 'object' }
+  const out: Record<string, unknown> = {}
+  if (typeof schema.type === 'string') out.type = schema.type.toLowerCase()
+  if (typeof schema.description === 'string') out.description = schema.description
+  if (Array.isArray(schema.enum)) out.enum = schema.enum.filter((val) => val !== null)
+  if (typeof schema.format === 'string') out.format = schema.format
+
+  if (out.type === 'object' || schema.properties) {
+    out.type = 'object'
+    const propsOut: Record<string, unknown> = {}
+    const rawProps = isRecord(schema.properties) ? schema.properties : {}
+    for (const [key, value] of Object.entries(rawProps)) {
+      propsOut[key] = sanitizeGeminiSchema(value)
+    }
+    out.properties = propsOut
+    if (Array.isArray(schema.required)) {
+      out.required = schema.required.slice()
+    }
+  }
+
+  if (out.type === 'array' || schema.items) {
+    out.type = 'array'
+    out.items = sanitizeGeminiSchema(schema.items || {})
+  }
+  return out
+}
+
+export function flattenMistralContent(content: unknown): unknown {
+  if (!Array.isArray(content)) return content
+  return content
+    .filter(
+      (part): part is { type: string; text: string } =>
+        isRecord(part) && part.type === 'text' && typeof part.text === 'string'
+    )
+    .map((part) => part.text)
+    .join('')
+}
+
+export function isValidCustomApiEnvelope(res: unknown): boolean {
+  if (!isRecord(res)) return false
+  const firstChoice = Array.isArray(res.choices) ? res.choices[0] : null
+  if (isRecord(firstChoice) && isRecord(firstChoice.message)) {
+    return true
+  }
+  return Array.isArray(res.output) && res.object === 'response'
+}
+
+export function extractCustomApiContent(res: unknown): string | null {
+  if (!isRecord(res)) return null
+  if (Array.isArray(res.choices) && isRecord(res.choices[0])) {
+    const message = res.choices[0].message
+    if (isRecord(message) && message.content != null) {
+      const normalized = flattenMistralContent(message.content)
+      if (typeof normalized === 'string') return normalized
+    }
+  }
+  if (Array.isArray(res.output)) {
+    for (const item of res.output) {
+      if (isRecord(item) && item.type === 'message' && Array.isArray(item.content)) {
+        const textBlock = item.content.find(
+          (block): block is { type: string; text: string } =>
+            isRecord(block) && block.type === 'output_text' && typeof block.text === 'string'
+        )
+        if (textBlock) return textBlock.text
+      }
+    }
+  }
+  if (typeof res.text === 'string') return res.text
+  if (typeof res.content === 'string') return res.content
+  return null
+}
+
+export function isReasoningOnlyResponse(res: unknown): boolean {
+  if (!isRecord(res)) return false
+  const firstChoice = Array.isArray(res.choices) ? res.choices[0] : null
+  const msg = isRecord(firstChoice) && isRecord(firstChoice.message) ? firstChoice.message : null
+  if (msg && msg.content == null && typeof (msg.reasoning_content ?? msg.reasoning) === 'string') {
+    return true
+  }
+  if (Array.isArray(res.output) && res.output.length > 0) {
+    return res.output.every((item) => isRecord(item) && item.type === 'reasoning')
+  }
+  return false
+}
+
+export function isImageRejectionError(error: unknown): boolean {
+  if (!error) return false
+  let combined = ''
+  if (typeof error === 'string') {
+    combined = error
+  } else if (typeof error === 'object') {
+    const err = error as Record<string, unknown>
+    const response = isRecord(err.response) ? err.response : null
+    const nestedErr = isRecord(err.error) ? err.error : null
+    const parts: string[] = []
+    if (typeof err.message === 'string') parts.push(err.message)
+    if (typeof err.bodyText === 'string') parts.push(err.bodyText)
+    if (nestedErr && typeof nestedErr.message === 'string') parts.push(nestedErr.message)
+    if (response && response.data !== undefined) {
+      try {
+        parts.push(JSON.stringify(response.data))
+      } catch {
+        // ignore unserializable response data
+      }
+    }
+    if (nestedErr) {
+      try {
+        parts.push(JSON.stringify(nestedErr))
+      } catch {
+        // ignore
+      }
+    }
+    combined = parts.filter(Boolean).join(' ')
+  }
+  return IMAGE_REJECTION_RE.test(combined)
+}
+
+export function shouldRetryWithoutImages(error: unknown): boolean {
+  if (!error) return false
+  if (isImageRejectionError(error)) return true
+  const errObj = typeof error === 'object' ? (error as Record<string, unknown>) : null
+  const response = errObj && isRecord(errObj.response) ? errObj.response : null
+  const nestedErr = errObj && isRecord(errObj.error) ? errObj.error : null
+  const status = Number(
+    errObj?.status ?? errObj?.statusCode ?? response?.status ?? nestedErr?.status
+  )
+  if ([400, 413, 415, 422].includes(status)) return true
+  const message = String(errObj?.message ?? error ?? '')
+  return /(?:HTTP|status(?: code)?)\s*(400|413|415|422)\b|^\s*(400|413|415|422)\b/i.test(message)
+}
+
+export function formatProviderConnectionError(error: unknown): string {
+  const rawMessage = error instanceof Error ? error.message : String(error ?? '')
+  const cleaned = rawMessage
+    .replace(/^\[GoogleGenerativeAI Error\]:\s*/i, '')
+    .replace(/^Error fetching from \S+:\s*/i, '')
+    .trim()
+
+  const status =
+    typeof error === 'object' && error !== null && 'status' in error
+      ? (error as { status?: unknown }).status
+      : undefined
+  const lower = cleaned.toLowerCase()
+
+  if (
+    error instanceof ProviderQuotaError ||
+    status === 429 ||
+    cleaned.includes('429') ||
+    lower.includes('quota') ||
+    lower.includes('rate limit') ||
+    /rate.?limit|billing|exceeded|\b429\b/i.test(cleaned)
+  ) {
+    return ERROR_QUOTA
+  }
+
+  if (
+    status === 401 ||
+    cleaned.includes('401') ||
+    lower.includes('api key') ||
+    lower.includes('unauthorized')
+  ) {
+    return ERROR_INVALID_KEY
+  }
+
+  const isLegacyUntypedGroqError =
+    error instanceof Error && error.name === 'GroqError' && status === undefined
+  const isProviderNetworkError =
+    error instanceof ProviderRequestError && error.isNetworkError
+  if (
+    isProviderNetworkError ||
+    isLegacyUntypedGroqError ||
+    /fetch failed|failed to fetch|network|connection error|socket hang up|timed out|timeout|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|certificate/i.test(
+      cleaned
+    )
+  ) {
+    return ERROR_NETWORK
+  }
+
+  if (!cleaned) return 'Connection failed'
+  return cleaned.length > 300 ? `${cleaned.slice(0, 300)}...` : cleaned
+}
+
