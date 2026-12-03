@@ -942,12 +942,46 @@ export function SpeechModelsIcon({ className, width, height, size = 20, style }:
       className={className}
       aria-hidden="true"
     >
-      <path d="M2 10v3" />
-      <path d="M6 6v11" />
-      <path d="M10 3v18" />
-      <path d="M14 8v7" />
-      <path d="M18 5v13" />
-      <path d="M22 10v3" />
+      <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+      <path d="m3.3 7 8.7 5 8.7-5" />
+      <path d="M12 22V12" />
+    </svg>
+  )
+}
+
+export function LanguageModelsIcon({ className, width, height, size = 20, style }: DashboardIconProps): JSX.Element {
+  const w = width ?? size
+  const h = height ?? size
+  return (
+    <svg
+      width={w}
+      height={h}
+      style={style}
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      <path
+        d="M12.5 4.5H6.5A3.5 3.5 0 0 0 3 8v11.6a.55.55 0 0 0 .94.39L7.5 17.5h9a3.5 3.5 0 0 0 3.5-3.5v-2"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M7.5 9h6M7.5 13h4"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <g transform="translate(-0.5, 0.5)">
+        <path
+          d="M19.7898 1.25884C19.7731 1.11151 19.6486 1.00015 19.5003 1C19.352 0.999849 19.2272 1.11096 19.2103 1.25825C19.0998 2.21602 18.8134 2.8895 18.3515 3.35146C17.8895 3.81343 17.216 4.09979 16.2582 4.21025C16.111 4.22724 15.9998 4.35203 16 4.5003C16.0002 4.64857 16.1115 4.77313 16.2588 4.78981C17.2008 4.89651 17.8886 5.18275 18.3615 5.64713C18.8327 6.10977 19.125 6.7831 19.2095 7.73414C19.2229 7.88476 19.3491 8.00017 19.5003 8C19.6515 7.99983 19.7775 7.88413 19.7906 7.73349C19.8716 6.79809 20.1636 6.11059 20.6371 5.6371C21.1106 5.16361 21.7981 4.87155 22.7335 4.79058C22.8841 4.77754 22.9998 4.65154 23 4.50033C23.0002 4.34912 22.8848 4.22286 22.7341 4.20948C21.7831 4.125 21.1098 3.83266 20.6471 3.36151C20.1827 2.88857 19.8965 2.20078 19.7898 1.25884Z"
+          fill="currentColor"
+        />
+      </g>
     </svg>
   )
 }
