@@ -6,6 +6,19 @@
  * disk or logs.
  */
 
+import {
+  getDefaultLanguageModel,
+  type LanguageModelProviderId
+} from '../../shared/types'
+import {
+  completeProviderVision,
+  formatProviderConnectionError,
+  ProviderQuotaError,
+  ProviderRequestError,
+  ProviderVisionUnsupportedError,
+  type ProviderRuntimeConfig
+} from '../language-providers'
+
 export const DEFAULT_GROQ_BASE_URL = 'https://api.groq.com/openai/v1'
 export const DEFAULT_VISION_MODEL = 'qwen/qwen3.8-27b'
 export const GROQ_VISION_TIMEOUT_SECONDS = 30.0
@@ -52,6 +65,13 @@ export class VisionProviderError extends VisionError {
   constructor(message: string, options: { status?: number } = {}) {
     super(message, options)
     this.name = 'VisionProviderError'
+  }
+}
+
+export class VisionUnsupportedError extends VisionError {
+  constructor(message: string, options: { status?: number } = {}) {
+    super(message, options)
+    this.name = 'VisionUnsupportedError'
   }
 }
 
