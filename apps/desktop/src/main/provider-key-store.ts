@@ -10,15 +10,32 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
+import {
+  isCustomLanguageProviderId,
+  type BuiltInLanguageProviderId,
+  type CustomLanguageProviderId,
+  type LanguageModelProviderId
+} from '../shared/types'
 
 export const PROVIDER_KEY_SLOTS = [
   'speech:whisper-large-v3-turbo-groq',
   'speech:whisper-large-v3-groq',
   'speech:custom-server',
-  'language:groq'
+  'language:openai',
+  'language:anthropic',
+  'language:groq',
+  'language:gemini',
+  'language:deepseek',
+  'language:openrouter',
+  'language:mistral',
+  'language:custom'
 ] as const
 
-export type ProviderKeySlot = (typeof PROVIDER_KEY_SLOTS)[number]
+export type StaticProviderKeySlot = (typeof PROVIDER_KEY_SLOTS)[number]
+export type BuiltInLanguageKeySlot = `language:${BuiltInLanguageProviderId}`
+export type CustomLanguageKeySlot = `language:${CustomLanguageProviderId}`
+export type LanguageKeySlot = BuiltInLanguageKeySlot | CustomLanguageKeySlot
+export type ProviderKeySlot = StaticProviderKeySlot | CustomLanguageKeySlot
 
 export const ENCRYPTED_VALUE_PREFIX = 'enc:'
 const PLAIN_VALUE_PREFIX = 'plain:'
