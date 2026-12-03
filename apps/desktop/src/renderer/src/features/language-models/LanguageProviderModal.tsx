@@ -260,3 +260,117 @@ export function LanguageProviderModal({
     setError(null)
   }
 
+  const handleSubmit = async (event: FormEvent): Promise<void> => {
+    event.preventDefault()
+    if (busy || confirmingDisconnect) return
+    setError(null)
+
+    const trimmedKey = apiKey.trim()
+    if (!isCustom && !isProviderConnected && !trimmedKey && !reuseSavedKey) {
+      setError('Please enter an API key')
+      return
+    }
+    if (!isCustom && isCustomModelActive && !model.trim()) {
+      setError('Enter a model ID')
+      return
+    }
+    if (isDynamicCustom && !customName.trim()) {
+      setError('Name is required for custom API')
+      return
+    }
+    if (isCustom && !baseUrl.trim()) {
+      setError('Base URL is required for custom API')
+      return
+    }
+    if (isCustom && !isValidHttpUrl(baseUrl.trim())) {
+      setError('Enter a valid http:// or https:// Base URL.')
+      return
+    }
+
+    const targetModel = model.trim() || defaultModel
+    if (!targetModel) {
+      setError('Enter a model ID')
+      return
+    }
+
+    const payload: ConnectLanguageModelInput = {
+      provider: providerId,
+      apiKey: trimmedKey || undefined,
+      model: targetModel,
+      ...(isCustom ? { baseUrl: baseUrl.trim(), acceptsImages } : {}),
+      ...(isDynamicCustom ? { customName: customName.trim() } : {}),
+      ...(isCustom && clearSavedApiKey && !trimmedKey ? { removeApiKey: true } : {}),
+      ...(providerId === 'groq' && reuseSavedKey ? { reuseSavedGroqKey: true } : {})
+    }
+
+    setIsConnecting(true)
+    try {
+      const result: LanguageModelActionResult | undefined =
+        await window.kestrel?.connectLanguageModel?.(payload)
+
+      if (!result) {
+        setError('Language model controls are unavailable.')
+        return
+      }
+      if (!result.ok) {
+        setError(result.error ?? `Failed to connect ${displayName}.`)
+        return
+      }
+
+      const connectedModel = result.status.model || targetModel
+      const toastMsg =
+        result.message || `Successfully connected to "${displayName} - ${connectedModel}"`
+      onConnected(result.status, toastMsg)
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to connect ${displayName}.`)
+    } finally {
+      setIsConnecting(false)
+    }
+  }
+
+  const handleConfirmDisconnect = async (): Promise<void> => {
+    if (busy) return
+    setError(null)
+    setIsDisconnecting(true)
+    try {
+      const result = await window.kestrel?.disconnectLanguageModel?.({
+        provider: providerId,
+        fallbackProvider: isActiveProvider ? selectedFallback : undefined
+      })
+      if (!result) {
+        setError('Language model controls are unavailable.')
+        return
+      }
+      if (!result.ok) {
+        setError(result.error ?? `Failed to disconnect ${displayName}.`)
+        return
+      }
+
+      const fallbackName = selectedFallback
+        ? fallbackOptions.find((item) => item.id === selectedFallback)?.name
+        : undefined
+      const toastMsg =
+        result.message ??
+        (isActiveProvider && fallbackName ? `Switched to ${fallbackName}` : null)
+      onDisconnected(result.status, toastMsg)
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to disconnect ${displayName}.`)
+    } finally {
+      setIsDisconnecting(false)
+    }
+  }
+
+  return (
+    <ModelModalShell
+      isOpen={isOpen}
+      title={modalTitle}
+      subtitle={modalSubtitle}
+      logoProvider={logoProvider}
+      logoAlt={displayName}
+      onClose={onClose}
+      isDarkMode={isDarkMode}
+      portal={portal}
+      disableClose={busy}
+    >
