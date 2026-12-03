@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { clearProviderLatches } from '../language-providers'
 import {
   DEFAULT_GROQ_BASE_URL,
   DEFAULT_GROQ_MODEL,
@@ -8,6 +9,7 @@ import {
   GroqClient,
   GroqError,
   GroqQuotaError,
+  ProviderLlmClient,
   ResilientLlmClient,
   contentFromResponse,
   formatLocalTimestamp,
@@ -75,6 +77,7 @@ function spec(name: string, description = 'Launch an app'): ToolSpec {
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
+  clearProviderLatches()
 })
 
 describe('toolCallsFromResponse', () => {
