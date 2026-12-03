@@ -756,8 +756,24 @@ export function registerLanguageModelIpc(
   getWindows: () => Array<WebContentsWindowLike | null | undefined>
 ): () => void {
   ipcMain.handle(IPC.languageModelGetStatus, () => service.getStatus())
+  ipcMain.handle(IPC.languageModelConnect, (_event, input) =>
+    service.testAndConnect(normalizeConnectInput(input))
+  )
+  ipcMain.handle(IPC.languageModelSwitch, (_event, provider) =>
+    service.switchProvider(
+      isLanguageModelProviderId(provider)
+        ? provider
+        : ('invalid' as LanguageModelProviderId)
+    )
+  )
+  ipcMain.handle(IPC.languageModelDisconnect, (_event, input) =>
+    service.disconnect(normalizeDisconnectInput(input))
+  )
+  ipcMain.handle(IPC.languageModelFetchOpenRouterModels, (_event, forceRefresh) =>
+    service.fetchOpenRouterModels(forceRefresh === true)
+  )
   ipcMain.handle(IPC.languageModelConnectGroq, (_event, input) =>
-    service.testAndConnectGroq(normalizeConnectInput(input))
+    service.testAndConnectGroq(normalizeConnectGroqInput(input))
   )
   ipcMain.handle(IPC.languageModelDisconnectGroq, () => service.disconnectGroq())
 
