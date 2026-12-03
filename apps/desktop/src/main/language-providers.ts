@@ -1485,3 +1485,356 @@ async function executeCustomProviderRequest(
   })
 }
 
+async function executeWithReasoningEffortLatch(
+  provider: 'groq' | 'mistral',
+  model: string,
+  fn: (includeReasoningEffort: boolean) => Promise<ProviderToolChoiceResult>
+): Promise<ProviderToolChoiceResult> {
+  const key = `${provider}:${model}`
+  const latched = REASONING_EFFORT_UNSUPPORTED.has(key)
+  try {
+    return await fn(!latched)
+  } catch (error) {
+    if (latched || !isReasoningEffortRejection(error)) throw error
+    REASONING_EFFORT_UNSUPPORTED.add(key)
+    return await fn(false)
+  }
+}
+
+function reasoningEffortParams(
+  provider: 'groq' | 'mistral',
+  model: string
+): Record<string, string> {
+  if (!model) return {}
+  const key = `${provider}:${model}`
+  if (REASONING_EFFORT_UNSUPPORTED.has(key)) return {}
+  const lower = model.toLowerCase()
+  if (provider === 'groq') {
+    if (lower.includes('gpt-oss')) return { reasoning_effort: 'low' }
+    if (/qwen3/.test(lower)) return { reasoning_effort: 'none' }
+    return {}
+  }
+  if (/^(mistral-(small|medium|large)|magistral)/.test(lower)) {
+    return { reasoning_effort: 'none' }
+  }
+  return {}
+}
+
+function isReasoningEffortRejection(error: unknown): boolean {
+  if (!(error instanceof ProviderRequestError)) return false
+  if (error.status !== 400 && error.status !== 422) return false
+  return `${error.message} ${error.bodyText ?? ''}`.toLowerCase().includes('reasoning_effort')
+}
+
+function isThinkingParamRejection(error: unknown): boolean {
+  if (!(error instanceof ProviderRequestError)) return false
+  if (error.status !== 400 && error.status !== 422) return false
+  return `${error.message} ${error.bodyText ?? ''}`.toLowerCase().includes('thinking')
+}
+
+function buildOpenAIMessages(
+  req: UnifiedRequestParams,
+  stringUserWhenNoImages: boolean,
+  alwaysWrapCustomText = false
+): Array<Record<string, unknown>> {
+  const userContent =
+    req.images.length > 0
+      ? [
+          { type: 'text', text: req.userPrompt },
+          ...req.images.map((img) => ({
+            type: 'image_url',
+            image_url: {
+              url: `data:${img.mimeType};base64,${img.base64}`,
+              detail: 'high'
+            }
+          }))
+        ]
+      : stringUserWhenNoImages && !alwaysWrapCustomText
+        ? req.userPrompt
+        : req.tools.length > 0 && !alwaysWrapCustomText
+          ? req.userPrompt
+          : [{ type: 'text', text: req.userPrompt }]
+
+  return [
+    { role: 'system', content: req.systemPrompt },
+    ...req.history.map((turn) => ({ role: turn.role, content: turn.content })),
+    { role: 'user', content: userContent }
+  ]
+}
+
+interface ParseOpenAIOptions {
+  nameMap: ToolNameMap | null
+  knownNames: Set<string>
+  hasTools: boolean
+  unboundedOutput?: boolean
+  requireNonEmptyText?: boolean
+  includeReasoningInEmptyError?: boolean
+}
+
+function parseOpenAICompatibleResponse(
+  providerLabel: string,
+  model: string,
+  data: unknown,
+  options: ParseOpenAIOptions
+): ProviderToolChoiceResult {
+  if (!isRecord(data) || !Array.isArray(data.choices) || data.choices.length === 0) {
+    throw new ProviderRequestError(`${providerLabel} response did not include any choices.`)
+  }
+  const choice = isRecord(data.choices[0]) ? data.choices[0] : {}
+  const finishReason = typeof choice.finish_reason === 'string' ? choice.finish_reason : null
+  if (options.unboundedOutput && finishReason === 'length') {
+    throw outputTruncatedError(providerLabel, model)
+  }
+
+  const message = isRecord(choice.message) ? choice.message : null
+  if (!message) {
+    throw new ProviderRequestError(`${providerLabel} response choice had no message object.`)
+  }
+
+  const rawContent = flattenMistralContent(message.content)
+  const contentStr = typeof rawContent === 'string' ? rawContent : null
+  const nativeCalls = parseOpenAINativeToolCalls(message.tool_calls, options.nameMap)
+
+  if (nativeCalls.length > 0) {
+    return {
+      calls: nativeCalls,
+      content: contentStr && contentStr.trim() ? contentStr : null
+    }
+  }
+
+  if (options.hasTools && contentStr) {
+    const legacyCalls = parseLegacyToolCalls(contentStr, options.nameMap, options.knownNames)
+    if (legacyCalls.length > 0) {
+      return { calls: legacyCalls, content: null }
+    }
+  }
+
+  if (options.requireNonEmptyText && (contentStr == null || contentStr.trim() === '')) {
+    const reasoning = message.reasoning_content ?? message.reasoning
+    const hasReasoning = typeof reasoning === 'string' && reasoning.trim() !== ''
+    const suffix =
+      options.includeReasoningInEmptyError && hasReasoning
+        ? '; the entire response was reasoning output'
+        : ''
+    throw new ProviderRequestError(
+      `${providerLabel} returned no content (finish_reason: ${finishReason || 'unknown'}${suffix}).`
+    )
+  }
+
+  return {
+    calls: [],
+    content: contentStr
+  }
+}
+
+function parseCustomCompletionsResponse(
+  data: unknown,
+  options: { nameMap: ToolNameMap | null; knownNames: Set<string>; hasTools: boolean }
+): ProviderToolChoiceResult {
+  if (!isRecord(data)) {
+    throw new ProviderRequestError('Unexpected response structure from custom API')
+  }
+
+  const firstChoice = Array.isArray(data.choices) && isRecord(data.choices[0]) ? data.choices[0] : null
+  const message = firstChoice && isRecord(firstChoice.message) ? firstChoice.message : null
+  const nativeCalls = message
+    ? parseOpenAINativeToolCalls(message.tool_calls, options.nameMap)
+    : []
+
+  if (nativeCalls.length > 0) {
+    const text = extractCustomApiContent(data)
+    return {
+      calls: nativeCalls,
+      content: text && text.trim() ? text : null
+    }
+  }
+
+  const extracted = extractCustomApiContent(data)
+  if (extracted == null) {
+    if (isReasoningOnlyResponse(data)) {
+      throw new ProviderRequestError(ERROR_REASONING_BUDGET_EXHAUSTED)
+    }
+    throw new ProviderRequestError('Unexpected response structure from custom API')
+  }
+
+  if (options.hasTools) {
+    const legacyCalls = parseLegacyToolCalls(extracted, options.nameMap, options.knownNames)
+    if (legacyCalls.length > 0) {
+      return { calls: legacyCalls, content: null }
+    }
+  }
+
+  return {
+    calls: [],
+    content: extracted
+  }
+}
+
+function parseResponsesApiOutput(
+  provider: string,
+  model: string,
+  data: unknown,
+  options: {
+    nameMap: ToolNameMap | null
+    knownNames: Set<string>
+    hasTools: boolean
+    unboundedOutput?: boolean
+    customReasoningCheck?: boolean
+  }
+): ProviderToolChoiceResult {
+  if (!isRecord(data)) {
+    throw new ProviderRequestError('OpenAI response was not a JSON object.')
+  }
+  if (data.status === 'failed') {
+    const errObj = isRecord(data.error) ? data.error : null
+    const errMsg = errObj && typeof errObj.message === 'string' ? errObj.message : 'response failed'
+    throw new ProviderRequestError(`OpenAI could not finish the answer: ${errMsg}`)
+  }
+  const incompleteDetails = isRecord(data.incomplete_details) ? data.incomplete_details : null
+  if (
+    options.unboundedOutput &&
+    data.status === 'incomplete' &&
+    incompleteDetails?.reason === 'max_output_tokens'
+  ) {
+    throw outputTruncatedError(provider === 'openai' ? 'OpenAI' : 'Custom API', model)
+  }
+
+  const output = Array.isArray(data.output) ? data.output : []
+  const calls: Array<{ name: string; arguments: Record<string, unknown> }> = []
+  const messageTexts: string[] = []
+
+  for (const item of output) {
+    if (!isRecord(item)) continue
+    if (item.type === 'function_call' && typeof item.name === 'string') {
+      const qualified = options.nameMap?.toQualified.get(item.name) ?? item.name
+      calls.push({
+        name: qualified,
+        arguments: parseToolArguments(item.arguments)
+      })
+    } else if (item.type === 'message' && Array.isArray(item.content)) {
+      for (const block of item.content) {
+        if (isRecord(block) && block.type === 'output_text' && typeof block.text === 'string') {
+          messageTexts.push(block.text)
+        }
+      }
+    }
+  }
+
+  const outputText =
+    typeof data.output_text === 'string' && data.output_text.length > 0
+      ? data.output_text
+      : messageTexts.join('')
+
+  if (calls.length > 0) {
+    return {
+      calls,
+      content: outputText.trim() ? outputText : null
+    }
+  }
+
+  if (options.hasTools && outputText) {
+    const legacyCalls = parseLegacyToolCalls(outputText, options.nameMap, options.knownNames)
+    if (legacyCalls.length > 0) {
+      return { calls: legacyCalls, content: null }
+    }
+  }
+
+  if (options.customReasoningCheck && !outputText) {
+    if (isReasoningOnlyResponse(data)) {
+      throw new ProviderRequestError(ERROR_REASONING_BUDGET_EXHAUSTED)
+    }
+    const extracted = extractCustomApiContent(data)
+    if (extracted == null) {
+      throw new ProviderRequestError('Unexpected response structure from custom API')
+    }
+    return { calls: [], content: extracted }
+  }
+
+  return {
+    calls: [],
+    content: outputText
+  }
+}
+
+function parseOpenAINativeToolCalls(
+  rawToolCalls: unknown,
+  nameMap: ToolNameMap | null
+): Array<{ name: string; arguments: Record<string, unknown> }> {
+  if (!Array.isArray(rawToolCalls) || rawToolCalls.length === 0) return []
+  const calls: Array<{ name: string; arguments: Record<string, unknown> }> = []
+  for (const item of rawToolCalls) {
+    if (!isRecord(item) || !isRecord(item.function)) continue
+    const rawName = typeof item.function.name === 'string' ? item.function.name.trim() : ''
+    if (!rawName) continue
+    const qualified = nameMap?.toQualified.get(rawName) ?? rawName
+    calls.push({
+      name: qualified,
+      arguments: parseToolArguments(item.function.arguments)
+    })
+  }
+  return calls
+}
+
+function parseLegacyToolCalls(
+  text: string,
+  nameMap: ToolNameMap | null,
+  knownNames: Set<string>
+): Array<{ name: string; arguments: Record<string, unknown> }> {
+  const trimmed = text.trim()
+  const firstBrace = trimmed.indexOf('{')
+  const lastBrace = trimmed.lastIndexOf('}')
+  if (firstBrace === -1 || lastBrace <= firstBrace) return []
+
+  let parsed: unknown = null
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    try {
+      parsed = JSON.parse(trimmed.slice(firstBrace, lastBrace + 1))
+    } catch {
+      return []
+    }
+  }
+
+  if (!isRecord(parsed) || !Array.isArray(parsed.tool_calls) || parsed.tool_calls.length === 0) {
+    return []
+  }
+
+  const valid = parsed.tool_calls.every(
+    (entry) =>
+      isRecord(entry) &&
+      typeof entry.name === 'string' &&
+      (entry.name.includes('__') ||
+        Boolean(nameMap?.toQualified.has(entry.name)) ||
+        knownNames.has(entry.name))
+  )
+  if (!valid) return []
+
+  return parsed.tool_calls.map((entry) => {
+    const rec = entry as Record<string, unknown>
+    const rawName = String(rec.name)
+    const qualified = nameMap?.toQualified.get(rawName) ?? rawName
+    const argsRaw = rec.arguments !== undefined ? rec.arguments : rec.params
+    return {
+      name: qualified,
+      arguments: parseToolArguments(argsRaw)
+    }
+  })
+}
+
+function parseToolArguments(raw: unknown): Record<string, unknown> {
+  if (isRecord(raw)) return raw
+  if (typeof raw !== 'string' || !raw.trim()) return {}
+  try {
+    const parsed = JSON.parse(raw)
+    return isRecord(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+interface ToolNameMap {
+  toShort: Map<string, string>
+  toQualified: Map<string, string>
+}
+
