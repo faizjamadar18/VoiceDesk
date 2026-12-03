@@ -379,3 +379,169 @@ describe('Google Gemini wire protocol', () => {
   })
 })
 
+describe('Groq, DeepSeek, OpenRouter, Mistral wire protocols', () => {
+  it('latches Groq reasoning_effort rejection on 400/422 and retries without it', async () => {
+    const sentBodies: Array<Record<string, unknown>> = []
+    let attempt = 0
+    const fetchImpl: FetchLike = async (url, init) => {
+      expect(url).toBe('https://api.groq.com/openai/v1/chat/completions')
+      sentBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+      attempt += 1
+      if (attempt === 1) {
+        return jsonResponse(
+          { error: { message: 'Unsupported parameter: reasoning_effort' } },
+          400
+        )
+      }
+      return jsonResponse({ choices: [{ message: { content: 'Cleaned text.' } }] })
+    }
+
+    const first = await completeProviderText(
+      { provider: 'groq', apiKey: 'gsk_1', model: 'openai/gpt-oss-20b' },
+      { systemPrompt: 'sys', userPrompt: 'raw text' },
+      fetchImpl
+    )
+    expect(first).toBe('Cleaned text.')
+    expect(sentBodies[0].reasoning_effort).toBe('low')
+    expect(sentBodies[0].max_tokens).toBe(4096)
+    expect('reasoning_effort' in sentBodies[1]).toBe(false)
+
+    // Subsequent call uses session latch immediately.
+    const second = await completeProviderText(
+      { provider: 'groq', apiKey: 'gsk_1', model: 'openai/gpt-oss-20b' },
+      { systemPrompt: 'sys', userPrompt: 'more text' },
+      fetchImpl
+    )
+    expect(second).toBe('Cleaned text.')
+    expect(sentBodies).toHaveLength(3)
+    expect('reasoning_effort' in sentBodies[2]).toBe(false)
+  })
+
+  it('handles DeepSeek thinking disable + 400 latch and reasoning-only error', async () => {
+    const urls: string[] = []
+    const bodies: Array<Record<string, unknown>> = []
+    let callCount = 0
+    const fetchImpl: FetchLike = async (url, init) => {
+      urls.push(url)
+      bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+      callCount += 1
+      if (callCount === 1) {
+        return jsonResponse({ error: { message: 'Unknown parameter: thinking' } }, 422)
+      }
+      if (callCount === 2) {
+        return jsonResponse({ choices: [{ message: { content: 'OK' } }] })
+      }
+      return jsonResponse({
+        choices: [
+          {
+            finish_reason: 'length',
+            message: { content: '', reasoning_content: 'thought only' }
+          }
+        ]
+      })
+    }
+
+    const ok = await testProviderConnection(
+      { provider: 'deepseek', apiKey: 'sk-ds', model: 'deepseek-flash' },
+      fetchImpl
+    )
+    expect(ok).toEqual({ response: 'OK' })
+    expect(urls[0]).toBe('https://api.deepseek.com/chat/completions')
+    expect(bodies[0].thinking).toEqual({ type: 'disabled' })
+    expect('thinking' in bodies[1]).toBe(false)
+
+    await expect(
+      completeProviderText(
+        { provider: 'deepseek', apiKey: 'sk-ds', model: 'deepseek-v4-pro' },
+        { systemPrompt: 'sys', userPrompt: 'hi' },
+        fetchImpl
+      )
+    ).rejects.toThrow(/the entire response was reasoning output/i)
+  })
+
+  it('fetches and caches OpenRouter models, checks temperature support, and sends attribution headers', async () => {
+    let modelsFetchCount = 0
+    const fetchImpl: FetchLike = async (url, init) => {
+      if (url === 'https://openrouter.ai/api/v1/models') {
+        modelsFetchCount += 1
+        return jsonResponse({
+          data: [
+            {
+              id: 'z-text/model',
+              name: 'Zeta Text',
+              architecture: { input_modalities: ['text'] },
+              supported_parameters: ['max_tokens']
+            },
+            {
+              id: 'a-vision/model',
+              name: 'Alpha Vision',
+              architecture: { input_modalities: ['text', 'image'] },
+              supported_parameters: ['temperature', 'max_tokens']
+            }
+          ]
+        })
+      }
+
+      const headers = init.headers as Record<string, string>
+      expect(headers['HTTP-Referer']).toBe('https://vowen.app')
+      expect(headers['X-Title']).toBe('Vowen')
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>
+      expect(body.provider).toEqual({ sort: 'latency' })
+      expect(body.max_tokens).toBe(16)
+      expect('temperature' in body).toBe(false)
+      return jsonResponse({ choices: [{ message: { content: 'OK' } }] })
+    }
+
+    const models = await fetchOpenRouterModels(fetchImpl)
+    expect(modelsFetchCount).toBe(1)
+    expect(models).toEqual([
+      { id: 'a-vision/model', label: 'Alpha Vision' },
+      { id: 'z-text/model', label: 'Zeta Text', images: false }
+    ])
+    expect(getOpenRouterModelMetadata('z-text/model')).toEqual({
+      inputModalities: ['text'],
+      supportsTemperature: false
+    })
+
+    // Cached on second call within 1h.
+    await fetchOpenRouterModels(fetchImpl)
+    expect(modelsFetchCount).toBe(1)
+
+    await testProviderConnection(
+      { provider: 'openrouter', apiKey: 'sk-or', model: 'z-text/model' },
+      fetchImpl
+    )
+  })
+
+  it('sends Mistral reasoning_effort none and flattens array message content parts', async () => {
+    let sentBody: Record<string, unknown> = {}
+    const fetchImpl: FetchLike = async (url, init) => {
+      expect(url).toBe('https://api.mistral.ai/v1/chat/completions')
+      sentBody = JSON.parse(String(init.body)) as Record<string, unknown>
+      return jsonResponse({
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: {
+              content: [
+                { type: 'thinking', thinking: 'hmm' },
+                { type: 'text', text: 'Hello ' },
+                { type: 'text', text: 'Mistral' }
+              ]
+            }
+          }
+        ]
+      })
+    }
+
+    const text = await completeProviderText(
+      { provider: 'mistral', apiKey: 'sk-mis', model: 'mistral-small-latest' },
+      { systemPrompt: 'sys', userPrompt: 'hi' },
+      fetchImpl
+    )
+
+    expect(sentBody.reasoning_effort).toBe('none')
+    expect(text).toBe('Hello Mistral')
+  })
+})
+
