@@ -5,11 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   GROQ_LANGUAGE_MODELS,
   IPC,
+  OPENROUTER_FALLBACK_MODELS,
   type LanguageModelStatus
 } from '../shared/types'
-import type { FetchLike } from './assistant/groq'
 import { DEFAULT_GROQ_MODEL } from './assistant/groq'
-import { DEFAULT_VISION_MODEL } from './assistant/vision'
+import {
+  clearOpenRouterModelsCache,
+  clearProviderLatches,
+  type FetchLike
+} from './language-providers'
 import {
   LanguageModelService,
   registerLanguageModelIpc,
@@ -52,37 +56,60 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 beforeEach(() => {
   vi.unstubAllEnvs()
+  clearOpenRouterModelsCache()
+  clearProviderLatches()
 })
 
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
   for (const dir of directories.splice(0)) {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(directoryCleanupPath(dir), { recursive: true, force: true })
   }
 })
 
+function directoryCleanupPath(dir: string): string {
+  return dir
+}
+
 describe('LanguageModelService', () => {
-  it('reports disconnected defaults and ignores .env GROQ_API_KEY / KESTREL_GROQ_API_KEY', () => {
+  it('reports disconnected multi-provider defaults and ignores .env GROQ_API_KEY / KESTREL_GROQ_API_KEY', () => {
     vi.stubEnv('GROQ_API_KEY', 'gsk_env_ignored')
     vi.stubEnv('KESTREL_GROQ_API_KEY', 'gsk_kestrel_ignored')
     const { service } = makeHarness()
 
     const status = service.getStatus()
 
-    expect(status).toEqual({
-      provider: 'groq',
+    expect(status.provider).toBe('groq')
+    expect(status.connected).toBe(false)
+    expect(status.model).toBe(DEFAULT_GROQ_MODEL)
+    expect(status.availableModels).toEqual([...GROQ_LANGUAGE_MODELS])
+    expect(status.maskedKey).toBeNull()
+    expect(status.visionModel).toBe(DEFAULT_GROQ_MODEL)
+    expect(status.hasReusableSpeechGroqKey).toBe(false)
+    expect(status.customApiEntries).toEqual([])
+    expect(status.learnedTextOnlyModels).toEqual({})
+    expect(Object.keys(status.providers ?? {})).toEqual([
+      'openai',
+      'anthropic',
+      'groq',
+      'gemini',
+      'deepseek',
+      'openrouter',
+      'mistral',
+      'custom'
+    ])
+    expect(status.providers?.openai).toEqual({
+      provider: 'openai',
       connected: false,
-      model: DEFAULT_GROQ_MODEL,
-      availableModels: [...GROQ_LANGUAGE_MODELS],
+      model: 'gpt-5.4-nano',
       maskedKey: null,
-      visionModel: DEFAULT_VISION_MODEL,
-      hasReusableSpeechGroqKey: false
+      hasSavedKey: false
     })
     expect(service.getActiveConfig()).toBeNull()
   })
 
-  it('requires both settings connected flag and stored language:groq key to be connected', () => {
+  it('requires both settings connected flag and stored key for non-custom providers', () => {
     const { service, settingsStore, keyStore } = makeHarness()
 
     settingsStore.save({
