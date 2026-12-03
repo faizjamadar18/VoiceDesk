@@ -1,3 +1,10 @@
+import {
+  getDefaultLanguageModel,
+  isCustomLanguageProviderId,
+  type CustomApiFormat,
+  type LanguageModelProviderId
+} from '../../shared/types'
+import { completeProviderText, type ProviderRuntimeConfig } from '../language-providers'
 import type { PolishDictionaryEntry, PolishStyle } from './polish'
 import type { WritingContextType, WritingStructure } from './window-context'
 
@@ -201,46 +208,89 @@ export function sanitizePolishOutput(
 }
 
 export interface DynamicGroqPolishConfig {
+  provider?: LanguageModelProviderId
   apiKey: string
   model?: string
+  baseUrl?: string
+  customName?: string
+  customApiFormat?: CustomApiFormat
+  acceptsImages?: boolean
+  openRouterSupportsTemperature?: boolean
+  openRouterInputModalities?: readonly string[] | null
+  learnedTextOnlyModels?: Record<string, number> | null
 }
 
 export interface GroqTranscriptPolisherOptions {
+  provider?: LanguageModelProviderId
   apiKey?: string
   getConfig?: () => DynamicGroqPolishConfig | null
   baseUrl?: string
   model?: string
+  customName?: string
+  customApiFormat?: CustomApiFormat
+  acceptsImages?: boolean
+  openRouterSupportsTemperature?: boolean
+  openRouterInputModalities?: readonly string[] | null
+  learnedTextOnlyModels?: Record<string, number> | null
   fetch?: FetchLike
   timeoutMs?: number
 }
 
+interface ResolvedPolishCredentials {
+  provider?: LanguageModelProviderId
+  apiKey: string
+  model: string
+  baseUrl?: string
+  customName?: string
+  customApiFormat?: CustomApiFormat
+  acceptsImages?: boolean
+  openRouterSupportsTemperature?: boolean
+  openRouterInputModalities?: readonly string[] | null
+  learnedTextOnlyModels?: Record<string, number> | null
+}
+
+function isCustomProvider(provider: string | undefined): boolean {
+  return provider === 'custom' || isCustomLanguageProviderId(provider)
+}
+
 /**
- * Groq-backed dictation cleanup. Every failure returns the original text so a
- * paste is never blocked by polish; only an unusable static constructor input throws.
+ * Language-model-backed dictation cleanup. Every failure returns the original text
+ * so a paste is never blocked by polish; only an unusable static constructor input throws.
  */
 export class GroqTranscriptPolisher implements TranscriptPolisher {
+  private readonly staticProvider?: LanguageModelProviderId
   private readonly staticApiKey: string | null
+  private readonly staticOptions: GroqTranscriptPolisherOptions
   private readonly getConfig?: () => DynamicGroqPolishConfig | null
   private readonly baseUrl: string
+  private readonly hasExplicitBaseUrl: boolean
   private readonly defaultModel: string
+  private readonly hasExplicitModel: boolean
   private readonly fetchImpl: FetchLike
   private readonly timeoutMs: number
 
   constructor(options: GroqTranscriptPolisherOptions) {
+    this.staticOptions = options
+    this.staticProvider = options.provider
+    this.hasExplicitBaseUrl = Boolean(options.baseUrl?.trim())
+    this.hasExplicitModel = Boolean(options.model?.trim())
+    this.baseUrl = (options.baseUrl ?? DEFAULT_POLISH_BASE_URL).replace(/\/+$/, '')
+    this.defaultModel = options.model ?? DEFAULT_POLISH_MODEL
+    this.fetchImpl = options.fetch ?? ((url, init) => globalThis.fetch(url, init))
+    this.timeoutMs = options.timeoutMs ?? POLISH_TIMEOUT_MS
+
     if (options.getConfig) {
       this.getConfig = options.getConfig
       const staticKey = options.apiKey?.trim() ?? ''
       this.staticApiKey = staticKey || null
     } else {
       const apiKey = options.apiKey?.trim() ?? ''
-      if (!apiKey) throw new Error('GroqTranscriptPolisher requires an API key')
-      this.staticApiKey = apiKey
+      const customWithBaseUrl = isCustomProvider(options.provider) && this.hasExplicitBaseUrl
+      if (!apiKey && !customWithBaseUrl) {
+        throw new Error('GroqTranscriptPolisher requires an API key')
+      }
+      this.staticApiKey = apiKey || null
     }
-
-    this.baseUrl = (options.baseUrl ?? DEFAULT_POLISH_BASE_URL).replace(/\/+$/, '')
-    this.defaultModel = options.model ?? DEFAULT_POLISH_MODEL
-    this.fetchImpl = options.fetch ?? ((url, init) => globalThis.fetch(url, init))
-    this.timeoutMs = options.timeoutMs ?? POLISH_TIMEOUT_MS
   }
 
   isConfigured(): boolean {
