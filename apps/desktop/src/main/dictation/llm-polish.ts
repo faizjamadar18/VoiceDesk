@@ -385,15 +385,68 @@ export class GroqTranscriptPolisher implements TranscriptPolisher {
     }
   }
 
-  private resolveCredentials(): { apiKey: string; model: string } | null {
-    if (this.getConfig) {
-      const config = this.getConfig()
-      const apiKey = config?.apiKey.trim() ?? ''
-      if (!apiKey) return null
-      const model = config?.model?.trim() || this.defaultModel
-      return { apiKey, model }
+  private resolveCredentials(): ResolvedPolishCredentials | null {
+    const config = this.getConfig ? this.getConfig() : null
+    if (this.getConfig && !config) return null
+
+    const provider = config?.provider ?? this.staticProvider
+    const custom = isCustomProvider(provider)
+    const apiKey = (config ? config.apiKey : this.staticApiKey ?? '').trim()
+    const baseUrl = (config?.baseUrl ?? (this.hasExplicitBaseUrl ? this.baseUrl : '')).trim()
+
+    if (custom) {
+      if (!baseUrl) return null
+    } else if (!apiKey) {
+      return null
     }
-    if (!this.staticApiKey) return null
-    return { apiKey: this.staticApiKey, model: this.defaultModel }
+
+    const rawModel = config?.model?.trim()
+    let model: string
+    if (rawModel) {
+      model = rawModel
+    } else if (provider) {
+      model = this.hasExplicitModel ? this.defaultModel : getDefaultLanguageModel(provider)
+    } else {
+      model = this.defaultModel
+    }
+
+    return {
+      ...(provider ? { provider } : {}),
+      apiKey,
+      model,
+      ...(baseUrl ? { baseUrl } : {}),
+      ...(config?.customName ?? this.staticOptions.customName
+        ? { customName: config?.customName ?? this.staticOptions.customName }
+        : {}),
+      ...(config?.customApiFormat ?? this.staticOptions.customApiFormat
+        ? { customApiFormat: config?.customApiFormat ?? this.staticOptions.customApiFormat }
+        : {}),
+      ...(typeof (config?.acceptsImages ?? this.staticOptions.acceptsImages) === 'boolean'
+        ? { acceptsImages: config?.acceptsImages ?? this.staticOptions.acceptsImages }
+        : {}),
+      ...(typeof (
+        config?.openRouterSupportsTemperature ?? this.staticOptions.openRouterSupportsTemperature
+      ) === 'boolean'
+        ? {
+            openRouterSupportsTemperature:
+              config?.openRouterSupportsTemperature ??
+              this.staticOptions.openRouterSupportsTemperature
+          }
+        : {}),
+      ...(config?.openRouterInputModalities !== undefined ||
+      this.staticOptions.openRouterInputModalities !== undefined
+        ? {
+            openRouterInputModalities:
+              config?.openRouterInputModalities ?? this.staticOptions.openRouterInputModalities
+          }
+        : {}),
+      ...(config?.learnedTextOnlyModels !== undefined ||
+      this.staticOptions.learnedTextOnlyModels !== undefined
+        ? {
+            learnedTextOnlyModels:
+              config?.learnedTextOnlyModels ?? this.staticOptions.learnedTextOnlyModels
+          }
+        : {})
+    }
   }
 }
