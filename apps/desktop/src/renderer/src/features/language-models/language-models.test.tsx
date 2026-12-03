@@ -1101,7 +1101,7 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
       await Promise.resolve()
     })
     expect(getNodeText(container)).toContain(
-      'Connect Groq with your own API key to power AI polishing, Screen Q&A, and Agent Mode.'
+      'Connect your own API key to power AI polishing, Screen Q&A, and Agent Mode.'
     )
   })
 })
