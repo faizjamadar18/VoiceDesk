@@ -291,7 +291,40 @@ describe('SettingsStore', () => {
     expect(settings.languageModel).toEqual(DEFAULT_SETTINGS.languageModel)
   })
 
-  it('persists valid speech and languageModel non-secret fields and strips any stray secrets', () => {
+  it('migrates legacy Groq languageModel settings into configs.groq and strips visionModel', () => {
+    const { file } = setup()
+    writeFileSync(
+      file,
+      JSON.stringify({
+        languageModel: {
+          provider: 'groq',
+          connected: true,
+          model: 'openai/gpt-oss-120b',
+          visionModel: 'qwen/qwen3.8-27b'
+        }
+      }),
+      'utf8'
+    )
+
+    const loaded = new SettingsStore(file).load()
+    expect(loaded.languageModel).toEqual({
+      provider: 'groq',
+      connected: true,
+      model: 'openai/gpt-oss-120b',
+      configs: {
+        groq: {
+          provider: 'groq',
+          connected: true,
+          model: 'openai/gpt-oss-120b'
+        }
+      },
+      customApiEntries: [],
+      learnedTextOnlyModels: {}
+    })
+    expect('visionModel' in loaded.languageModel).toBe(false)
+  })
+
+  it('persists valid speech and multi-provider languageModel fields and strips any stray secrets', () => {
     const { file } = setup()
     const store = new SettingsStore(file)
 
@@ -305,10 +338,32 @@ describe('SettingsStore', () => {
         }
       },
       languageModel: {
-        provider: 'groq',
+        provider: 'custom_1700000000000',
         connected: true,
-        model: 'openai/gpt-oss-120b',
-        visionModel: 'qwen/qwen3.8-27b'
+        model: 'llama3.2',
+        baseUrl: '  http://localhost:11434/v1/  ',
+        customApiFormat: 'responses',
+        acceptsImages: true,
+        configs: {
+          groq: {
+            provider: 'groq',
+            connected: true,
+            model: 'openai/gpt-oss-120b'
+          },
+          custom_1700000000000: {
+            provider: 'custom_1700000000000',
+            connected: true,
+            model: 'llama3.2',
+            baseUrl: 'http://localhost:11434/v1/',
+            customApiFormat: 'responses',
+            acceptsImages: true
+          }
+        },
+        customApiEntries: [{ id: 'custom_1700000000000', name: '  Local Ollama  ' }],
+        learnedTextOnlyModels: {
+          'openai::gpt-5.4-nano': 1700000001000,
+          'groq::cleared': 0
+        }
       }
     })
 
@@ -317,6 +372,8 @@ describe('SettingsStore', () => {
     ;(onDisk.speech as Record<string, unknown>).apiKey = 'gsk_leak'
     ;((onDisk.speech as Record<string, unknown>).customServer as Record<string, unknown>).apiKey = 'secret'
     ;(onDisk.languageModel as Record<string, unknown>).apiKey = 'gsk_leak_2'
+    ;(((onDisk.languageModel as Record<string, unknown>).configs as Record<string, Record<string, unknown>>).groq).apiKey =
+      'gsk_leak_3'
     writeFileSync(file, JSON.stringify(onDisk), 'utf8')
 
     const reloaded = new SettingsStore(file).load()
