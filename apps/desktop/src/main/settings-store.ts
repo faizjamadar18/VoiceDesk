@@ -3,14 +3,20 @@ import { dirname } from 'node:path'
 import { DEFAULT_DICTATION_SETTINGS, normalizeDictationSettings } from '../shared/dictation'
 import {
   DEFAULT_DICTATION_HOTKEY,
+  getDefaultLanguageModel,
+  isCustomLanguageProviderId,
+  isLanguageModelProviderId,
   isSpeechModelId,
   type AsrMode,
+  type CustomApiEntry,
+  type CustomApiFormat,
   type KestrelSettings,
+  type LanguageModelProviderId,
   type LanguageModelSettings,
+  type SavedLanguageProviderConfig,
   type SpeechSettings
 } from '../shared/types'
 import { DEFAULT_GROQ_MODEL } from './assistant/groq'
-import { DEFAULT_VISION_MODEL } from './assistant/vision'
 import { parseHotkey } from './hotkey'
 
 export type { AsrMode, KestrelSettings }
@@ -28,7 +34,9 @@ export const DEFAULT_LANGUAGE_MODEL_SETTINGS: LanguageModelSettings = {
   provider: 'groq',
   connected: false,
   model: DEFAULT_GROQ_MODEL,
-  visionModel: DEFAULT_VISION_MODEL
+  configs: {},
+  customApiEntries: [],
+  learnedTextOnlyModels: {}
 }
 
 export const DEFAULT_SETTINGS: KestrelSettings = {
