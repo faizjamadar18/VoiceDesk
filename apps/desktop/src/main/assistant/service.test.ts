@@ -9,6 +9,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HistoryRecord, NewHistoryRecord } from '../../shared/types'
 import type { SqliteHistoryStore } from '../history/sqlite-store'
+import {
+  LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE,
+  type ActiveLanguageModelConfig
+} from '../language-model-service'
+import { clearProviderLatches } from '../language-providers'
 import type { ComposioIntegration } from './composio/integration'
 import type { ComposioStatus } from './composio/types'
 import { GroqPlanner, RulePlanner } from './planner'
@@ -249,6 +254,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs()
+  clearProviderLatches()
 })
 
 describe('AssistantService integrations', () => {
@@ -865,10 +871,8 @@ describe('AssistantService dynamic BYOK language model config', () => {
 
     expect(actResult.status).toBe('error')
     expect(actResult.action).toBe('none')
-    expect(actResult.message).toBe(
-      'Groq Language Model is not connected. Open Language models and connect your Groq API key first.'
-    )
-    expect(actResult.spokenResponse).toBe(actResult.message)
+    expect(actResult.message).toBe(LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE)
+    expect(actResult.spokenResponse).toBe(LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE)
     expect(service.plannerStatus()).toEqual({
       provider: 'groq',
       configured: false,
@@ -882,15 +886,14 @@ describe('AssistantService dynamic BYOK language model config', () => {
       })
     ).rejects.toMatchObject({
       status: 503,
-      detail:
-        'Groq Language Model is not connected. Open Language models and connect your Groq API key first.'
+      detail: LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE
     })
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('picks up newly connected Groq key and model updates without restart, and uses qwen/qwen3.8-27b for vision', async () => {
+  it('picks up newly connected Groq key and model updates without restart, and uses only the active model for vision', async () => {
     vi.stubEnv('GROQ_API_KEY', 'gsk_env_should_be_ignored')
-    let activeConfig: { apiKey: string; model: string; visionModel: string } | null = null
+    let activeConfig: ActiveLanguageModelConfig | null = null
     const seenRequests: Array<{ auth: string; model: string }> = []
 
     const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
