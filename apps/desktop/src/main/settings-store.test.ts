@@ -386,14 +386,36 @@ describe('SettingsStore', () => {
       }
     })
     expect(reloaded.languageModel).toEqual({
-      provider: 'groq',
+      provider: 'custom_1700000000000',
       connected: true,
-      model: 'openai/gpt-oss-120b',
-      visionModel: 'qwen/qwen3.8-27b'
+      model: 'llama3.2',
+      baseUrl: 'http://localhost:11434/v1',
+      customApiFormat: 'responses',
+      acceptsImages: true,
+      configs: {
+        groq: {
+          provider: 'groq',
+          connected: true,
+          model: 'openai/gpt-oss-120b'
+        },
+        custom_1700000000000: {
+          provider: 'custom_1700000000000',
+          connected: true,
+          model: 'llama3.2',
+          baseUrl: 'http://localhost:11434/v1',
+          customApiFormat: 'responses',
+          acceptsImages: true
+        }
+      },
+      customApiEntries: [{ id: 'custom_1700000000000', name: 'Local Ollama' }],
+      learnedTextOnlyModels: {
+        'openai::gpt-5.4-nano': 1700000001000
+      }
     })
     expect('apiKey' in reloaded.speech).toBe(false)
     expect('apiKey' in reloaded.speech.customServer).toBe(false)
     expect('apiKey' in reloaded.languageModel).toBe(false)
+    expect('apiKey' in reloaded.languageModel.configs.groq).toBe(false)
 
     // Saving an unrelated patch preserves normalized speech/languageModel without stray keys.
     const resaved = store.save({ hotkey: 'Alt+F9' })
@@ -412,10 +434,25 @@ describe('SettingsStore', () => {
           customServer: 'bad'
         },
         languageModel: {
-          provider: 'anthropic',
+          provider: 'bedrock',
           connected: 'yes',
           model: '   ',
-          visionModel: ''
+          baseUrl: '   ',
+          customApiFormat: 'graphql',
+          acceptsImages: 'sure',
+          configs: {
+            bedrock: { provider: 'bedrock', connected: true, model: 'bad' },
+            anthropic: { provider: 'anthropic', connected: true, model: '  claude-haiku-4-5  ' }
+          },
+          customApiEntries: [
+            { id: 'custom_', name: 'Empty suffix' },
+            { id: 'custom_1', name: '   ' },
+            { id: 'custom_2', name: '  Valid Server  ' }
+          ],
+          learnedTextOnlyModels: {
+            'openai::bad': -5,
+            'groq::ok': 1700000000000
+          }
         }
       }),
       'utf8'
@@ -423,7 +460,22 @@ describe('SettingsStore', () => {
 
     const settings = new SettingsStore(file).load()
     expect(settings.speech).toEqual(DEFAULT_SETTINGS.speech)
-    expect(settings.languageModel).toEqual(DEFAULT_SETTINGS.languageModel)
+    expect(settings.languageModel).toEqual({
+      provider: 'groq',
+      connected: false,
+      model: 'openai/gpt-oss-20b',
+      configs: {
+        anthropic: {
+          provider: 'anthropic',
+          connected: true,
+          model: 'claude-haiku-4-5'
+        }
+      },
+      customApiEntries: [{ id: 'custom_2', name: 'Valid Server' }],
+      learnedTextOnlyModels: {
+        'groq::ok': 1700000000000
+      }
+    })
   })
 
   it('allows configured speech custom server without requiring a model name', async () => {
