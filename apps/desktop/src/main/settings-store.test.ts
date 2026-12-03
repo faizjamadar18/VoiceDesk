@@ -246,7 +246,9 @@ describe('SettingsStore', () => {
       provider: 'groq',
       connected: false,
       model: 'openai/gpt-oss-20b',
-      visionModel: 'qwen/qwen3.8-27b'
+      configs: {},
+      customApiEntries: [],
+      learnedTextOnlyModels: {}
     })
   })
 
@@ -258,11 +260,21 @@ describe('SettingsStore', () => {
     first.speech.activeModelId = 'parakeet-tdt-0.6b-v2'
     first.speech.customServer.baseUrl = 'http://localhost:8000'
     first.languageModel.connected = true
+    first.languageModel.configs.openai = {
+      provider: 'openai',
+      connected: true,
+      model: 'gpt-5.4-nano'
+    }
+    first.languageModel.customApiEntries.push({ id: 'custom_123', name: 'Ollama' })
+    first.languageModel.learnedTextOnlyModels['groq::openai/gpt-oss-20b'] = 12345
 
     const second = store.load()
     expect(second.speech.activeModelId).toBeNull()
     expect(second.speech.customServer.baseUrl).toBe('')
     expect(second.languageModel.connected).toBe(false)
+    expect(second.languageModel.configs).toEqual({})
+    expect(second.languageModel.customApiEntries).toEqual([])
+    expect(second.languageModel.learnedTextOnlyModels).toEqual({})
   })
 
   it('normalizes legacy settings files without speech or languageModel fields', () => {
