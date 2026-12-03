@@ -374,3 +374,424 @@ export function LanguageProviderModal({
       portal={portal}
       disableClose={busy}
     >
+      <form onSubmit={(e) => void handleSubmit(e)} className="mgr-expand-config">
+        <div className="mgr-expand-config-form">
+          {isDynamicCustom && (
+            <>
+              <label htmlFor={`custom-name-${providerId}`} className="mgr-expand-config-label">
+                Name
+              </label>
+              <input
+                id={`custom-name-${providerId}`}
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={busy}
+                value={customName}
+                onChange={(e) => {
+                  setCustomName(e.target.value)
+                  if (error) setError(null)
+                }}
+                placeholder="e.g., My Ollama, Local LLM"
+                className="mgr-expand-config-input"
+              />
+            </>
+          )}
+
+          <div
+            className="flex items-center justify-between gap-2"
+            style={isDynamicCustom ? { marginTop: 12 } : undefined}
+          >
+            <label htmlFor={`ai-key-${providerId}`} className="mgr-expand-config-label">
+              {isCustom ? 'API Key (optional)' : 'API Key'}
+            </label>
+            {!isCustom && isProviderConnected && entry?.maskedKey && (
+              <span
+                className="font-mono"
+                style={{
+                  fontSize: 'var(--vx-fs-caption)',
+                  color: 'var(--vx-muted)',
+                  marginBottom: 6
+                }}
+              >
+                Saved: {entry.maskedKey}
+              </span>
+            )}
+            {isCustom && hasSavedKey && !clearSavedApiKey && !apiKey.trim() && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setClearSavedApiKey(true)}
+                className="mgr-expand-config-link"
+                style={{
+                  fontSize: 'var(--vx-fs-meta)',
+                  color: 'var(--vx-muted)',
+                  marginBottom: 6
+                }}
+              >
+                Remove saved key
+              </button>
+            )}
+            {isCustom && clearSavedApiKey && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setClearSavedApiKey(false)}
+                className="mgr-expand-config-link"
+                style={{
+                  fontSize: 'var(--vx-fs-meta)',
+                  marginBottom: 6
+                }}
+              >
+                Keep existing key
+              </button>
+            )}
+          </div>
+
+          <input
+            id={`ai-key-${providerId}`}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={busy}
+            value={apiKey}
+            onChange={(e) => {
+              setApiKey(e.target.value)
+              if (e.target.value.length > 0 && reuseSavedKey) {
+                setReuseSavedKey(false)
+              }
+              if (e.target.value.length > 0 && clearSavedApiKey) {
+                setClearSavedApiKey(false)
+              }
+              if (error) setError(null)
+            }}
+            placeholder={
+              reuseSavedKey
+                ? 'Using saved Groq key'
+                : hasSavedKey && !clearSavedApiKey
+                  ? (entry?.maskedKey ?? '••••••••••••••••')
+                  : 'Enter your API key'
+            }
+            className="mgr-expand-config-input masked-key-input"
+          />
+
+          {hasSavedKey && !clearSavedApiKey && !apiKey.trim() && (
+            <p className="mgr-expand-config-hint">Leave blank to keep your existing API key.</p>
+          )}
+          {isCustom && clearSavedApiKey && (
+            <p className="mgr-expand-config-hint" style={{ color: 'var(--vx-warn)' }}>
+              Saved API key will be cleared when you save.
+            </p>
+          )}
+
+          {builtInMeta?.apiKeyUrl && (
+            <p className="mgr-expand-config-hint">
+              See how to retrieve API key{' '}
+              <a
+                href={builtInMeta.apiKeyUrl}
+                onClick={(e) => {
+                  e.preventDefault()
+                  openExternalUrl(builtInMeta.apiKeyUrl!)
+                }}
+                className="mgr-expand-config-link"
+              >
+                here
+              </a>
+            </p>
+          )}
+
+          {providerId === 'groq' && (
+            <ReuseGroqKeyControl
+              canReuse={!isProviderConnected && status.hasReusableSpeechGroqKey}
+              isReusing={reuseSavedKey}
+              disabled={busy}
+              isDarkMode={isDarkMode}
+              onUseSaved={() => {
+                setReuseSavedKey(true)
+                setApiKey('')
+                setError(null)
+              }}
+              onClearReuse={() => setReuseSavedKey(false)}
+            />
+          )}
+
+          {isCustom && (
+            <>
+              <label
+                htmlFor={`custom-baseurl-${providerId}`}
+                className="mgr-expand-config-label"
+                style={{ marginTop: 12 }}
+              >
+                Base URL
+              </label>
+              <input
+                id={`custom-baseurl-${providerId}`}
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={busy}
+                value={baseUrl}
+                onChange={(e) => {
+                  setBaseUrl(e.target.value)
+                  if (error) setError(null)
+                }}
+                placeholder="e.g., http://localhost:11434/v1 (Ollama)"
+                className="mgr-expand-config-input"
+              />
+            </>
+          )}
+
+          <label
+            htmlFor={`ai-model-${providerId}`}
+            className="mgr-expand-config-label mgr-expand-config-label--inline"
+            style={{ marginTop: 12 }}
+          >
+            <span>Default model</span>
+            {showTextOnlyPill && (
+              <span
+                className="vx-vision-tag"
+                title="Screenshots, region captures and image attachments are left out when this model is used. Everything else works as normal."
+              >
+                <EyeOffIcon size={11} />
+                Text only
+              </span>
+            )}
+          </label>
+
+          {isCustom ? (
+            <input
+              id={`ai-model-${providerId}`}
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy}
+              value={model}
+              onChange={(e) => {
+                setModel(e.target.value)
+                if (error) setError(null)
+              }}
+              placeholder="e.g., llama3.2, mistral:7b-instruct"
+              className="mgr-expand-config-input"
+            />
+          ) : (
+            <>
+              <select
+                id={`ai-model-${providerId}`}
+                disabled={busy}
+                value={isCustomModelActive ? CUSTOM_MODEL_ID_OPTION : model || defaultModel}
+                onChange={(e) => {
+                  const val = e.target.value
+                  if (val === CUSTOM_MODEL_ID_OPTION) {
+                    const isOutside = Boolean(model && !catalog.some((o) => o.id === model))
+                    setCustomModelMode(true)
+                    setModel(isOutside ? model : '')
+                  } else {
+                    setCustomModelMode(false)
+                    setModel(val)
+                  }
+                  if (error) setError(null)
+                }}
+                className="mgr-expand-config-input mgr-expand-config-select"
+              >
+                {providerId === 'openrouter' && isLoadingOpenRouter && (
+                  <option disabled>Loading models...</option>
+                )}
+                {catalog.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+                <option value={CUSTOM_MODEL_ID_OPTION}>Custom model ID…</option>
+              </select>
+
+              {isCustomModelActive && (
+                <>
+                  <input
+                    id={`ai-custom-model-${providerId}`}
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={busy}
+                    aria-label="Custom model ID…"
+                    value={model}
+                    onChange={(e) => {
+                      setCustomModelMode(true)
+                      setModel(e.target.value)
+                      if (error) setError(null)
+                    }}
+                    placeholder="Enter the exact model ID"
+                    className="mgr-expand-config-input"
+                    style={{ marginTop: 8 }}
+                  />
+                  <p className="mgr-expand-config-hint">
+                    Use the exact ID from the provider&apos;s docs. It is tested when you click
+                    Connect.
+                  </p>
+                </>
+              )}
+            </>
+          )}
+
+          {isCustom && (
+            <div className="vx-vision-choice">
+              <div className="vx-vision-choice-text">
+                <span className="mgr-expand-config-label" style={{ margin: 0 }}>
+                  Accepts images
+                </span>
+                <p className="mgr-expand-config-hint" style={{ margin: 0 }}>
+                  Turn on if this model can read images. Screenshots and image attachments are then
+                  sent to it.
+                </p>
+              </div>
+              <button
+                id={`ai-accepts-images-${providerId}`}
+                type="button"
+                role="switch"
+                aria-checked={acceptsImages ? 'true' : 'false'}
+                aria-label="Accepts images"
+                disabled={busy}
+                onClick={() => setAcceptsImages((prev) => !prev)}
+                className={`agent-switch${acceptsImages ? ' agent-switch--on' : ''}${
+                  busy ? ' agent-switch--disabled' : ''
+                }`}
+                style={{
+                  backgroundColor: acceptsImages
+                    ? 'var(--vx-switch-on)'
+                    : 'var(--vx-switch-off)'
+                }}
+              >
+                <span
+                  className="agent-switch-knob"
+                  aria-hidden="true"
+                  style={{
+                    transform: acceptsImages ? 'translateX(16px)' : 'translateX(0)'
+                  }}
+                />
+              </button>
+            </div>
+          )}
+
+          {displayError && (
+            <div role="alert" className="ai-error-container">
+              <span className="test-result error">{displayError}</span>
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                title="Dismiss error"
+                aria-label="Dismiss error"
+                className="ai-error-dismiss-btn"
+              >
+                <CloseXIcon size={14} />
+              </button>
+            </div>
+          )}
+
+          {confirmingDisconnect && isProviderConnected && (
+            <div className="disconnect-modal-panel">
+              <p className="disconnect-modal-title">
+                {isDynamicCustom ? `Remove ${displayName}` : `Disconnect ${displayName}`}
+              </p>
+              <p className="disconnect-modal-message">
+                {isDynamicCustom
+                  ? `This custom API ${displayName} will be removed. Are you sure?`
+                  : `Your ${displayName} API key will be cleared. Are you sure you want to proceed?`}
+              </p>
+
+              {isActiveProvider && (
+                <div>
+                  {fallbackOptions.length > 0 ? (
+                    <>
+                      <p className="disconnect-modal-section-label">Switch to:</p>
+                      <div className="disconnect-modal-cards">
+                        {fallbackOptions.map((fb) => (
+                          <button
+                            key={fb.id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setSelectedFallback(fb.id)}
+                            className={`disconnect-modal-card${
+                              selectedFallback === fb.id ? ' selected' : ''
+                            }`}
+                          >
+                            <ProviderLogo
+                              provider={fb.logoProvider}
+                              variant="raw"
+                              size={16}
+                              isDarkMode={isDarkMode}
+                              alt={fb.name}
+                            />
+                            <span>{fb.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="disconnect-modal-no-fallback">
+                      No other providers are configured. You can set one up after disconnecting.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setConfirmingDisconnect(false)}
+                  className="vx-btn vx-btn--secondary vx-btn--small"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleConfirmDisconnect()}
+                  className="vx-btn vx-btn--danger vx-btn--small"
+                >
+                  {isDisconnecting
+                    ? isDynamicCustom
+                      ? 'Removing...'
+                      : 'Disconnecting...'
+                    : isDynamicCustom
+                      ? 'Remove'
+                      : 'Disconnect'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!confirmingDisconnect && (
+            <div className="mgr-expand-config-actions">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onClose}
+                className="vx-btn vx-btn--secondary vx-btn--small"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="vx-btn vx-btn--primary vx-btn--small"
+              >
+                {isConnecting ? 'Connecting...' : 'Connect'}
+              </button>
+              {isProviderConnected && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleOpenDisconnectConfirm}
+                  className="vx-btn vx-btn--secondary vx-btn--small"
+                  style={{ marginLeft: 'auto' }}
+                >
+                  Disconnect
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </form>
+    </ModelModalShell>
+  )
+}
