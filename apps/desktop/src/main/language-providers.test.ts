@@ -205,3 +205,77 @@ describe('OpenAI wire protocol & reasoning rules', () => {
   })
 })
 
+describe('Anthropic wire protocol', () => {
+  it('sends X-Api-Key, anthropic-version, cache_control system block, and places images before text', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = []
+    const fetchImpl: FetchLike = async (url, init) => {
+      calls.push({ url, init })
+      return jsonResponse({
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: 'Visible error is ENOENT.' }]
+      })
+    }
+
+    const answer = await completeProviderVision(
+      { provider: 'anthropic', apiKey: 'sk-ant-123', model: 'claude-haiku-4-5' },
+      {
+        systemPrompt: 'Answer concisely.',
+        userPrompt: 'What error is on screen?',
+        images: [{ base64: 'YWJj', mimeType: 'image/png' }],
+        maxTokens: 220
+      },
+      fetchImpl
+    )
+
+    expect(answer).toBe('Visible error is ENOENT.')
+    expect(calls[0].url).toBe('https://api.anthropic.com/v1/messages')
+    const headers = calls[0].init.headers as Record<string, string>
+    expect(headers['X-Api-Key']).toBe('sk-ant-123')
+    expect(headers['anthropic-version']).toBe('2023-06-01')
+
+    const body = JSON.parse(String(calls[0].init.body)) as {
+      system: Array<{ type: string; cache_control?: unknown }>
+      messages: Array<{ role: string; content: Array<{ type: string }> }>
+      max_tokens: number
+    }
+    expect(body.max_tokens).toBe(220)
+    expect(body.system[0].cache_control).toEqual({ type: 'ephemeral', ttl: '1h' })
+    expect(body.messages[0].content.map((block) => block.type)).toEqual(['image', 'text'])
+  })
+
+  it('wraps non-object tool schemas for Anthropic and parses tool_use blocks', async () => {
+    let sentTools: Array<Record<string, unknown>> = []
+    const fetchImpl: FetchLike = async (_url, init) => {
+      const body = JSON.parse(String(init.body)) as { tools: Array<Record<string, unknown>> }
+      sentTools = body.tools
+      return jsonResponse({
+        stop_reason: 'tool_use',
+        content: [{ type: 'tool_use', id: 'tu_1', name: 'raw_tool', input: { input: 'hello' } }]
+      })
+    }
+
+    const reply = await chooseProviderTools(
+      { provider: 'anthropic', apiKey: 'sk-ant', model: 'claude-sonnet-4-6' },
+      {
+        systemPrompt: 'sys',
+        userPrompt: 'run it',
+        tools: [
+          {
+            name: 'raw_tool',
+            description: 'Takes a string',
+            parameters: { type: 'string' }
+          }
+        ]
+      },
+      fetchImpl
+    )
+
+    expect(sentTools[0].input_schema).toEqual({
+      type: 'object',
+      properties: { input: { type: 'string' } },
+      required: ['input']
+    })
+    expect(reply.calls).toEqual([{ name: 'raw_tool', arguments: { input: 'hello' } }])
+  })
+})
+
