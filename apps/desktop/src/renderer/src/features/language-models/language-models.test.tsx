@@ -794,85 +794,252 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
       await Promise.resolve()
     })
 
-    const initialText = getNodeText(container)
-    expect(initialText).toContain('Language models')
-    expect(initialText).not.toContain('Enhance transcription with AI')
-    expect(initialText).not.toContain('Custom Instructions')
+    assertPageShellWithoutTabsOrStatusBanner(container)
 
-    // Open setup modal
-    await clickNode(findButtonByText(container, 'Setup'))
+    // Connected non-active Anthropic card shows gear button (no Setup, no Active)
+    const anthropicCard = findProviderCard(container, 'Anthropic')
+    expect(getNodeText(anthropicCard)).not.toContain('Setup')
+    expect(findNode(anthropicCard, (n) => getAttr(n, 'aria-label') === 'Active')).toBeNull()
+    expect(
+      findNode(
+        anthropicCard,
+        (n) =>
+          isTag(n, 'button') &&
+          getAttr(n, 'aria-label') === 'Configure Anthropic language model settings'
+      )
+    ).not.toBeNull()
+
+    // One-click card switch to Anthropic
+    await clickNode(anthropicCard)
+    expect(switchLanguageModel).toHaveBeenCalledWith('anthropic')
+    let toast = findNode(
+      container,
+      (n) => getAttr(n, 'role') === 'status' && hasClass(n, 'models-toast-banner')
+    )
+    expect(getNodeText(toast)).toContain('Switched to Anthropic')
+
+    // Open Groq setup modal specifically
+    await clickNode(findProviderCard(container, 'Groq'))
+    let dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
 
     // Submitting without key or reuse shows inline error
-    await submitForm(container)
-    expect(getNodeText(container)).toContain('Please enter your API key')
-    expect(connectGroqLanguageModel).not.toHaveBeenCalled()
+    await submitForm(dialog)
+    expect(getNodeText(dialog)).toContain('Please enter an API key')
+    expect(connectLanguageModel).not.toHaveBeenCalled()
 
-    // Reuse saved Groq key & select Custom model...
-    await clickNode(findButtonByText(container, 'Reuse saved Groq key'))
-    const select = findNode(
-      container,
-      (n) => isTag(n, 'select') && getAttr(n, 'id') === 'groq-language-model-select'
+    // Dismiss error button clears error
+    const dismissErrorBtn = findNode(
+      dialog,
+      (n) => isTag(n, 'button') && hasClass(n, 'ai-error-dismiss-btn')
     )!
-    await changeControl(select, '__custom__')
+    await clickNode(dismissErrorBtn)
+    expect(getNodeText(dialog)).not.toContain('Please enter an API key')
+
+    // Reuse saved Groq key & select Custom model ID…
+    await clickNode(findButtonByText(dialog, 'Reuse saved Groq key'))
+    const select = findNode(
+      dialog,
+      (n) => isTag(n, 'select') && getAttr(n, 'id') === 'ai-model-groq'
+    )!
+    await changeControl(select, '__custom_model_id__')
 
     const customInput = findNode(
-      container,
-      (n) => isTag(n, 'input') && getAttr(n, 'id') === 'groq-language-custom-model'
+      dialog,
+      (n) => isTag(n, 'input') && getAttr(n, 'id') === 'ai-custom-model-groq'
     )!
     await changeControl(customInput, 'llama-3.3-70b-versatile')
 
     // Start live connection test
-    const form = findNode(container, (n) => isTag(n, 'form'))!
+    const form = findNode(dialog, (n) => isTag(n, 'form'))!
     const onSubmit = getProps(form)!.onSubmit as (e: { preventDefault: () => void }) => void
     act(() => {
       onSubmit({ preventDefault: () => {} })
     })
-    expect(getNodeText(container)).toContain('Connecting...')
-    expect(connectGroqLanguageModel).toHaveBeenCalledWith({
+    expect(getNodeText(dialog)).toContain('Connecting...')
+    expect(connectLanguageModel).toHaveBeenCalledWith({
+      provider: 'groq',
       apiKey: undefined,
       model: 'llama-3.3-70b-versatile',
       reuseSavedGroqKey: true
     })
 
-    // First attempt fails with invalid key
+    // First attempt fails with >200 char error (truncated at 200 chars + '...')
+    const longErr = 'X'.repeat(230)
     await act(async () => {
       resolveConnect?.({
         ok: false,
         status: initial,
-        error: 'Invalid API key. Please check your API key and try again.'
+        error: longErr
       })
     })
-    expect(getNodeText(container)).toContain('Invalid API key. Please check your API key and try again.')
+    const errTextNode = findNode(dialog, (n) => hasClass(n, 'test-result'))!
+    expect(getNodeText(errTextNode)).toBe(`${'X'.repeat(200)}...`)
     expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).not.toBeNull()
 
     // Second attempt succeeds
-    connectGroqLanguageModel.mockResolvedValueOnce({
+    connectLanguageModel.mockResolvedValueOnce({
       ok: true,
+      message: 'Successfully connected to "Groq - llama-3.3-70b-versatile"',
       status: cloneLanguageStatus({
+        provider: 'groq',
         connected: true,
         model: 'llama-3.3-70b-versatile',
         maskedKey: 'gsk_••••8888',
-        visionModel: 'qwen/qwen3.8-27b'
-      }),
-      message: 'Successfully connected to "llama-3.3-70b-versatile"'
+        providers: buildDefaultProvidersMap({
+          openai: initial.providers!.openai,
+          anthropic: initial.providers!.anthropic,
+          groq: {
+            provider: 'groq',
+            connected: true,
+            model: 'llama-3.3-70b-versatile',
+            maskedKey: 'gsk_••••8888',
+            hasSavedKey: true
+          }
+        })
+      })
     })
-    await submitForm(container)
+    await submitForm(dialog)
 
     expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
-    const connectedText = getNodeText(container)
-    expect(connectedText).toContain('Connected Groq - llama-3.3-70b-versatile')
-    expect(connectedText).toContain('Screen vision: qwen/qwen3.8-27b')
-    expect(findNode(container, (n) => getAttr(n, 'aria-label') === 'Active')).not.toBeNull()
+    assertPageShellWithoutTabsOrStatusBanner(container)
 
-    // Reopen via gear button and disconnect
+    toast = findNode(
+      container,
+      (n) => getAttr(n, 'role') === 'status' && hasClass(n, 'models-toast-banner')
+    )
+    expect(toast).not.toBeNull()
+    expect(getNodeText(toast)).toContain('Successfully connected to "Groq - llama-3.3-70b-versatile"')
+
+    await clickNode(findButtonByText(toast!, 'Dismiss'))
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'status')).toBeNull()
+
+    // Reopen Groq via gear button and disconnect (picking Anthropic fallback)
     const gear = findNode(
       container,
       (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Configure Groq language model settings'
     )!
     await clickNode(gear)
-    await clickNode(findButtonByText(container, 'Disconnect'))
-    await clickNode(findButtonByText(container, 'Confirm Disconnect'))
-    expect(disconnectGroqLanguageModel).toHaveBeenCalledTimes(1)
+    dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    await clickNode(findButtonByText(dialog, 'Disconnect'))
+
+    const confirmPanel = findNode(dialog, (n) => hasClass(n, 'disconnect-modal-panel'))!
+    expect(getNodeText(confirmPanel)).toContain('Disconnect Groq')
+    expect(getNodeText(confirmPanel)).toContain(
+      'Your Groq API key will be cleared. Are you sure you want to proceed?'
+    )
+    expect(getNodeText(confirmPanel)).toContain('Switch to:')
+
+    const anthropicFallback = findNode(
+      confirmPanel,
+      (n) => hasClass(n, 'disconnect-modal-card') && getNodeText(n).includes('Anthropic')
+    )!
+    await clickNode(anthropicFallback)
+    expect(hasClass(anthropicFallback, 'selected')).toBe(true)
+
+    await clickNode(findButtonByText(confirmPanel, 'Disconnect'))
+    expect(disconnectLanguageModel).toHaveBeenCalledWith({
+      provider: 'groq',
+      fallbackProvider: 'anthropic'
+    })
+  })
+
+  it('handles disconnect with no fallback and Remove confirmation for custom_* entries', async () => {
+    const customId = 'custom_1710000000000' as const
+    const statusWithCustomOnly = cloneLanguageStatus({
+      provider: customId,
+      connected: true,
+      model: 'llama3.2',
+      baseUrl: 'http://localhost:11434/v1',
+      customName: 'Local Ollama',
+      customApiEntries: [{ id: customId, name: 'Local Ollama' }],
+      providers: buildDefaultProvidersMap({
+        [customId]: {
+          provider: customId,
+          connected: true,
+          model: 'llama3.2',
+          maskedKey: null,
+          hasSavedKey: false,
+          baseUrl: 'http://localhost:11434/v1',
+          customName: 'Local Ollama'
+        }
+      })
+    })
+
+    const disconnectLanguageModel = vi.fn(
+      async (_input: DisconnectLanguageModelInput): Promise<LanguageModelActionResult> => ({
+        ok: true,
+        status: cloneLanguageStatus({ connected: false })
+      })
+    )
+
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel = {
+      getLanguageModelStatus: vi.fn(async () => statusWithCustomOnly),
+      onLanguageModelChanged: vi.fn(() => () => {}),
+      disconnectLanguageModel
+    }
+
+    await act(async () => {
+      root.render(createElement(LanguageModelsPage, { isDarkMode: true, portal: false }))
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    const gear = findNode(
+      container,
+      (n) =>
+        isTag(n, 'button') &&
+        getAttr(n, 'aria-label') === 'Configure Local Ollama language model settings'
+    )!
+    await clickNode(gear)
+
+    const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    await clickNode(findButtonByText(dialog, 'Disconnect'))
+
+    const confirmPanel = findNode(dialog, (n) => hasClass(n, 'disconnect-modal-panel'))!
+    expect(getNodeText(confirmPanel)).toContain('Remove Local Ollama')
+    expect(getNodeText(confirmPanel)).toContain(
+      'This custom API Local Ollama will be removed. Are you sure?'
+    )
+    expect(getNodeText(confirmPanel)).toContain(
+      'No other providers are configured. You can set one up after disconnecting.'
+    )
+
+    await clickNode(findButtonByText(confirmPanel, 'Remove'))
+    expect(disconnectLanguageModel).toHaveBeenCalledWith({
+      provider: customId,
+      fallbackProvider: null
+    })
+  })
+
+  it('renders Providers directly without tabs or preview banner when already connected', async () => {
+    const connected = cloneLanguageStatus({
+      connected: true,
+      model: 'openai/gpt-oss-20b',
+      maskedKey: 'gsk_••••1234',
+      visionModel: 'qwen/qwen3.8-27b'
+    })
+
+    await act(async () => {
+      root.render(
+        createElement(LanguageModelsPage, {
+          initialStatus: connected,
+          isDarkMode: true,
+          portal: false
+        })
+      )
+    })
+
+    assertPageShellWithoutTabsOrStatusBanner(container)
+    expect(getNodeText(container)).not.toContain('Connected Groq -')
+    expect(findNode(container, (n) => getAttr(n, 'aria-label') === 'Active')).not.toBeNull()
+    expect(
+      findNode(
+        container,
+        (n) =>
+          isTag(n, 'button') && getAttr(n, 'aria-label') === 'Configure Groq language model settings'
+      )
+    ).not.toBeNull()
   })
 
   it('auto-opens Speech models and Language models when main process emits navigateTab', async () => {
