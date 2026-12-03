@@ -917,3 +917,286 @@ describe('ResilientLlmClient', () => {
     expect(third.choose).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('ProviderLlmClient & multi-provider resilientForConfig', () => {
+  it('keeps the Groq fallback chain only when provider is groq and never falls back to Groq models for other providers', async () => {
+    const groqClient = resilientForConfig({
+      provider: 'groq',
+      apiKey: 'gsk_test',
+      model: 'openai/gpt-oss-120b'
+    })
+    expect(groqClient).toBeInstanceOf(ResilientLlmClient)
+    expect(groqClient.models).toEqual(['openai/gpt-oss-120b', 'qwen/qwen3.8-27b'])
+
+    const { fetch, calls } = recordingFetch(() => jsonResponse({ error: { message: 'OpenAI failed' } }, 500))
+    const openAiClient = resilientForConfig({
+      provider: 'openai',
+      apiKey: 'sk-openai',
+      model: 'gpt-5.4-nano',
+      fetch
+    })
+    expect(openAiClient).toBeInstanceOf(ProviderLlmClient)
+    expect(openAiClient.models).toEqual(['gpt-5.4-nano'])
+
+    await expect(openAiClient.choose('open notepad', [spec('open_app')])).rejects.toThrow()
+    // Must not retry on Groq fallback models or Groq endpoint.
+    expect(calls).toHaveLength(1)
+    expect(calls[0].url).toBe('https://api.openai.com/v1/chat/completions')
+  })
+
+  it.each([
+    {
+      label: 'openai chat',
+      config: { provider: 'openai' as const, apiKey: 'sk-openai', model: 'gpt-5.4-nano' },
+      expectedUrl: 'https://api.openai.com/v1/chat/completions',
+      responseBody: {
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [
+                {
+                  id: 'call_1',
+                  type: 'function',
+                  function: { name: 'open_app', arguments: '{"app":"Slack"}' }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      assertRequest: (body: Record<string, unknown>) => {
+        const messages = body.messages as Array<{ role: string; content: string }>
+        expect(messages[0].role).toBe('system')
+        expect(messages[0].content).toContain('You are VoiceDesk')
+        expect(messages[1]).toEqual({ role: 'user', content: 'hi' })
+        expect(messages[2]).toEqual({ role: 'assistant', content: 'hello' })
+        expect(messages[3].role).toBe('user')
+        expect(messages[3].content).toContain('The user has selected the following text')
+        expect(messages[3].content).toContain('open slack')
+      }
+    },
+    {
+      label: 'openai responses (gpt-5.4-pro)',
+      config: { provider: 'openai' as const, apiKey: 'sk-openai', model: 'gpt-5.4-pro' },
+      expectedUrl: 'https://api.openai.com/v1/responses',
+      responseBody: {
+        object: 'response',
+        status: 'completed',
+        output: [
+          {
+            type: 'function_call',
+            name: 'open_app',
+            arguments: '{"app":"Slack"}'
+          }
+        ]
+      },
+      assertRequest: (body: Record<string, unknown>) => {
+        const input = body.input as Array<{ role: string; content: unknown }>
+        expect(input[0].role).toBe('system')
+        expect(String(input[0].content)).toContain('You are VoiceDesk')
+        expect(input[1]).toEqual({ role: 'user', content: 'hi' })
+        expect(input[2]).toEqual({ role: 'assistant', content: 'hello' })
+        expect(input[3].role).toBe('user')
+      }
+    },
+    {
+      label: 'anthropic',
+      config: { provider: 'anthropic' as const, apiKey: 'sk-ant', model: 'claude-haiku-4-5' },
+      expectedUrl: 'https://api.anthropic.com/v1/messages',
+      responseBody: {
+        stop_reason: 'tool_use',
+        content: [{ type: 'tool_use', id: 'tu_1', name: 'open_app', input: { app: 'Slack' } }]
+      },
+      assertRequest: (body: Record<string, unknown>) => {
+        const system = body.system as Array<{ text: string }>
+        expect(system[0].text).toContain('You are VoiceDesk')
+        const messages = body.messages as Array<{ role: string; content: unknown }>
+        expect(messages[0]).toEqual({ role: 'user', content: 'hi' })
+        expect(messages[1]).toEqual({ role: 'assistant', content: 'hello' })
+        expect(messages[2].role).toBe('user')
+      }
+    },
+    {
+      label: 'gemini',
+      config: { provider: 'gemini' as const, apiKey: 'AIza-test', model: 'gemini-3.8-flash' },
+      expectedUrl: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+      responseBody: {
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [{ functionCall: { name: 'open_app', args: { app: 'Slack' } } }]
+            }
+          }
+        ]
+      },
+      assertRequest: (body: Record<string, unknown>) => {
+        const sys = body.systemInstruction as { parts: Array<{ text: string }> }
+        expect(sys.parts[0].text).toContain('You are VoiceDesk')
+        const contents = body.contents as Array<{ role: string; parts: Array<{ text: string }> }>
+        expect(contents[0]).toEqual({ role: 'user', parts: [{ text: 'hi' }] })
+        expect(contents[1]).toEqual({ role: 'model', parts: [{ text: 'hello' }] })
+        expect(contents[2].role).toBe('user')
+        expect(contents[2].parts[0].text).toContain('open slack')
+      }
+    },
+    {
+      label: 'deepseek',
+      config: { provider: 'deepseek' as const, apiKey: 'sk-ds', model: 'deepseek-flash' },
+      expectedUrl: 'https://api.deepseek.com/chat/completions',
+      responseBody: {
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [
+                { id: 'c1', type: 'function', function: { name: 'open_app', arguments: '{"app":"Slack"}' } }
+              ]
+            }
+          }
+        ]
+      },
+      assertRequest: (body: Record<string, unknown>) => {
+        expect(body.model).toBe('deepseek-flash')
+        expect(Array.isArray(body.tools)).toBe(true)
+      }
+    },
+    {
+      label: 'openrouter',
+      config: {
+        provider: 'openrouter' as const,
+        apiKey: 'sk-or',
+        model: 'google/gemini-3.5-flash-lite'
+      },
+      expectedUrl: 'https://openrouter.ai/api/v1/chat/completions',
+      responseBody: {
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [
+                { id: 'c1', type: 'function', function: { name: 'open_app', arguments: '{"app":"Slack"}' } }
+              ]
+            }
+          }
+        ]
+      },
+      assertRequest: (body: Record<string, unknown>) => {
+        expect(body.model).toBe('google/gemini-3.5-flash-lite')
+      }
+    },
+    {
+      label: 'mistral',
+      config: { provider: 'mistral' as const, apiKey: 'sk-mis', model: 'mistral-small-latest' },
+      expectedUrl: 'https://api.mistral.ai/v1/chat/completions',
+      responseBody: {
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [
+                { id: 'c1', type: 'function', function: { name: 'open_app', arguments: '{"app":"Slack"}' } }
+              ]
+            }
+          }
+        ]
+      },
+      assertRequest: (body: Record<string, unknown>) => {
+        expect(body.model).toBe('mistral-small-latest')
+      }
+    },
+    {
+      label: 'custom completions without API key',
+      config: {
+        provider: 'custom' as const,
+        apiKey: '',
+        model: 'llama3.2',
+        baseUrl: 'http://localhost:11434/v1',
+        customApiFormat: 'completions' as const
+      },
+      expectedUrl: 'http://localhost:11434/v1/chat/completions',
+      responseBody: {
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [
+                { id: 'c1', type: 'function', function: { name: 'open_app', arguments: '{"app":"Slack"}' } }
+              ]
+            }
+          }
+        ]
+      },
+      assertRequest: (body: Record<string, unknown>) => {
+        expect(body.model).toBe('llama3.2')
+      }
+    },
+    {
+      label: 'custom_* responses without API key',
+      config: {
+        provider: 'custom_1700000000002' as const,
+        apiKey: '',
+        model: 'local-agent',
+        baseUrl: 'http://127.0.0.1:8080/v1',
+        customApiFormat: 'responses' as const
+      },
+      expectedUrl: 'http://127.0.0.1:8080/v1/responses',
+      responseBody: {
+        object: 'response',
+        status: 'completed',
+        output: [{ type: 'function_call', name: 'open_app', arguments: '{"app":"Slack"}' }]
+      },
+      assertRequest: (body: Record<string, unknown>) => {
+        expect(body.model).toBe('local-agent')
+      }
+    }
+  ])(
+    'routes tool calling and history through $label',
+    async ({ config, expectedUrl, responseBody, assertRequest }) => {
+      const fixed = new Date(2026, 10, 12, 14, 32, 5)
+      const { fetch, calls } = recordingFetch(() => jsonResponse(responseBody))
+      const client = resilientForConfig({
+        ...config,
+        fetch,
+        promptClock: () => fixed
+      })
+
+      const reply = await client.choose(
+        'open slack',
+        [spec('open_app')],
+        [
+          { role: 'user', content: 'hi' },
+          { role: 'assistant', content: 'hello' }
+        ],
+        'some highlighted text'
+      )
+
+      expect(reply.calls).toEqual([{ name: 'open_app', arguments: { app: 'Slack' } }])
+      expect(calls).toHaveLength(1)
+      expect(calls[0].url).toBe(expectedUrl)
+      assertRequest(bodyOf(calls[0]))
+    }
+  )
+
+  it('handles text-only calls (specs = []) for read synthesis and email reply on non-Groq providers', async () => {
+    const { fetch, calls } = recordingFetch(() =>
+      jsonResponse({
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: '  Yes, I can make Tuesday.  ' }]
+      })
+    )
+    const client = resilientForConfig({
+      provider: 'anthropic',
+      apiKey: 'sk-ant',
+      model: 'claude-haiku-4-5',
+      fetch
+    })
+
+    const reply = await client.choose('Write reply body', [])
+
+    expect(reply).toEqual({ calls: [], content: 'Yes, I can make Tuesday.' })
+    expect(calls).toHaveLength(1)
+    expect('tools' in bodyOf(calls[0])).toBe(false)
+  })
+})
