@@ -165,12 +165,16 @@ export function LanguageModelsPage({
   const { isDarkMode: contextIsDarkMode } = useSystemTheme()
   const isDarkMode = propIsDarkMode ?? contextIsDarkMode
 
-  const [activeTab, setActiveTab] = useState<LanguageSetupTab>('configuration')
   const [status, setStatus] = useState<LanguageModelStatus>(
     initialStatus ?? DEFAULT_LANGUAGE_MODEL_STATUS
   )
-  const [isGroqModalOpen, setIsGroqModalOpen] = useState(false)
-  const [comingSoonProvider, setComingSoonProvider] = useState<LanguageProviderItem | null>(null)
+  const [modalProviderId, setModalProviderId] = useState<LanguageModelProviderId | null>(null)
+  const [openRouterModels, setOpenRouterModels] = useState<readonly LanguageModelOption[] | null>(
+    null
+  )
+  const [openRouterModelsLoading, setOpenRouterModelsLoading] = useState<boolean>(() =>
+    Boolean(typeof window !== 'undefined' && window.kestrel?.fetchOpenRouterModels)
+  )
   const [statusToast, setStatusToast] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -206,7 +210,80 @@ export function LanguageModelsPage({
     }
   }, [initialStatus])
 
-  const visionModel = status.visionModel || 'qwen/qwen3.8-27b'
+  useEffect(() => {
+    let cancelled = false
+    const fetcher = window.kestrel?.fetchOpenRouterModels
+    if (!fetcher) {
+      setOpenRouterModelsLoading(false)
+      return
+    }
+
+    setOpenRouterModelsLoading(true)
+    void fetcher()
+      .then((res) => {
+        if (!cancelled && res?.ok && Array.isArray(res.models) && res.models.length > 0) {
+          setOpenRouterModels(res.models)
+        }
+      })
+      .catch(() => {
+        // Fallback to OPENROUTER_FALLBACK_MODELS via getCatalogModelsForProvider
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setOpenRouterModelsLoading(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const providerCards: ProviderCardDescriptor[] = [
+    ...LANGUAGE_MODEL_PROVIDERS.map((meta) => ({
+      id: meta.id as LanguageModelProviderId,
+      name: meta.name,
+      sublabel: meta.sublabel,
+      logoProvider: meta.id === 'gemini' ? 'google' : meta.id
+    })),
+    ...(status.customApiEntries ?? []).map((entry) => ({
+      id: entry.id as LanguageModelProviderId,
+      name: entry.name || 'Custom API',
+      sublabel: 'OpenAI-compatible',
+      logoProvider: 'custom'
+    }))
+  ]
+
+  const handleSwitchProvider = async (
+    provider: LanguageModelProviderId,
+    displayName: string
+  ): Promise<void> => {
+    setLoadError(null)
+    try {
+      const result = await window.kestrel?.switchLanguageModel?.(provider)
+      if (!result) {
+        setLoadError('Language model controls are unavailable.')
+        return
+      }
+      if (!result.ok) {
+        setLoadError(result.error ?? `Failed to switch to ${displayName}.`)
+        return
+      }
+      setStatus(result.status)
+      setStatusToast(result.message ?? `Switched to ${displayName}`)
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : `Failed to switch to ${displayName}.`)
+    }
+  }
+
+  const handleAddCustomApi = (): void => {
+    const existingIds = new Set((status.customApiEntries ?? []).map((entry) => entry.id))
+    let suffix = Date.now()
+    while (existingIds.has(`custom_${suffix}`)) {
+      suffix += 1
+    }
+    setModalProviderId(`custom_${suffix}`)
+  }
 
   return (
     <div
