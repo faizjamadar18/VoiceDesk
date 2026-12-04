@@ -4,7 +4,6 @@ import {
   BlocksIcon,
   HistoryIcon,
   HomeIcon,
-  InsightsIcon,
   LanguageModelsIcon,
   MicIcon,
   SpeechModelsIcon
@@ -13,7 +12,6 @@ import { useSystemTheme } from '../context/ThemeContext'
 
 export type TabId =
   | 'dashboard'
-  | 'insights'
   | 'history'
   | 'dictation'
   | 'agent'
@@ -29,7 +27,6 @@ export interface NavItemConfig {
 
 export const SIDEBAR_NAV_ITEMS: NavItemConfig[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <HomeIcon /> },
-  { id: 'insights', label: 'Insights', icon: <InsightsIcon /> },
   { id: 'history', label: 'History', icon: <HistoryIcon /> },
   { id: 'dictation', label: 'Dictation', icon: <MicIcon /> },
   { id: 'agent', label: 'Agent', icon: <AISparkleIcon /> },
