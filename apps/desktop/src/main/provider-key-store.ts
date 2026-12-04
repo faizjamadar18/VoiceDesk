@@ -11,9 +11,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
 import {
-  isCustomLanguageProviderId,
   type BuiltInLanguageProviderId,
-  type CustomLanguageProviderId,
   type LanguageModelProviderId
 } from '../shared/types'
 
@@ -33,9 +31,8 @@ export const PROVIDER_KEY_SLOTS = [
 
 export type StaticProviderKeySlot = (typeof PROVIDER_KEY_SLOTS)[number]
 export type BuiltInLanguageKeySlot = `language:${BuiltInLanguageProviderId}`
-export type CustomLanguageKeySlot = `language:${CustomLanguageProviderId}`
-export type LanguageKeySlot = BuiltInLanguageKeySlot | CustomLanguageKeySlot
-export type ProviderKeySlot = StaticProviderKeySlot | CustomLanguageKeySlot
+export type LanguageKeySlot = BuiltInLanguageKeySlot
+export type ProviderKeySlot = StaticProviderKeySlot
 
 export const ENCRYPTED_VALUE_PREFIX = 'enc:'
 const PLAIN_VALUE_PREFIX = 'plain:'
@@ -66,12 +63,7 @@ export function languageProviderKeySlot(provider: LanguageModelProviderId): Lang
 
 /** True when `value` is a recognized provider key slot identifier. */
 export function isProviderKeySlot(value: unknown): value is ProviderKeySlot {
-  if (typeof value !== 'string') return false
-  if ((PROVIDER_KEY_SLOTS as readonly string[]).includes(value)) return true
-  if (value.startsWith('language:')) {
-    return isCustomLanguageProviderId(value.slice('language:'.length))
-  }
-  return false
+  return typeof value === 'string' && (PROVIDER_KEY_SLOTS as readonly string[]).includes(value)
 }
 
 /** Produce a non-secret display preview without leaking short keys. */

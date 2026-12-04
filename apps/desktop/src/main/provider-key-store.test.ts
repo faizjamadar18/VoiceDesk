@@ -189,7 +189,7 @@ describe('ProviderKeyStore', () => {
     expect(keys.getKey('language:groq')).toBe('gsk_plain_fallback')
   })
 
-  it('supports all built-in language provider slots and dynamic custom_<id> slots independently', () => {
+  it('supports all built-in language provider slots independently and rejects dynamic custom_<id> slots', () => {
     const { file } = setup()
     const keys = createStore(file)
 
@@ -201,8 +201,7 @@ describe('ProviderKeyStore', () => {
       'language:deepseek',
       'language:openrouter',
       'language:mistral',
-      'language:custom',
-      'language:custom_17123456789'
+      'language:custom'
     ]
 
     for (const slot of builtInSlots) {
@@ -214,17 +213,19 @@ describe('ProviderKeyStore', () => {
       expect(keys.getKey(slot)).toBe(`secret_for_${slot}`)
     }
 
-    // Reloading from disk preserves dynamic custom_<id> and built-in slots.
+    // Reloading from disk preserves built-in slots including language:custom.
     const reloaded = createStore(file)
-    expect(reloaded.getKey('language:custom_17123456789')).toBe('secret_for_language:custom_17123456789')
+    expect(reloaded.getKey('language:custom')).toBe('secret_for_language:custom')
     expect(reloaded.getKey('language:anthropic')).toBe('secret_for_language:anthropic')
 
     // Non-Groq language slots never reuse speech Groq keys.
     expect(reloaded.findReusableGroqKey('language:openai')).toBeNull()
-    expect(reloaded.findReusableGroqKey('language:custom_17123456789')).toBeNull()
+    expect(reloaded.findReusableGroqKey('language:custom')).toBeNull()
 
-    // Invalid slots are rejected by isProviderKeySlot.
+    // Invalid and removed dynamic custom_<id> slots are rejected by isProviderKeySlot.
     expect(isProviderKeySlot('language:azure')).toBe(false)
+    expect(isProviderKeySlot('language:custom_123')).toBe(false)
+    expect(isProviderKeySlot('language:custom_17123456789')).toBe(false)
     expect(isProviderKeySlot('language:custom_')).toBe(false)
     expect(isProviderKeySlot('language:custom_bad space')).toBe(false)
     expect(isProviderKeySlot('other:openai')).toBe(false)
