@@ -454,26 +454,72 @@ function extractErrorDetails(error: unknown): { message: string; code: string; n
   return { message: error.message, code, name: error.name }
 }
 
-function mapGroqSpeechError(error: unknown, status?: number): Error {
+function extractGroqBodyMessage(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        error?: { message?: unknown }
+        message?: unknown
+      }
+      if (typeof parsed?.error?.message === 'string' && parsed.error.message.trim()) {
+        return parsed.error.message.trim()
+      }
+      if (typeof parsed?.message === 'string' && parsed.message.trim()) {
+        return parsed.message.trim()
+      }
+    } catch {
+      // Keep raw text when response body is not valid JSON.
+    }
+  }
+  return trimmed
+}
+
+function mapGroqSpeechError(
+  error: unknown,
+  status?: number,
+  context: 'transcription' | 'verification' = 'transcription'
+): Error {
   const { message, code, name } = extractErrorDetails(error)
-  const combined = `${message} ${code} ${name}`
+  const parsedMessage = extractGroqBodyMessage(message)
+  const combined = `${parsedMessage} ${code} ${name}`
 
   if (status === 401 || status === 403 || /\b401\b|unauthorized|invalid.*api.*key/i.test(combined)) {
     return new Error('Invalid API key. Please check your Groq API key in Speech Models.')
   }
-  if (status === 429 || /\b429\b|rate.?limit/i.test(combined)) {
-    return new Error('Rate limit exceeded. Please wait a moment and try again.')
-  }
   if (/quota|billing/i.test(combined)) {
     return new Error('API quota exceeded. Please check your Groq account billing.')
   }
+  if (status === 429 || /\b429\b|rate.?limit/i.test(combined)) {
+    return new Error('Rate limit exceeded. Please wait a moment and try again.')
+  }
   if (name === 'TimeoutError' || /timed?\s*out/i.test(combined)) {
-    return new Error('Groq transcription timed out. Please try again.')
+    return new Error(
+      context === 'verification'
+        ? 'Groq API key verification timed out. Please try again.'
+        : 'Groq transcription timed out. Please try again.'
+    )
   }
   if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|fetch failed|network/i.test(combined)) {
     return new Error('Network error. Check your internet connection and try again.')
   }
-  return error instanceof Error ? error : new Error(message || 'Groq transcription failed.')
+  if (parsedMessage && parsedMessage !== message) {
+    return new Error(parsedMessage)
+  }
+  return error instanceof Error
+    ? error
+    : new Error(
+        parsedMessage ||
+          (context === 'verification'
+            ? 'Groq API key verification failed.'
+            : 'Groq transcription failed.')
+      )
+}
+
+export function timeoutMsForBytes(byteLength: number): number {
+  const safeBytes = Number.isFinite(byteLength) && byteLength > 0 ? byteLength : 0
+  return Math.min(1_200_000, Math.max(120_000, 1_000 * Math.ceil(safeBytes / 20_000)))
 }
 
 function timeoutMsForBytes(byteLength: number): number {
