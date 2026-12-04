@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  getDefaultLanguageModel,
+  getLanguageProviderDisplayName,
+  isLanguageModelProviderId
+} from '../shared/types'
+import {
   chooseProviderTools,
   clearOpenRouterModelsCache,
   clearProviderLatches,
@@ -563,9 +568,14 @@ describe('Custom API protocol & format detection', () => {
     }
 
     const detected = await detectCustomAPIFormat(
-      { provider: 'custom_123', apiKey: '', model: 'llama3.2', baseUrl: 'http://localhost:11434/v1/' },
+      { provider: 'custom', apiKey: '', model: 'llama3.2', baseUrl: 'http://localhost:11434/v1/' },
       fetchImpl
     )
+
+    expect(isLanguageModelProviderId('custom')).toBe(true)
+    expect(isLanguageModelProviderId('custom_123')).toBe(false)
+    expect(getDefaultLanguageModel('custom')).toBe('gpt-4o-mini')
+    expect(getLanguageProviderDisplayName('custom')).toBe('Custom API')
 
     expect(urls).toEqual([
       'http://localhost:11434/v1/chat/completions',
@@ -688,7 +698,7 @@ describe('Vision capability rules, enforcement, and learned text-only fallback',
       jsonResponse({ error: { message: 'This model does not support image_url input.' } }, 400)
 
     const customCfg: ProviderRuntimeConfig = {
-      provider: 'custom_1',
+      provider: 'custom',
       apiKey: '',
       model: 'text-only-local',
       baseUrl: 'http://localhost:11434/v1',
@@ -708,7 +718,7 @@ describe('Vision capability rules, enforcement, and learned text-only fallback',
       )
     ).rejects.toBeInstanceOf(ProviderVisionUnsupportedError)
 
-    expect(learned).toEqual([{ provider: 'custom_1', model: 'text-only-local' }])
+    expect(learned).toEqual([{ provider: 'custom', model: 'text-only-local' }])
     expect(isImageRejectionError('Model does not support image input')).toBe(true)
     expect(shouldRetryWithoutImages({ status: 415, message: 'Unsupported media type' })).toBe(true)
   })

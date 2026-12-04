@@ -2,7 +2,6 @@ import {
   capabilityKey,
   getDefaultLanguageModel,
   isBuiltInLanguageProviderId,
-  isCustomLanguageProviderId,
   isLearnedTextOnly,
   LEARNED_TEXT_ONLY_TTL_MS,
   modelAcceptsImages,
@@ -28,7 +27,6 @@ export interface ProviderRuntimeConfig {
   apiKey: string
   model: string
   baseUrl?: string
-  customName?: string
   customApiFormat?: CustomApiFormat
   acceptsImages?: boolean
   openRouterSupportsTemperature?: boolean
@@ -2162,7 +2160,7 @@ function resolveModel(config: ProviderRuntimeConfig): string {
 }
 
 function isCustomProvider(provider: string): boolean {
-  return provider === 'custom' || isCustomLanguageProviderId(provider)
+  return provider === 'custom'
 }
 
 function requireCustomBaseUrl(baseUrl: string | undefined): string {
