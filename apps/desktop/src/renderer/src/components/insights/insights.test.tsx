@@ -534,7 +534,7 @@ describe('Insights Components Suite', () => {
       expect(SIDEBAR_NAV_ITEMS.map((item) => item.label)).not.toContain('Insights')
     })
 
-    it('renders greeting + Voice Type button, mode cards, and Insights content on Dashboard without Share the love or Insights nav', async () => {
+    it('renders greeting, mode cards, and Insights content on Dashboard without Voice Type button, Share the love, or Insights nav', async () => {
       stubDashboardKestrel(() => Promise.resolve(realPayload()))
 
       const { container, root, unmount } = mountNode()
@@ -549,48 +549,31 @@ describe('Insights Components Suite', () => {
           expect(normalized).toContain('2,717')
         })
 
-        expect(normalized).toContain('Faiz')
-        expect(normalized).toContain('Voice Type')
+        expect(normalized).toContain(', Faiz')
         expect(normalized).toContain('Dictation Mode')
         expect(normalized).toContain('Agent Mode')
         expect(normalized).toContain('Top 25%')
+        expect(normalized).toContain('TOTAL WORDS DICTATED')
+        expect(normalized).toContain('AGENT PROMPTS')
+        expect(normalized).toContain('App usage')
+        expect(normalized).toContain('5 day streak')
         expect(normalized).toContain('Peak hours')
 
-        // Share the love and Insights tab/heading are removed
+        // Share the love, Insights tab/heading, and Voice Type button/modal are absent on Dashboard
         expect(normalized).not.toContain('Share the love')
         expect(normalized).not.toContain('Refer a friend')
         expect(normalized).not.toContain('Affiliate Program')
         expect(normalized).not.toContain('Insights')
+        expect(normalized).not.toContain('Voice Type')
+        expect(findButtonByText(container, 'Voice Type')).toBeNull()
 
-        // Order: header Voice Type -> mode cards -> Insights bento cards
-        const voiceTypeIdx = normalized.indexOf('Voice Type')
+        // Order: header greeting -> mode cards -> Insights bento cards
+        const greetingIdx = normalized.indexOf(', Faiz')
         const dictationIdx = normalized.indexOf('Dictation Mode')
         const wordsIdx = normalized.indexOf('TOTAL WORDS DICTATED')
-        expect(voiceTypeIdx).toBeGreaterThan(-1)
-        expect(dictationIdx).toBeGreaterThan(voiceTypeIdx)
+        expect(greetingIdx).toBeGreaterThan(-1)
+        expect(dictationIdx).toBeGreaterThan(greetingIdx)
         expect(wordsIdx).toBeGreaterThan(dictationIdx)
-
-        // Header button opens VoiceTypeModal
-        const button = findButtonByText(container, 'Voice Type')
-        expect(button).not.toBeNull()
-        const propsKey = Object.keys(button as object).find((k) => k.startsWith('__reactProps$'))!
-        const props = (
-          button as unknown as Record<
-            string,
-            { onClick: () => void; className?: string; style?: Record<string, string> }
-          >
-        )[propsKey]
-        expect(props.className).toContain('z-[80]')
-        expect(props.style?.WebkitAppRegion).toBe('no-drag')
-
-        act(() => {
-          props.onClick()
-        })
-
-        const bodyText =
-          (globalThis.document?.body as unknown as { toString?: () => string })?.toString?.() ?? ''
-        expect(bodyText).toContain('Top 25%')
-        expect(bodyText).toContain('Copy image')
       } finally {
         unmount()
       }
