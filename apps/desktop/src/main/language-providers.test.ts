@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  getCatalogModelsForProvider,
   getDefaultLanguageModel,
   getLanguageProviderDisplayName,
+  isBuiltInLanguageProviderId,
   isLanguageModelProviderId
 } from '../shared/types'
 import {
@@ -20,9 +22,11 @@ import {
   isImageRejectionError,
   isOpenAIResponsesOnly,
   modelAcceptsImages,
+  normalizeSarvamMessages,
   openAISupportsTemperature,
   ProviderVisionUnsupportedError,
   sanitizeGeminiSchema,
+  sarvamOutputFit,
   shouldRetryWithoutImages,
   testProviderConnection,
   type FetchLike,
@@ -547,6 +551,250 @@ describe('Groq, DeepSeek, OpenRouter, Mistral wire protocols', () => {
 
     expect(sentBody.reasoning_effort).toBe('none')
     expect(text).toBe('Hello Mistral')
+  })
+})
+
+describe('Sarvam wire protocol & rules', () => {
+  it('exposes Sarvam catalog, default model, and unconditional text-only vision capability', () => {
+    expect(isBuiltInLanguageProviderId('sarvam')).toBe(true)
+    expect(getDefaultLanguageModel('sarvam')).toBe('sarvam-105b')
+    expect(getCatalogModelsForProvider('sarvam').map((opt) => opt.id)).toEqual([
+      'sarvam-105b',
+      'sarvam-105b-conversations'
+    ])
+    expect(modelAcceptsImages('sarvam', 'sarvam-105b')).toBe(false)
+    expect(modelAcceptsImages('sarvam', 'sarvam-105b', { acceptsImages: true })).toBe(false)
+  })
+
+  it('sends dual auth headers, string messages, temperature, reasoning_effort null, and omits OpenAI-only params', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = []
+    const fetchImpl: FetchLike = async (url, init) => {
+      calls.push({ url, init })
+      return jsonResponse({ choices: [{ finish_reason: 'stop', message: { content: 'OK' } }] })
+    }
+
+    const res = await testProviderConnection(
+      { provider: 'sarvam', apiKey: 'sk-sarvam-123', model: 'sarvam-105b' },
+      fetchImpl
+    )
+
+    expect(res).toEqual({ response: 'OK' })
+    expect(calls).toHaveLength(1)
+    expect(calls[0].url).toBe('https://api.sarvam.ai/v1/chat/completions')
+    const headers = calls[0].init.headers as Record<string, string>
+    expect(headers.Authorization).toBe('Bearer sk-sarvam-123')
+    expect(headers['api-subscription-key']).toBe('sk-sarvam-123')
+
+    const body = JSON.parse(String(calls[0].init.body)) as Record<string, unknown>
+    expect(body).toMatchObject({
+      model: 'sarvam-105b',
+      max_tokens: 10,
+      temperature: 0.7,
+      reasoning_effort: null
+    })
+    expect('max_completion_tokens' in body).toBe(false)
+    expect('prompt_cache_key' in body).toBe(false)
+    expect(body.messages).toEqual([
+      {
+        role: 'system',
+        content: 'You are a test assistant. Respond with only "OK" to confirm the connection is working.'
+      },
+      {
+        role: 'user',
+        content: 'Please confirm the connection is working by responding with "OK".'
+      }
+    ])
+  })
+
+  it('flattens array content blocks with newline and replaces empty tool content with (empty result)', () => {
+    expect(
+      normalizeSarvamMessages([
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'First line' },
+            { type: 'image_url', image_url: { url: 'data:image/png;base64,abc' } },
+            { type: 'text', text: 'Second line' }
+          ]
+        },
+        { role: 'tool', content: '' },
+        { role: 'tool', content: '   \n\t  ' },
+        { role: 'tool', content: 'Tool output' }
+      ])
+    ).toEqual([
+      { role: 'user', content: 'First line\nSecond line' },
+      { role: 'tool', content: '(empty result)' },
+      { role: 'tool', content: '(empty result)' },
+      { role: 'tool', content: 'Tool output' }
+    ])
+  })
+
+  it('latches Sarvam 400/422 reasoning_effort rejection, retries without it, and caches sarvam:<model>', async () => {
+    const sentBodies: Array<Record<string, unknown>> = []
+    let attempt = 0
+    const fetchImpl: FetchLike = async (url, init) => {
+      expect(url).toBe('https://api.sarvam.ai/v1/chat/completions')
+      sentBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+      attempt += 1
+      if (attempt === 1) {
+        return jsonResponse(
+          { error: { message: 'Unsupported parameter: reasoning_effort' } },
+          422
+        )
+      }
+      return jsonResponse({ choices: [{ finish_reason: 'stop', message: { content: 'Done.' } }] })
+    }
+
+    const first = await completeProviderText(
+      { provider: 'sarvam', apiKey: 'sk-sarvam', model: 'sarvam-105b' },
+      { systemPrompt: 'sys', userPrompt: 'raw' },
+      fetchImpl
+    )
+    expect(first).toBe('Done.')
+    expect(sentBodies[0].reasoning_effort).toBeNull()
+    expect('reasoning_effort' in sentBodies[1]).toBe(false)
+
+    // Subsequent request for sarvam:sarvam-105b omits reasoning_effort immediately.
+    const second = await completeProviderText(
+      { provider: 'sarvam', apiKey: 'sk-sarvam', model: 'sarvam-105b' },
+      { systemPrompt: 'sys', userPrompt: 'more' },
+      fetchImpl
+    )
+    expect(second).toBe('Done.')
+    expect(sentBodies).toHaveLength(3)
+    expect('reasoning_effort' in sentBodies[2]).toBe(false)
+  })
+
+  it('omits reasoning_effort when chooseProviderTools sends tools to Sarvam', async () => {
+    let sentBody: Record<string, unknown> = {}
+    const fetchImpl: FetchLike = async (_url, init) => {
+      sentBody = JSON.parse(String(init.body)) as Record<string, unknown>
+      return jsonResponse({
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              content: null,
+              tool_calls: [
+                {
+                  id: 'call_1',
+                  type: 'function',
+                  function: { name: 'open_app', arguments: '{"app":"Slack"}' }
+                }
+              ]
+            }
+          }
+        ]
+      })
+    }
+
+    const reply = await chooseProviderTools(
+      { provider: 'sarvam', apiKey: 'sk-sarvam', model: 'sarvam-105b' },
+      {
+        systemPrompt: 'sys',
+        userPrompt: 'open slack',
+        tools: [
+          {
+            name: 'open_app',
+            description: 'Open app',
+            parameters: { type: 'object', properties: { app: { type: 'string' } } }
+          }
+        ]
+      },
+      fetchImpl
+    )
+
+    expect(reply.calls).toEqual([{ name: 'open_app', arguments: { app: 'Slack' } }])
+    expect('reasoning_effort' in sentBody).toBe(false)
+    expect(sentBody.tool_choice).toBe('auto')
+    expect(Array.isArray(sentBody.tools)).toBe(true)
+  })
+
+  it('computes _sarvamOutputFit for unboundedOutput and throws outputTruncatedError on finish_reason length', async () => {
+    expect(sarvamOutputFit('sarvam-105b', 300)).toBe(128000 - 100 - 2048)
+    expect(sarvamOutputFit('sarvam-105b-conversations', 300)).toBe(8192)
+    expect(sarvamOutputFit('sarvam-105b-conversations', 75000)).toBe(32000 - 25000 - 2048)
+    expect(sarvamOutputFit('sarvam-105b-conversations', 77568)).toBeNull()
+    expect(sarvamOutputFit('unknown-sarvam-model', 100)).toBeNull()
+
+    const sentMaxTokens: number[] = []
+    const fetchImpl: FetchLike = async (_url, init) => {
+      const body = JSON.parse(String(init.body)) as { max_tokens: number }
+      sentMaxTokens.push(body.max_tokens)
+      return jsonResponse({ choices: [{ finish_reason: 'stop', message: { content: 'Summary' } }] })
+    }
+
+    await completeProviderText(
+      { provider: 'sarvam', apiKey: 'sk-sarvam', model: 'sarvam-105b' },
+      { systemPrompt: 'abc', userPrompt: 'def', unboundedOutput: true },
+      fetchImpl
+    )
+    await completeProviderText(
+      { provider: 'sarvam', apiKey: 'sk-sarvam', model: 'sarvam-105b-conversations' },
+      { systemPrompt: 'abc', userPrompt: 'def', unboundedOutput: true },
+      fetchImpl
+    )
+    await completeProviderText(
+      { provider: 'sarvam', apiKey: 'sk-sarvam', model: 'sarvam-105b-conversations' },
+      { systemPrompt: 's'.repeat(84000), userPrompt: 'u', unboundedOutput: true },
+      fetchImpl
+    )
+
+    expect(sentMaxTokens).toEqual([128000 - Math.ceil(6 / 3) - 2048, 8192, 4096])
+
+    const truncatedFetch: FetchLike = async () =>
+      jsonResponse({ choices: [{ finish_reason: 'length', message: { content: 'partial' } }] })
+    await expect(
+      completeProviderText(
+        { provider: 'sarvam', apiKey: 'sk-sarvam', model: 'sarvam-105b' },
+        { systemPrompt: 'sys', userPrompt: 'hi', unboundedOutput: true },
+        truncatedFetch
+      )
+    ).rejects.toThrow(
+      'Sarvam (sarvam-105b) stopped before finishing the summary: it reached the most this model can write in one reply. Try a different model.'
+    )
+  })
+
+  it('throws reasoning-only error when Sarvam returns empty content with reasoning_content or reasoning', async () => {
+    const reasoningContentFetch: FetchLike = async () =>
+      jsonResponse({
+        choices: [
+          {
+            finish_reason: 'length',
+            message: { content: '', reasoning_content: 'hidden reasoning' }
+          }
+        ]
+      })
+
+    await expect(
+      completeProviderText(
+        { provider: 'sarvam', apiKey: 'sk-sarvam', model: 'sarvam-105b' },
+        { systemPrompt: 'sys', userPrompt: 'hi' },
+        reasoningContentFetch
+      )
+    ).rejects.toThrow(
+      'Sarvam returned no content (finish_reason: length; the entire response was reasoning output).'
+    )
+
+    const reasoningFieldFetch: FetchLike = async () =>
+      jsonResponse({
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: { content: null, reasoning: 'only reasoning' }
+          }
+        ]
+      })
+
+    await expect(
+      completeProviderText(
+        { provider: 'sarvam', apiKey: 'sk-sarvam', model: 'sarvam-105b' },
+        { systemPrompt: 'sys', userPrompt: 'hi' },
+        reasoningFieldFetch
+      )
+    ).rejects.toThrow(
+      'Sarvam returned no content (finish_reason: stop; the entire response was reasoning output).'
+    )
   })
 })
 
