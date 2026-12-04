@@ -13,7 +13,6 @@ import {
   LogInIcon,
   MicIcon,
   MinusIcon,
-  ShieldIcon,
   SideNotchIcon,
   SparklesIcon,
   Volume2Icon,
@@ -34,7 +33,6 @@ export function GeneralSettingsTab({
   const [startInBackground, setStartInBackground] = useState(false)
   const [closeToTray, setCloseToTray] = useState(true)
   const [contextAwareness, setContextAwareness] = useState(true)
-  const [privateMode, setPrivateMode] = useState(false)
 
   // Visibility options
   const [dictationPill, setDictationPill] = useState(false)
@@ -45,9 +43,6 @@ export function GeneralSettingsTab({
   const [selectedMic, setSelectedMic] = useState('Auto select')
   const [interactionSounds, setInteractionSounds] = useState(true)
   const [muteWhenDictating, setMuteWhenDictating] = useState(true)
-
-  // Extras
-  const [creatorMode, setCreatorMode] = useState(false)
 
   return (
     <div className="voiceos-tab-content space-y-8">
@@ -333,26 +328,6 @@ export function GeneralSettingsTab({
             />
           </div>
         </Card>
-
-        {/* Private Mode */}
-        <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <ShieldIcon size={20} className="text-gray-300" />
-              <div>
-                <h3 className="voiceos-row-title">Private mode</h3>
-                <p className="voiceos-row-desc">
-                  If enabled, none of your dictation data will be stored or used for model training by us or any third party.
-                </p>
-              </div>
-            </div>
-            <AppleSwitch
-              checked={privateMode}
-              onToggle={() => setPrivateMode((prev) => !prev)}
-              label="Private mode"
-            />
-          </div>
-        </Card>
       </div>
 
       {/* 3. Visibility Section */}
@@ -483,31 +458,6 @@ export function GeneralSettingsTab({
               checked={muteWhenDictating}
               onToggle={() => setMuteWhenDictating((prev) => !prev)}
               label="Lower media volume while talking"
-            />
-          </div>
-        </Card>
-      </div>
-
-      {/* 5. Extras Section */}
-      <div className="voiceos-settings-section">
-        <h3 className="voiceos-section-header">Extras</h3>
-
-        {/* Creator Mode */}
-        <Card isDarkMode={isDarkMode} className="p-5">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <SparklesIcon size={20} className="text-gray-300" />
-              <div>
-                <h3 className="voiceos-row-title">Creator Mode</h3>
-                <p className="voiceos-row-desc">
-                  Show a &quot;Powered by VoiceDesk&quot; badge while dictating and in Agent Mode.
-                </p>
-              </div>
-            </div>
-            <AppleSwitch
-              checked={creatorMode}
-              onToggle={() => setCreatorMode((prev) => !prev)}
-              label="Creator Mode"
             />
           </div>
         </Card>
