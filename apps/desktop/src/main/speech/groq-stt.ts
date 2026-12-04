@@ -87,12 +87,12 @@ interface WavLayout {
   dataLength: number
 }
 
-export function groqSlotForModelId(modelId: GroqSpeechModelId): ProviderKeySlot {
-  return `speech:${modelId}`
 export function isGroqSpeechModelId(value: unknown): value is GroqSpeechModelId {
   return value === 'whisper-large-v3-turbo-groq' || value === 'whisper-large-v3-groq'
 }
 
+export function groqSlotForModelId(modelId: GroqSpeechModelId): ProviderKeySlot {
+  return `speech:${modelId}`
 }
 
 export function groqApiModelForId(modelId: GroqSpeechModelId): string {
@@ -598,21 +598,33 @@ export class GroqSpeechClient {
   }
 
   async transcribe(wavBuffer: Uint8Array, options: GroqTranscribeOptions): Promise<string> {
+    if (options.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError')
+    }
+
     const slot = groqSlotForModelId(options.modelId)
     const apiKey = this.keyStore.getKey(slot)
     if (!apiKey) {
       throw new Error('Groq API key is required. Please configure it in Speech Models.')
     }
 
-    if (options.skipSilence !== false && isWavAudioSilent(wavBuffer, this.silenceThresholdMultiplier)) {
+    const conditionedWav = trimTrailingSilence(wavBuffer)
+
+    if (
+      options.skipSilence !== false &&
+      isWavAudioSilent(conditionedWav, this.silenceThresholdMultiplier)
+    ) {
       return ''
     }
 
-    if (wavBuffer.byteLength > this.maxUploadBytes) {
-      const chunks = splitWavIntoChunks(wavBuffer, this.maxUploadBytes)
+    if (conditionedWav.byteLength > this.maxUploadBytes) {
+      const chunks = splitWavIntoChunks(conditionedWav, this.maxUploadBytes)
       if (chunks.length > 1) {
         const parts: string[] = []
         for (const chunk of chunks) {
+          if (options.signal?.aborted) {
+            throw new DOMException('Aborted', 'AbortError')
+          }
           const text = await this.transcribeSingle(chunk, apiKey, options)
           if (text.trim()) parts.push(text.trim())
         }
@@ -620,7 +632,7 @@ export class GroqSpeechClient {
       }
     }
 
-    return this.transcribeSingle(wavBuffer, apiKey, options)
+    return this.transcribeSingle(conditionedWav, apiKey, options)
   }
 
   private async transcribeSingle(
