@@ -90,14 +90,6 @@ export const INITIAL_ACTIONS: AgentActionItem[] = [
     glyph: 'clock'
   },
   {
-    id: 'controlPlayback',
-    title: 'Control music',
-    description: 'Play, pause, skip tracks, and adjust system volume',
-    enabled: true,
-    available: true,
-    glyph: 'music'
-  },
-  {
     id: 'openApp',
     title: 'Open app',
     description: 'Launch or focus an app by name (e.g. "open Chrome")',
