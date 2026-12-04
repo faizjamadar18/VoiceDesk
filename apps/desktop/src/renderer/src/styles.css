@@ -4638,38 +4638,6 @@ html:not(.dark) .keycap,
   color: var(--dashboard-text);
 }
 
-html:not(.dark) .ghost-button,
-.light .ghost-button {
-  color: #111827;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  background: rgba(0, 0, 0, 0.04);
-}
-
-html:not(.dark) .ghost-button:hover,
-.light .ghost-button:hover {
-  background: rgba(0, 0, 0, 0.08);
-}
-
-html:not(.dark) .share-heading,
-.light .share-heading {
-  color: #111827;
-}
-
-html:not(.dark) .share-copy h4,
-.light .share-copy h4 {
-  color: #111827;
-}
-
-html:not(.dark) .share-copy p,
-.light .share-copy p {
-  color: rgba(0, 0, 0, 0.55);
-}
-
-html:not(.dark) .share-divider,
-.light .share-divider {
-  background: rgba(0, 0, 0, 0.06);
-}
-
 html:not(.dark) .quick-meta,
 .light .quick-meta {
   color: rgba(0, 0, 0, 0.55);
@@ -4677,11 +4645,6 @@ html:not(.dark) .quick-meta,
 
 html:not(.dark) .key-plus,
 .light .key-plus {
-  color: rgba(0, 0, 0, 0.4);
-}
-
-html:not(.dark) .ghost-button-icon,
-.light .ghost-button-icon {
   color: rgba(0, 0, 0, 0.4);
 }
 
