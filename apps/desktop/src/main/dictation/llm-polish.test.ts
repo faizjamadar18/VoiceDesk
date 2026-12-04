@@ -161,7 +161,7 @@ describe('GroqTranscriptPolisher', () => {
     ])
   })
 
-  it('treats custom/custom_* providers as configured with baseUrl even without an API key, and requires apiKey for built-in providers', () => {
+  it('treats custom provider as configured with baseUrl even without an API key, and requires apiKey for other built-in providers', () => {
     let config: DynamicGroqPolishConfig | null = null
     const polisher = new GroqTranscriptPolisher({
       getConfig: () => config,
@@ -188,7 +188,7 @@ describe('GroqTranscriptPolisher', () => {
     expect(polisher.isConfigured()).toBe(true)
 
     config = {
-      provider: 'custom_1700000000000',
+      provider: 'custom',
       apiKey: '',
       model: 'qwen2.5',
       baseUrl: 'http://127.0.0.1:8000/v1',
@@ -281,9 +281,9 @@ describe('GroqTranscriptPolisher', () => {
       responseBody: { choices: [{ message: { content: 'Some dictated text here.' } }] }
     },
     {
-      label: 'custom_* responses with optional API key',
+      label: 'custom responses with optional API key',
       config: {
-        provider: 'custom_1700000000001' as const,
+        provider: 'custom' as const,
         apiKey: 'local-secret',
         model: 'local-reasoner',
         baseUrl: 'http://127.0.0.1:8080/v1',

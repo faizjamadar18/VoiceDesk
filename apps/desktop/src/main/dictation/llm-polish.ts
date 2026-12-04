@@ -1,6 +1,5 @@
 import {
   getDefaultLanguageModel,
-  isCustomLanguageProviderId,
   type CustomApiFormat,
   type LanguageModelProviderId
 } from '../../shared/types'
@@ -212,7 +211,6 @@ export interface DynamicGroqPolishConfig {
   apiKey: string
   model?: string
   baseUrl?: string
-  customName?: string
   customApiFormat?: CustomApiFormat
   acceptsImages?: boolean
   openRouterSupportsTemperature?: boolean
@@ -226,7 +224,6 @@ export interface GroqTranscriptPolisherOptions {
   getConfig?: () => DynamicGroqPolishConfig | null
   baseUrl?: string
   model?: string
-  customName?: string
   customApiFormat?: CustomApiFormat
   acceptsImages?: boolean
   openRouterSupportsTemperature?: boolean
@@ -241,7 +238,6 @@ interface ResolvedPolishCredentials {
   apiKey: string
   model: string
   baseUrl?: string
-  customName?: string
   customApiFormat?: CustomApiFormat
   acceptsImages?: boolean
   openRouterSupportsTemperature?: boolean
@@ -250,7 +246,7 @@ interface ResolvedPolishCredentials {
 }
 
 function isCustomProvider(provider: string | undefined): boolean {
-  return provider === 'custom' || isCustomLanguageProviderId(provider)
+  return provider === 'custom'
 }
 
 /**
@@ -315,7 +311,6 @@ export class GroqTranscriptPolisher implements TranscriptPolisher {
         apiKey: credentials.apiKey,
         model: credentials.model,
         ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
-        ...(credentials.customName ? { customName: credentials.customName } : {}),
         ...(credentials.customApiFormat ? { customApiFormat: credentials.customApiFormat } : {}),
         ...(typeof credentials.acceptsImages === 'boolean'
           ? { acceptsImages: credentials.acceptsImages }
@@ -415,9 +410,6 @@ export class GroqTranscriptPolisher implements TranscriptPolisher {
       apiKey,
       model,
       ...(baseUrl ? { baseUrl } : {}),
-      ...(config?.customName ?? this.staticOptions.customName
-        ? { customName: config?.customName ?? this.staticOptions.customName }
-        : {}),
       ...(config?.customApiFormat ?? this.staticOptions.customApiFormat
         ? { customApiFormat: config?.customApiFormat ?? this.staticOptions.customApiFormat }
         : {}),
