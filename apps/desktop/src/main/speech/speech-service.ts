@@ -958,11 +958,15 @@ export class SpeechService {
       case NEMOTRON_MODEL_ID:
         throw new Error('Nemotron EN must transcribe via streaming turn.')
       case 'whisper-large-v3-turbo-groq':
-      case 'whisper-large-v3-groq':
+      case 'whisper-large-v3-groq': {
+        const prompt = buildWhisperPrompt(this.settingsStore.load().dictation?.spellingEntries)
         return this.groqClient.transcribe(wavBuffer, {
           modelId,
+          language: 'en',
+          ...(prompt ? { prompt } : {}),
           signal
         })
+      }
       case 'custom-server': {
         const custom = this.settingsStore.load().speech.customServer
         if (!custom.configured || !custom.baseUrl) {
