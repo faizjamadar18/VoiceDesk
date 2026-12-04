@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { JSX, MouseEvent } from 'react'
 import voiceOsWordmarkWhite from './assets/voiceos-wordmark.png'
 import voiceOsWordmarkBlack from './assets/voiceos-wordmark-black.png'
@@ -25,12 +25,8 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CircleDollarSignIcon,
-  ExternalLinkIcon,
-  GiftIcon,
   HistoryIcon,
   HomeIcon,
-  InsightsIcon,
   LanguageModelsIcon,
   MicIcon,
   SpeechModelsIcon
@@ -677,86 +673,18 @@ export function DashboardApp(): JSX.Element {
                       </section>
                     </div>
 
-                    <section className="share-section">
-                      <h3 className={`share-heading ${isDarkMode ? 'text-gray-100' : 'text-gray-900'}`}>
-                        Share the love
-                      </h3>
-                      <div
-                        className="card share-card"
-                        style={{
-                          background: isDarkMode
-                            ? 'var(--dark-dashboard-card-background, #222327)'
-                            : 'linear-gradient(165deg, rgb(252, 252, 252), rgb(248, 248, 248))',
-                          border: isDarkMode
-                            ? '1px solid var(--dark-border-subtle, rgba(223, 226, 232, 0.06))'
-                            : '1px solid #ffffff',
-                          boxShadow: isDarkMode
-                            ? '0 1px 6px rgba(0, 0, 0, 0.2), inset 0 1px 0 var(--dark-surface-highlight, rgba(239, 241, 245, 0.02))'
-                            : 'none'
-                        }}
-                      >
-                        <div className="share-row">
-                          <div className="share-left">
-                            <div
-                              className={`liquid-glass-badge ${
-                                isDarkMode ? 'liquid-glass-badge--dark' : 'liquid-glass-badge--light'
-                              }`}
-                            >
-                              <span className="liquid-glass-badge__icon">
-                                <GiftIcon
-                                  className={`badge-icon ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}
-                                  width={20}
-                                  height={20}
-                                />
-                              </span>
-                            </div>
-                            <div className="share-copy">
-                              <h4 className={isDarkMode ? 'text-gray-100' : 'text-gray-900'}>
-                                Refer a friend
-                              </h4>
-                              <p className={isDarkMode ? 'text-gray-400' : 'text-gray-500'}>
-                                Give a free month, get one when they subscribe.
-                              </p>
-                            </div>
-                          </div>
-                          <button type="button" className="ghost-button">
-                            Invite friends
-                          </button>
-                        </div>
+                    <InsightsBody
+                      data={insightsData}
+                      isLoading={isInsightsLoading}
+                      isDarkMode={isDarkMode}
+                    />
 
-                        <div className={`share-divider ${isDarkMode ? 'bg-white/[0.06]' : 'bg-black/[0.06]'}`} />
-
-                        <div className="share-row">
-                          <div className="share-left">
-                            <div
-                              className={`liquid-glass-badge ${
-                                isDarkMode ? 'liquid-glass-badge--dark' : 'liquid-glass-badge--light'
-                              }`}
-                            >
-                              <span className="liquid-glass-badge__icon">
-                                <CircleDollarSignIcon
-                                  className={`badge-icon ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}
-                                  width={20}
-                                  height={20}
-                                />
-                              </span>
-                            </div>
-                            <div className="share-copy">
-                              <h4 className={isDarkMode ? 'text-gray-100' : 'text-gray-900'}>
-                                Affiliate Program
-                              </h4>
-                              <p className={isDarkMode ? 'text-gray-400' : 'text-gray-500'}>
-                                Earn 25% commission for a full year on everyone you refer.
-                              </p>
-                            </div>
-                          </div>
-                          <button type="button" className="ghost-button">
-                            Learn more
-                            <ExternalLinkIcon className="ghost-button-icon" width={14} height={14} />
-                          </button>
-                        </div>
-                      </div>
-                    </section>
+                    <VoiceTypeModal
+                      isOpen={isVoiceTypeModalOpen}
+                      onClose={() => setIsVoiceTypeModalOpen(false)}
+                      data={insightsData}
+                      isDarkMode={isDarkMode}
+                    />
                   </div>
                 )}
 
