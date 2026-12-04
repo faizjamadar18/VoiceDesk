@@ -13,6 +13,7 @@ import {
   SpeechDisconnectConfirm,
   SPEECH_MODEL_LABELS
 } from '../models/ModelShared'
+import { CloseXIcon } from '../models/ProviderLogos'
 
 interface GroqSpeechModelMeta {
   title: string
@@ -89,7 +90,7 @@ export function GroqSpeechModal({
 
   const handleSubmit = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
-    if (busy) return
+    if (busy || confirmingDisconnect) return
     setError(null)
 
     const trimmedKey = apiKey.trim()
@@ -191,7 +192,7 @@ export function GroqSpeechModal({
       <div className="mgr-expand-details">
         <div className="mgr-expand-detail-item">
           <span className="mgr-expand-detail-label">Languages</span>
-          <span className="mgr-expand-detail-value">Multilingual</span>
+          <span className="mgr-expand-detail-value">English-only</span>
         </div>
       </div>
 
@@ -263,6 +264,15 @@ export function GroqSpeechModal({
           )}
 
           {confirmingDisconnect && configured && (
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                title="Dismiss error"
+                aria-label="Dismiss error"
+                className="ai-error-dismiss-btn"
+              >
+                <CloseXIcon size={14} />
+              </button>
             <SpeechDisconnectConfirm
               providerLabel={SPEECH_MODEL_LABELS[modelId]}
               isActive={isActive}
