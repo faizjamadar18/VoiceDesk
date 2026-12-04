@@ -1,4 +1,4 @@
-export type SettingsTabId = 'general' | 'appearance' | 'subscription' | 'account' | 'team'
+export type SettingsTabId = 'general' | 'appearance' | 'subscription' | 'account'
 
 export interface KeyCapItem {
   main: string

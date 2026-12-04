@@ -5,14 +5,12 @@ import { AccountSettingsTab } from './AccountSettingsTab'
 import { AppearanceSettingsTab } from './AppearanceSettingsTab'
 import { GeneralSettingsTab } from './GeneralSettingsTab'
 import { SubscriptionSettingsTab } from './SubscriptionSettingsTab'
-import { TeamSettingsTab } from './TeamSettingsTab'
 import {
   CloseIcon,
   CreditCardIcon,
   SettingsGearIcon,
   SunMoonIcon,
-  UserRoundIcon,
-  UsersIcon
+  UserRoundIcon
 } from './icons'
 import type { SettingsTabId } from './types'
 
@@ -63,8 +61,7 @@ export function SettingsModal({
     { id: 'general', label: 'General', icon: <SettingsGearIcon size={16} /> },
     { id: 'appearance', label: 'Appearance', icon: <SunMoonIcon size={16} /> },
     { id: 'subscription', label: 'Subscription', icon: <CreditCardIcon size={16} /> },
-    { id: 'account', label: 'Account', icon: <UserRoundIcon size={16} /> },
-    { id: 'team', label: 'Team', icon: <UsersIcon size={16} /> }
+    { id: 'account', label: 'Account', icon: <UserRoundIcon size={16} /> }
   ]
 
   return (
@@ -209,12 +206,6 @@ export function SettingsModal({
                 userEmail={userEmail}
                 userName={userName}
                 onSignOut={onSignOut}
-              />
-            )}
-            {activeTab === 'team' && (
-              <TeamSettingsTab
-                isDarkMode={isDarkMode}
-                onNavigateToSubscription={() => setActiveTab('subscription')}
               />
             )}
           </div>

@@ -11,8 +11,7 @@ export const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'subscription', label: 'Subscription' },
-  { id: 'account', label: 'Account' },
-  { id: 'team', label: 'Team' }
+  { id: 'account', label: 'Account' }
 ]
 
 export const SHORTCUTS_DATA: ShortcutCardData[] = [
