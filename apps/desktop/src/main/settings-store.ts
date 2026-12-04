@@ -4,9 +4,12 @@ import { DEFAULT_DICTATION_SETTINGS, normalizeDictationSettings } from '../share
 import {
   DEFAULT_DICTATION_HOTKEY,
   getDefaultLanguageModel,
+  isCloudByokSpeechModelId,
   isLanguageModelProviderId,
   isSpeechModelId,
   type AsrMode,
+  type CloudByokSpeechModelId,
+  type CloudSpeechModelConfig,
   type CustomApiFormat,
   type KestrelSettings,
   type LanguageModelProviderId,
@@ -57,6 +60,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function normalizeSpeechCloud(
+  raw: unknown
+): Partial<Record<CloudByokSpeechModelId, CloudSpeechModelConfig>> {
+  if (!isRecord(raw)) return {}
+  const cloud: Partial<Record<CloudByokSpeechModelId, CloudSpeechModelConfig>> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (!isCloudByokSpeechModelId(key) || !isRecord(value)) continue
+    const model = typeof value.model === 'string' ? value.model.trim() : ''
+    if (model.length > 0) {
+      cloud[key] = { model }
+    }
+  }
+  return cloud
+}
+
 function normalizeSpeechSettings(raw: unknown): SpeechSettings {
   const source = isRecord(raw) ? raw : {}
   const rawCustom = isRecord(source.customServer) ? source.customServer : {}
@@ -66,6 +84,7 @@ function normalizeSpeechSettings(raw: unknown): SpeechSettings {
       : ''
   const model = typeof rawCustom.model === 'string' ? rawCustom.model.trim() : ''
   const configured = rawCustom.configured === true && baseUrl.length > 0
+  const cloud = normalizeSpeechCloud(source.cloud)
 
   return {
     activeModelId: isSpeechModelId(source.activeModelId) ? source.activeModelId : null,
@@ -73,7 +92,8 @@ function normalizeSpeechSettings(raw: unknown): SpeechSettings {
       baseUrl,
       model,
       configured
-    }
+    },
+    ...(Object.keys(cloud).length > 0 ? { cloud } : {})
   }
 }
 
