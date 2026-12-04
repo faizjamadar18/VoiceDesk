@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ENCRYPTED_VALUE_PREFIX,
   ProviderKeyStore,
+  REUSABLE_KEY_GROUPS,
   isProviderKeySlot,
   type ProviderKeySlot,
   type ProviderKeyStoreOptions
@@ -256,5 +257,43 @@ describe('ProviderKeyStore', () => {
     expect(keys.getKey('speech:bogus' as ProviderKeySlot)).toBeNull()
     expect(() => keys.clearKey('speech:bogus' as ProviderKeySlot)).not.toThrow()
     expect(keys.getKey('language:groq')).toBe('gsk_valid')
+  })
+
+  it('supports new BYOK cloud speech slots and generalized REUSABLE_KEY_GROUPS reuse', () => {
+    const { file } = setup()
+    const keys = createStore(file)
+
+    expect(Object.keys(REUSABLE_KEY_GROUPS).sort()).toEqual([
+      'deepgram',
+      'gemini',
+      'groq',
+      'openai',
+      'openrouter',
+      'sarvam'
+    ])
+
+    const pairs: Array<[ProviderKeySlot, ProviderKeySlot, string]> = [
+      ['speech:saaras-v3-sarvam', 'language:sarvam', 'sarvam_shared_key'],
+      ['speech:openai-transcribe', 'language:openai', 'sk-openai-shared'],
+      ['speech:gemini-transcribe', 'language:gemini', 'AIzaSharedGeminiKey'],
+      ['speech:openrouter-transcribe', 'language:openrouter', 'sk-or-shared']
+    ]
+
+    for (const [speechSlot, langSlot, secret] of pairs) {
+      expect(isProviderKeySlot(speechSlot)).toBe(true)
+      expect(keys.hasReusableKeyForSlot(speechSlot)).toBe(false)
+      expect(keys.findReusableKeyForSlot(speechSlot)).toBeNull()
+
+      keys.setKey(langSlot, secret)
+      expect(keys.hasReusableKeyForSlot(speechSlot)).toBe(true)
+      expect(keys.findReusableKeyForSlot(speechSlot)).toBe(secret)
+      expect(keys.hasReusableKeyForSlot(langSlot)).toBe(false)
+
+      keys.setKey(speechSlot, `${secret}_speech`)
+      expect(keys.findReusableKeyForSlot(langSlot)).toBe(`${secret}_speech`)
+    }
+
+    expect(keys.hasReusableKeyForSlot('speech:custom-server')).toBe(false)
+    expect(keys.findReusableKeyForSlot('speech:custom-server')).toBeNull()
   })
 })
