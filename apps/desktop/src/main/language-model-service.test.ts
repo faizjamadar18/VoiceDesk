@@ -87,7 +87,8 @@ describe('LanguageModelService', () => {
     expect(status.maskedKey).toBeNull()
     expect(status.visionModel).toBe(DEFAULT_GROQ_MODEL)
     expect(status.hasReusableSpeechGroqKey).toBe(false)
-    expect(status.customApiEntries).toEqual([])
+    expect('customApiEntries' in status).toBe(false)
+    expect('customName' in status).toBe(false)
     expect(status.learnedTextOnlyModels).toEqual({})
     expect(Object.keys(status.providers ?? {})).toEqual([
       'openai',
@@ -120,7 +121,6 @@ describe('LanguageModelService', () => {
         configs: {
           groq: { provider: 'groq', connected: true, model: 'openai/gpt-oss-120b' }
         },
-        customApiEntries: [],
         learnedTextOnlyModels: {}
       }
     })
@@ -135,7 +135,6 @@ describe('LanguageModelService', () => {
         configs: {
           groq: { provider: 'groq', connected: false, model: 'openai/gpt-oss-120b' }
         },
-        customApiEntries: [],
         learnedTextOnlyModels: {}
       }
     })
@@ -257,7 +256,7 @@ describe('LanguageModelService', () => {
     expect(failSwitch.status.provider).toBe('openai')
   })
 
-  it('supports keyless custom_<id> APIs, format detection, acceptsImages, and optional key removal', async () => {
+  it('supports keyless built-in custom API, format detection, acceptsImages, optional key removal, and rejects custom_*', async () => {
     const fetchImpl: FetchLike = async (url, init) => {
       if (url.endsWith('/chat/completions')) {
         return new Response('Not Found', { status: 404 })
@@ -273,40 +272,47 @@ describe('LanguageModelService', () => {
     }
 
     const { service, keyStore } = makeHarness({ fetch: fetchImpl })
-    const customId = 'custom_17123456789' as const
+
+    const rejectedCustom = await service.testAndConnect({
+      provider: 'custom_17123456789' as never,
+      baseUrl: 'http://localhost:11434/v1/',
+      model: 'llama3.2'
+    })
+    expect(rejectedCustom.ok).toBe(false)
+    expect(rejectedCustom.error).toBe('Unsupported language model provider.')
 
     const res = await service.testAndConnect({
-      provider: customId,
-      customName: 'Local Ollama',
+      provider: 'custom',
       baseUrl: 'http://localhost:11434/v1/',
       model: 'llama3.2',
       acceptsImages: true
     })
 
     expect(res.ok).toBe(true)
-    expect(res.status.provider).toBe(customId)
+    expect(res.status.provider).toBe('custom')
     expect(res.status.customApiFormat).toBe('responses')
     expect(res.status.acceptsImages).toBe(true)
-    expect(res.status.customApiEntries).toEqual([{ id: customId, name: 'Local Ollama' }])
-    expect(res.status.providers?.[customId]).toMatchObject({
-      provider: customId,
+    expect('customApiEntries' in res.status).toBe(false)
+    expect('customName' in res.status).toBe(false)
+    expect(res.status.providers?.custom).toMatchObject({
+      provider: 'custom',
       connected: true,
       model: 'llama3.2',
       baseUrl: 'http://localhost:11434/v1',
-      customName: 'Local Ollama',
       customApiFormat: 'responses',
       acceptsImages: true,
       hasSavedKey: false
     })
+    expect('customName' in (res.status.providers?.custom ?? {})).toBe(false)
     expect(service.getActiveConfig()).toMatchObject({
-      provider: customId,
+      provider: 'custom',
       apiKey: '',
       model: 'llama3.2',
       baseUrl: 'http://localhost:11434/v1',
-      customName: 'Local Ollama',
       customApiFormat: 'responses',
       acceptsImages: true
     })
+    expect('customName' in (service.getActiveConfig() ?? {})).toBe(false)
 
     // Connect with optional key, then removeApiKey cleanly.
     const keyedFetch: FetchLike = async () => jsonResponse({ choices: [{ message: { content: 'OK' } }] })
@@ -328,7 +334,7 @@ describe('LanguageModelService', () => {
     expect(removedKeyRes.ok).toBe(true)
     expect(keyedStore.hasKey('language:custom')).toBe(false)
     expect(removedKeyRes.status.maskedKey).toBeNull()
-    expect(keyStore.hasKey(`language:${customId}`)).toBe(false)
+    expect(keyStore.hasKey('language:custom')).toBe(false)
   })
 
   it('reuses a saved Speech Groq key and allows updating an already-connected provider without re-entering key', async () => {
@@ -360,7 +366,7 @@ describe('LanguageModelService', () => {
     ])
   })
 
-  it('disconnects with fallbackProvider promotion, removes custom_* entries, and clears learnedTextOnlyModels on reconnect', async () => {
+  it('disconnects with fallbackProvider promotion and clears learnedTextOnlyModels on reconnect', async () => {
     const fetchImpl: FetchLike = async () => jsonResponse({ choices: [{ message: { content: 'OK' } }] })
     const { service, keyStore, settingsStore } = makeHarness({ fetch: fetchImpl })
 
@@ -370,8 +376,7 @@ describe('LanguageModelService', () => {
       model: 'openai/gpt-oss-20b'
     })
     await service.testAndConnect({
-      provider: 'custom_99',
-      customName: 'Custom Endpoint',
+      provider: 'custom',
       baseUrl: 'http://localhost:8000/v1',
       apiKey: 'custom_secret_2222',
       model: 'qwen-local'
@@ -385,17 +390,16 @@ describe('LanguageModelService', () => {
       'groq::openai/gpt-oss-20b'
     ])
 
-    // Disconnect active custom_99 with fallback to groq.
+    // Disconnect active built-in custom with fallback to groq.
     const disconnectedCustom = await service.disconnect({
-      provider: 'custom_99',
+      provider: 'custom',
       fallbackProvider: 'groq'
     })
     expect(disconnectedCustom.ok).toBe(true)
     expect(disconnectedCustom.status.provider).toBe('groq')
     expect(disconnectedCustom.status.connected).toBe(true)
-    expect(disconnectedCustom.status.customApiEntries).toEqual([])
-    expect(keyStore.hasKey('language:custom_99')).toBe(false)
-    expect('custom_99' in settingsStore.load().languageModel.configs).toBe(false)
+    expect(keyStore.hasKey('language:custom')).toBe(false)
+    expect(settingsStore.load().languageModel.configs.custom?.connected).toBe(false)
 
     // Reconnecting groq with the learned model clears the learnedTextOnlyModels entry.
     await service.testAndConnect({

@@ -5,7 +5,6 @@ import {
   getDefaultLanguageModel,
   getLanguageProviderDisplayName,
   IPC,
-  isCustomLanguageProviderId,
   isLanguageModelProviderId,
   isLearnedTextOnly,
   type ConnectGroqLanguageModelInput,
@@ -43,7 +42,6 @@ export const LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE =
   'Language model is not connected. Open Language models and connect an AI provider first.'
 
 const ERROR_NO_API_KEY = 'Please enter an API key'
-const ERROR_CUSTOM_NAME_REQUIRED = 'Name is required for custom API'
 const ERROR_CUSTOM_BASE_URL_REQUIRED = 'Base URL is required for custom API'
 const ERROR_INVALID_BASE_URL = 'Enter a valid http:// or https:// Base URL.'
 const ERROR_MODEL_REQUIRED = 'Enter a model ID'
@@ -55,7 +53,6 @@ export interface ActiveLanguageModelConfig {
   /** @deprecated Temporary compatibility field until Task 2 updates AssistantService. */
   visionModel: string
   baseUrl?: string
-  customName?: string
   customApiFormat?: CustomApiFormat
   acceptsImages?: boolean
   openRouterSupportsTemperature?: boolean
@@ -131,7 +128,6 @@ export class LanguageModelService {
       visionModel: activeModel,
       hasReusableSpeechGroqKey: this.keyStore.hasReusableGroqKey('language:groq'),
       ...(activeEntry?.baseUrl ? { baseUrl: activeEntry.baseUrl } : {}),
-      ...(activeEntry?.customName ? { customName: activeEntry.customName } : {}),
       ...(activeEntry?.customApiFormat
         ? { customApiFormat: activeEntry.customApiFormat }
         : {}),
@@ -139,7 +135,6 @@ export class LanguageModelService {
         ? { acceptsImages: activeEntry.acceptsImages }
         : {}),
       providers,
-      customApiEntries: settings.customApiEntries.map((entry) => ({ ...entry })),
       learnedTextOnlyModels: { ...settings.learnedTextOnlyModels }
     }
   }
@@ -169,9 +164,6 @@ export class LanguageModelService {
       typeof saved?.acceptsImages === 'boolean'
         ? saved.acceptsImages
         : settings.acceptsImages
-    const customName = isCustomLanguageProviderId(provider)
-      ? settings.customApiEntries.find((entry) => entry.id === provider)?.name
-      : undefined
     const openRouterMeta =
       provider === 'openrouter' ? getOpenRouterModelMetadata(model) : null
 
@@ -181,7 +173,6 @@ export class LanguageModelService {
       model,
       visionModel: model,
       ...(baseUrl ? { baseUrl } : {}),
-      ...(customName ? { customName } : {}),
       ...(customApiFormat ? { customApiFormat } : {}),
       ...(typeof acceptsImages === 'boolean' ? { acceptsImages } : {}),
       ...(openRouterMeta
@@ -207,20 +198,8 @@ export class LanguageModelService {
     }
 
     const current = this.settingsStore.load().languageModel
-    const isDynamicCustom = isCustomLanguageProviderId(provider)
     const isCustom = isCustomProvider(provider)
     const existingConfig = current.configs[provider]
-    const existingEntry = isDynamicCustom
-      ? current.customApiEntries.find((entry) => entry.id === provider)
-      : undefined
-
-    const resolvedCustomName =
-      typeof input.customName === 'string' && input.customName.trim()
-        ? input.customName.trim()
-        : existingEntry?.name ?? ''
-    if (isDynamicCustom && !resolvedCustomName) {
-      return { ok: false, status: this.getStatus(), error: ERROR_CUSTOM_NAME_REQUIRED }
-    }
 
     const baseUrl =
       typeof input.baseUrl === 'string'
@@ -297,10 +276,6 @@ export class LanguageModelService {
     }
     nextConfigs[provider] = savedConfig
 
-    const nextEntries = isDynamicCustom
-      ? upsertCustomApiEntry(current.customApiEntries, provider, resolvedCustomName)
-      : current.customApiEntries
-
     const nextLearned = { ...current.learnedTextOnlyModels }
     delete nextLearned[capabilityKey(provider, targetModel)]
 
@@ -315,7 +290,6 @@ export class LanguageModelService {
           ? { acceptsImages: resolvedAcceptsImages }
           : {}),
         configs: nextConfigs,
-        customApiEntries: nextEntries,
         learnedTextOnlyModels: nextLearned
       }
     })
@@ -323,7 +297,7 @@ export class LanguageModelService {
     const status = this.getStatus()
     this.notify(status)
 
-    const displayName = getLanguageProviderDisplayName(provider, nextEntries)
+    const displayName = getLanguageProviderDisplayName(provider)
     return {
       ok: true,
       status,
@@ -379,7 +353,6 @@ export class LanguageModelService {
           ? { acceptsImages: targetConfig.acceptsImages }
           : {}),
         configs: nextConfigs,
-        customApiEntries: current.customApiEntries,
         learnedTextOnlyModels: current.learnedTextOnlyModels
       }
     })
@@ -387,7 +360,7 @@ export class LanguageModelService {
     const status = this.getStatus()
     this.notify(status)
 
-    const displayName = getLanguageProviderDisplayName(provider, current.customApiEntries)
+    const displayName = getLanguageProviderDisplayName(provider)
     return {
       ok: true,
       status,
@@ -410,21 +383,15 @@ export class LanguageModelService {
     this.keyStore.clearKey(languageProviderKeySlot(target))
     const current = this.settingsStore.load().languageModel
     const nextConfigs = snapshotActiveConfig(current)
-    let nextEntries = [...current.customApiEntries]
 
-    if (isCustomLanguageProviderId(target)) {
-      delete nextConfigs[target]
-      nextEntries = nextEntries.filter((entry) => entry.id !== target)
-    } else {
-      const existing = nextConfigs[target]
-      nextConfigs[target] = {
-        ...(existing ?? {
-          provider: target,
-          model: getDefaultLanguageModel(target)
-        }),
+    const existing = nextConfigs[target]
+    nextConfigs[target] = {
+      ...(existing ?? {
         provider: target,
-        connected: false
-      }
+        model: getDefaultLanguageModel(target)
+      }),
+      provider: target,
+      connected: false
     }
 
     let nextSettings: LanguageModelSettings
@@ -451,17 +418,6 @@ export class LanguageModelService {
             ? { acceptsImages: fallbackConfig.acceptsImages }
             : {}),
           configs: nextConfigs,
-          customApiEntries: nextEntries,
-          learnedTextOnlyModels: current.learnedTextOnlyModels
-        }
-      } else if (isCustomLanguageProviderId(target)) {
-        const groqModel = nextConfigs.groq?.model || getDefaultLanguageModel('groq')
-        nextSettings = {
-          provider: 'groq',
-          connected: false,
-          model: groqModel,
-          configs: nextConfigs,
-          customApiEntries: nextEntries,
           learnedTextOnlyModels: current.learnedTextOnlyModels
         }
       } else {
@@ -478,15 +434,13 @@ export class LanguageModelService {
             ? { acceptsImages: existingTarget.acceptsImages }
             : {}),
           configs: nextConfigs,
-          customApiEntries: nextEntries,
           learnedTextOnlyModels: current.learnedTextOnlyModels
         }
       }
     } else {
       nextSettings = {
         ...current,
-        configs: nextConfigs,
-        customApiEntries: nextEntries
+        configs: nextConfigs
       }
     }
 
@@ -545,7 +499,7 @@ export class LanguageModelService {
   ): Record<string, LanguageProviderStatusEntry> {
     const map: Record<string, LanguageProviderStatusEntry> = {}
 
-    const addEntry = (id: LanguageModelProviderId, customName?: string): void => {
+    const addEntry = (id: LanguageModelProviderId): void => {
       const saved =
         settings.configs[id] ??
         (settings.provider === id
@@ -577,7 +531,6 @@ export class LanguageModelService {
         maskedKey: connected && storedKey !== null ? maskApiKey(storedKey) : null,
         hasSavedKey: storedKey !== null,
         ...(baseUrl ? { baseUrl } : {}),
-        ...(customName ? { customName } : {}),
         ...(saved?.customApiFormat ? { customApiFormat: saved.customApiFormat } : {}),
         ...(typeof saved?.acceptsImages === 'boolean'
           ? { acceptsImages: saved.acceptsImages }
@@ -587,14 +540,6 @@ export class LanguageModelService {
 
     for (const id of BUILT_IN_LANGUAGE_PROVIDER_IDS) {
       addEntry(id)
-    }
-
-    for (const entry of settings.customApiEntries) {
-      addEntry(entry.id, entry.name)
-    }
-
-    if (isCustomLanguageProviderId(settings.provider) && !(settings.provider in map)) {
-      addEntry(settings.provider, 'Custom API')
     }
 
     return map
@@ -651,7 +596,7 @@ export class LanguageModelService {
 }
 
 function isCustomProvider(provider: string): boolean {
-  return provider === 'custom' || isCustomLanguageProviderId(provider)
+  return provider === 'custom'
 }
 
 function isValidHttpUrl(value: string): boolean {
@@ -683,18 +628,6 @@ function snapshotActiveConfig(
   return next
 }
 
-function upsertCustomApiEntry(
-  entries: LanguageModelSettings['customApiEntries'],
-  id: `custom_${string}`,
-  name: string
-): LanguageModelSettings['customApiEntries'] {
-  const exists = entries.some((entry) => entry.id === id)
-  if (exists) {
-    return entries.map((entry) => (entry.id === id ? { ...entry, name } : { ...entry }))
-  }
-  return [...entries.map((entry) => ({ ...entry })), { id, name }]
-}
-
 function normalizeConnectInput(raw: unknown): ConnectLanguageModelInput {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return { provider: 'groq', model: getDefaultLanguageModel('groq') }
@@ -708,7 +641,6 @@ function normalizeConnectInput(raw: unknown): ConnectLanguageModelInput {
     apiKey: typeof record.apiKey === 'string' ? record.apiKey : undefined,
     model: typeof record.model === 'string' ? record.model : '',
     baseUrl: typeof record.baseUrl === 'string' ? record.baseUrl : undefined,
-    customName: typeof record.customName === 'string' ? record.customName : undefined,
     customApiFormat:
       record.customApiFormat === 'completions' || record.customApiFormat === 'responses'
         ? record.customApiFormat
