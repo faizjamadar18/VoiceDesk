@@ -240,6 +240,10 @@ export function GroqSpeechModal({
             className="mgr-expand-config-input masked-key-input"
           />
 
+          {configured && !apiKey.trim() && (
+            <p className="mgr-expand-config-hint">Leave blank to keep your existing API key.</p>
+          )}
+
           <ReuseGroqKeyControl
             canReuse={canReuse}
             isReusing={reuseSavedKey}
