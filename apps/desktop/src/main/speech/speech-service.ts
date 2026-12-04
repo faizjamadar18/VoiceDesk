@@ -387,11 +387,28 @@ export class SpeechService {
     }
   }
 
-  saveGroqKey(input: SaveGroqSpeechKeyInput & { activate?: boolean }): SpeechActionResult {
+  async saveGroqKey(
+    input: SaveGroqSpeechKeyInput & { activate?: boolean }
+  ): Promise<SpeechActionResult> {
+    if (!isPlainRecord(input)) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: 'Invalid Groq speech key payload.'
+      }
+    }
+    if (!isGroqSpeechModelId(input.modelId)) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: `Unsupported Groq speech model: ${String(input.modelId)}`
+      }
+    }
+
     const modelId: GroqSpeechModelId = input.modelId
     let resolvedKey = ''
 
-    if (input.reuseSavedGroqKey) {
+    if (input.reuseSavedGroqKey === true) {
       resolvedKey = this.keyStore.findReusableGroqKey(groqSlotForModelId(modelId))?.trim() ?? ''
       if (!resolvedKey) {
         return {
@@ -411,6 +428,15 @@ export class SpeechService {
       }
     }
 
+    const verification = await verifyGroqSpeechApiKey(resolvedKey, this.fetchImpl)
+    if (!verification.ok) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: verification.error ?? 'Failed to verify Groq API key.'
+      }
+    }
+
     this.keyStore.setKey(groqSlotForModelId(modelId), resolvedKey)
 
     if (input.activate !== false) {
@@ -421,21 +447,12 @@ export class SpeechService {
           activeModelId: modelId
         }
       })
-      void this.syncLocalEnginesForModel(modelId)
+      await this.syncLocalEnginesForModel(modelId)
     }
 
     const status = this.emitStatus()
     return { ok: true, status }
   }
-
-    const verification = await verifyGroqSpeechApiKey(resolvedKey, this.fetchImpl)
-    if (!verification.ok) {
-      return {
-        ok: false,
-        status: this.getStatus(),
-        error: verification.error ?? 'Failed to verify Groq API key.'
-      }
-    }
 
   async testAndSaveCustomServer(
     input: SaveCustomSpeechServerInput & { activate?: boolean }
