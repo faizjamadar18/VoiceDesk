@@ -522,9 +522,60 @@ export function timeoutMsForBytes(byteLength: number): number {
   return Math.min(1_200_000, Math.max(120_000, 1_000 * Math.ceil(safeBytes / 20_000)))
 }
 
-function timeoutMsForBytes(byteLength: number): number {
-  const mb = byteLength / (1024 * 1024)
-  return Math.max(60_000, Math.round(60_000 + mb * 10_000))
+/**
+ * Verify a Groq Speech API key against `GET /openai/v1/models` with a 15 s timeout.
+ */
+export async function verifyGroqSpeechApiKey(
+  apiKey: string,
+  fetchImpl: SpeechFetchLike = (url, init) => globalThis.fetch(url, init),
+  modelsEndpoint: string = GROQ_MODELS_ENDPOINT
+): Promise<VerifyGroqKeyResult> {
+  const trimmedKey = typeof apiKey === 'string' ? apiKey.trim() : ''
+  if (!trimmedKey) {
+    return { ok: false, error: 'Groq API key is required.' }
+  }
+
+  const timeoutSignal = AbortSignal.timeout(GROQ_VERIFY_TIMEOUT_MS)
+  let response: Response
+  try {
+    response = await fetchImpl(modelsEndpoint, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${trimmedKey}` },
+      signal: timeoutSignal
+    })
+  } catch (error) {
+    if (timeoutSignal.aborted && error instanceof Error && error.name === 'AbortError') {
+      return {
+        ok: false,
+        error: mapGroqSpeechError(
+          new DOMException('Verification timed out', 'TimeoutError'),
+          undefined,
+          'verification'
+        ).message
+      }
+    }
+    return {
+      ok: false,
+      error: mapGroqSpeechError(error, undefined, 'verification').message
+    }
+  }
+
+  if (response.status >= 400) {
+    let errorBody = ''
+    try {
+      errorBody = await response.text()
+    } catch {
+      errorBody = ''
+    }
+    const mapped = mapGroqSpeechError(
+      new Error(errorBody || `Groq HTTP ${response.status}`),
+      response.status,
+      'verification'
+    )
+    return { ok: false, error: mapped.message }
+  }
+
+  return { ok: true }
 }
 
 /**
