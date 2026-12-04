@@ -99,8 +99,7 @@ export const BUILT_IN_LANGUAGE_PROVIDER_IDS = [
 ] as const
 
 export type BuiltInLanguageProviderId = (typeof BUILT_IN_LANGUAGE_PROVIDER_IDS)[number]
-export type CustomLanguageProviderId = `custom_${string}`
-export type LanguageModelProviderId = BuiltInLanguageProviderId | CustomLanguageProviderId
+export type LanguageModelProviderId = BuiltInLanguageProviderId
 export type CustomApiFormat = 'completions' | 'responses'
 
 /** True when `value` is one of the 8 built-in language model providers. */
@@ -111,19 +110,9 @@ export function isBuiltInLanguageProviderId(value: unknown): value is BuiltInLan
   )
 }
 
-/** True when `value` is a dynamic custom language provider identifier (`custom_<id>`). */
-export function isCustomLanguageProviderId(value: unknown): value is CustomLanguageProviderId {
-  return (
-    typeof value === 'string' &&
-    value.startsWith('custom_') &&
-    value.length > 'custom_'.length &&
-    !/\s/.test(value)
-  )
-}
-
-/** True when `value` is a supported built-in or dynamic custom language provider identifier. */
+/** True when `value` is a supported language provider identifier. */
 export function isLanguageModelProviderId(value: unknown): value is LanguageModelProviderId {
-  return isBuiltInLanguageProviderId(value) || isCustomLanguageProviderId(value)
+  return isBuiltInLanguageProviderId(value)
 }
 
 export interface LanguageModelOption {
@@ -345,13 +334,10 @@ export const LANGUAGE_MODEL_PROVIDER_META: Record<
   custom: LANGUAGE_MODEL_PROVIDERS[7]
 }
 
-/** Return Vowen's default model ID (`Vs`) for a provider, or `''` for `custom_*`. */
+/** Return Vowen's default model ID (`Vs`) for a provider. */
 export function getDefaultLanguageModel(provider: LanguageModelProviderId | string): string {
   if (isBuiltInLanguageProviderId(provider)) {
     return LANGUAGE_MODEL_PROVIDER_META[provider].defaultModel
-  }
-  if (isCustomLanguageProviderId(provider)) {
-    return ''
   }
   return 'gpt-4o-mini'
 }
@@ -406,7 +392,7 @@ export function isLearnedTextOnly(
 }
 
 export function providerRuleAcceptsImages(provider: string, model: string): boolean {
-  if (!provider || provider === 'custom' || provider.startsWith('custom_')) return false
+  if (!provider || provider === 'custom') return false
   const lower = String(model || '').toLowerCase()
   if (!lower) return false
   switch (provider) {
@@ -433,10 +419,7 @@ export function modelAcceptsImages(
   ctx: VisionCapabilityContext = {}
 ): boolean {
   if (!provider) return false
-  if (
-    (provider === 'custom' || provider.startsWith('custom_')) &&
-    typeof ctx.acceptsImages === 'boolean'
-  ) {
+  if (provider === 'custom' && typeof ctx.acceptsImages === 'boolean') {
     return ctx.acceptsImages
   }
   if (isLearnedTextOnly(ctx.learned, provider, model, ctx.now) || ctx.catalogImages === false) {
@@ -457,11 +440,6 @@ export interface SavedLanguageProviderConfig {
   acceptsImages?: boolean
 }
 
-export interface CustomApiEntry {
-  id: CustomLanguageProviderId
-  name: string
-}
-
 export interface LanguageProviderStatusEntry {
   provider: LanguageModelProviderId
   connected: boolean
@@ -469,20 +447,15 @@ export interface LanguageProviderStatusEntry {
   maskedKey: string | null
   hasSavedKey: boolean
   baseUrl?: string
-  customName?: string
   customApiFormat?: CustomApiFormat
   acceptsImages?: boolean
 }
 
 export function getLanguageProviderDisplayName(
-  provider: LanguageModelProviderId | string,
-  customApiEntries?: readonly CustomApiEntry[]
+  provider: LanguageModelProviderId | string
 ): string {
   if (isBuiltInLanguageProviderId(provider)) {
     return LANGUAGE_MODEL_PROVIDER_META[provider].name
-  }
-  if (isCustomLanguageProviderId(provider)) {
-    return customApiEntries?.find((entry) => entry.id === provider)?.name || 'Custom API'
   }
   return provider
 }
@@ -495,7 +468,6 @@ export interface LanguageModelSettings {
   customApiFormat?: CustomApiFormat
   acceptsImages?: boolean
   configs: Record<string, SavedLanguageProviderConfig>
-  customApiEntries: CustomApiEntry[]
   learnedTextOnlyModels: Record<string, number>
 }
 
@@ -1272,11 +1244,9 @@ export interface LanguageModelStatus {
   visionModel?: string
   hasReusableSpeechGroqKey: boolean
   baseUrl?: string
-  customName?: string
   customApiFormat?: CustomApiFormat
   acceptsImages?: boolean
   providers?: Record<string, LanguageProviderStatusEntry>
-  customApiEntries?: CustomApiEntry[]
   learnedTextOnlyModels?: Record<string, number>
 }
 
@@ -1285,7 +1255,6 @@ export interface ConnectLanguageModelInput {
   apiKey?: string
   model: string
   baseUrl?: string
-  customName?: string
   customApiFormat?: CustomApiFormat
   acceptsImages?: boolean
   removeApiKey?: boolean
