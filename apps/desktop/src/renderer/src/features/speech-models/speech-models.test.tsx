@@ -686,6 +686,183 @@ describe('SpeechModelsPage interactive flows', () => {
     })
   })
 
+  it('verifies manual Groq API key on both Groq models with Connecting state, dismissible error, and activation', async () => {
+    const cases: Array<{ cardLabel: string; modelId: 'whisper-large-v3-turbo-groq' | 'whisper-large-v3-groq' }> = [
+      { cardLabel: 'Groq Whisper Large v3 Turbo', modelId: 'whisper-large-v3-turbo-groq' },
+      { cardLabel: 'Groq Whisper Large v3', modelId: 'whisper-large-v3-groq' }
+    ]
+
+    for (const { cardLabel, modelId } of cases) {
+      const initial = cloneStatus()
+      const rig = createSpeechMock(initial)
+      let resolveSave: ((res: SpeechActionResult) => void) | null = null
+      rig.saveGroqSpeechKey.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSave = resolve
+          })
+      )
+
+      await renderPage()
+
+      const card = findNode(container, (n) => getAttr(n, 'aria-label') === cardLabel)!
+      await clickNode(findButtonByText(card, 'Setup'))
+
+      const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+      const keyInput = findNode(
+        dialog,
+        (n) => isTag(n, 'input') && getAttr(n, 'id') === `groq-speech-key-${modelId}`
+      )!
+      expect(getAttr(keyInput, 'placeholder')).toBe('Enter your Groq API key')
+      await changeInput(keyInput, 'gsk_manual_test_123456')
+
+      const form = findNode(dialog, (n) => isTag(n, 'form'))!
+      const onSubmit = getProps(form)!.onSubmit as (e: { preventDefault: () => void }) => void
+      act(() => {
+        onSubmit({ preventDefault: () => {} })
+      })
+
+      expect(getNodeText(dialog)).toContain('Connecting...')
+      expect(getNodeText(dialog)).not.toContain('Saving...')
+      expect(rig.saveGroqSpeechKey).toHaveBeenCalledWith({
+        modelId,
+        apiKey: 'gsk_manual_test_123456',
+        reuseSavedGroqKey: undefined,
+        activate: true
+      })
+
+      // Verification failure keeps modal open and shows dismissible inline error
+      await act(async () => {
+        resolveSave?.({
+          ok: false,
+          status: initial,
+          error: 'Invalid Groq API key.'
+        })
+      })
+      const alertNode = findNode(dialog, (n) => getAttr(n, 'role') === 'alert')!
+      expect(alertNode).not.toBeNull()
+      expect(getNodeText(alertNode)).toContain('Invalid Groq API key.')
+      expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).not.toBeNull()
+
+      const dismissBtn = findNode(
+        alertNode,
+        (n) => isTag(n, 'button') && hasClass(n, 'ai-error-dismiss-btn')
+      )!
+      expect(dismissBtn).not.toBeNull()
+      await clickNode(dismissBtn)
+      expect(findNode(dialog, (n) => getAttr(n, 'role') === 'alert')).toBeNull()
+
+      // Retry succeeds: modal closes and card shows Active
+      await submitForm(dialog)
+      expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+      const updatedCard = findNode(container, (n) => getAttr(n, 'aria-label') === cardLabel)!
+      expect(findNode(updatedCard, (n) => getAttr(n, 'aria-label') === 'Active')).not.toBeNull()
+    }
+  })
+
+  it('hides outer footer buttons and ignores form submission while confirming disconnect in GroqSpeechModal', async () => {
+    const initial = cloneStatus({
+      activeModelId: 'whisper-large-v3-turbo-groq',
+      hasReusableGroqKey: true,
+      groqTurbo: { configured: true, maskedKey: 'gsk_••••1111' }
+    })
+    const rig = createSpeechMock(initial)
+    await renderPage()
+
+    const turboGear = findNode(
+      container,
+      (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Configure Groq Whisper Large v3 Turbo'
+    )!
+    await clickNode(turboGear)
+
+    const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    const keyInput = findNode(
+      dialog,
+      (n) => isTag(n, 'input') && getAttr(n, 'id') === 'groq-speech-key-whisper-large-v3-turbo-groq'
+    )!
+    expect(getAttr(keyInput, 'placeholder')).toBe('••••••••••••••••')
+    expect(getNodeText(dialog)).toContain('Leave blank to keep your existing API key.')
+    expect(getNodeText(dialog)).not.toContain('Reuse saved Groq key')
+
+    await clickNode(findButtonByText(dialog, 'Disconnect'))
+
+    const confirmPanel = findNode(dialog, (n) => hasClass(n, 'disconnect-modal-panel'))!
+    expect(confirmPanel).not.toBeNull()
+    expect(findNode(dialog, (n) => hasClass(n, 'mgr-expand-config-actions'))).toBeNull()
+    const cancelButtons = findAllNodes(
+      dialog,
+      (n) => isTag(n, 'button') && getNodeText(n) === 'Cancel'
+    )
+    expect(cancelButtons).toHaveLength(1)
+    expect(findNode(dialog, (n) => isTag(n, 'button') && getNodeText(n) === 'Save')).toBeNull()
+
+    // Submitting form while confirming disconnect is ignored
+    await changeInput(keyInput, 'gsk_should_not_submit')
+    await submitForm(dialog)
+    expect(rig.saveGroqSpeechKey).not.toHaveBeenCalled()
+    expect(rig.selectSpeechModel).not.toHaveBeenCalled()
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).not.toBeNull()
+
+    // Cancelling disconnect confirmation restores outer footer buttons
+    await clickNode(cancelButtons[0])
+    expect(findNode(dialog, (n) => hasClass(n, 'disconnect-modal-panel'))).toBeNull()
+    expect(findNode(dialog, (n) => hasClass(n, 'mgr-expand-config-actions'))).not.toBeNull()
+    expect(findButtonByText(dialog, 'Save')).toBeDefined()
+    expect(findButtonByText(dialog, 'Disconnect')).toBeDefined()
+  })
+
+  it('disconnects active Groq model with selected fallback model and clears configured/active state', async () => {
+    const initial = cloneStatus({
+      activeModelId: 'whisper-large-v3-turbo-groq',
+      groqTurbo: { configured: true, maskedKey: 'gsk_••••1111' },
+      groqV3: { configured: true, maskedKey: 'gsk_••••2222' },
+      parakeet: {
+        ...DEFAULT_SPEECH_STATUS.parakeet,
+        downloaded: true,
+        progress: 100
+      }
+    })
+    const rig = createSpeechMock(initial)
+    await renderPage()
+
+    const turboGear = findNode(
+      container,
+      (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Configure Groq Whisper Large v3 Turbo'
+    )!
+    await clickNode(turboGear)
+
+    const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    await clickNode(findButtonByText(dialog, 'Disconnect'))
+
+    const confirmPanel = findNode(dialog, (n) => hasClass(n, 'disconnect-modal-panel'))!
+    const fallbackSelect = findNode(confirmPanel, (n) => isTag(n, 'select'))!
+    await changeInput(fallbackSelect, 'parakeet-tdt-0.6b-v2')
+
+    await clickNode(findButtonByText(confirmPanel, 'Confirm Disconnect'))
+
+    expect(rig.disconnectSpeechProvider).toHaveBeenCalledWith({
+      modelId: 'whisper-large-v3-turbo-groq',
+      fallbackModelId: 'parakeet-tdt-0.6b-v2'
+    })
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+
+    const turboCard = findNode(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Groq Whisper Large v3 Turbo'
+    )!
+    expect(findButtonByText(turboCard, 'Setup')).toBeDefined()
+    expect(findNode(turboCard, (n) => getAttr(n, 'aria-label') === 'Active')).toBeNull()
+    expect(
+      findNode(
+        turboCard,
+        (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Configure Groq Whisper Large v3 Turbo'
+      )
+    ).toBeNull()
+
+    const parakeetCard = findNode(container, (n) => getAttr(n, 'aria-label') === 'Parakeet V2')!
+    expect(findNode(parakeetCard, (n) => getAttr(n, 'aria-label') === 'Active')).not.toBeNull()
+  })
+
   it('validates Custom Server URL, shows Connecting state, and preserves or clears saved API key', async () => {
     const initial = cloneStatus()
     const rig = createSpeechMock(initial)
