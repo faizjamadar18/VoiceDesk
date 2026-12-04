@@ -17,6 +17,19 @@ export interface InsightsTabProps {
   className?: string
 }
 
+export interface VoiceTypeButtonProps {
+  onClick: () => void
+  isDarkMode: boolean
+  className?: string
+}
+
+export interface InsightsBodyProps {
+  data: InsightsData
+  isLoading: boolean
+  isDarkMode: boolean
+  className?: string
+}
+
 function ShareIcon({ className }: { className?: string }): JSX.Element {
   return (
     <svg
@@ -36,9 +49,7 @@ function ShareIcon({ className }: { className?: string }): JSX.Element {
   )
 }
 
-export function InsightsTab({ className = '' }: InsightsTabProps): JSX.Element {
-  const { isDarkMode } = useSystemTheme()
-  const [isVoiceTypeModalOpen, setIsVoiceTypeModalOpen] = useState(false)
+export function useInsightsData(): { data: InsightsData; isLoading: boolean } {
   const [data, setData] = useState<InsightsData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
@@ -46,8 +57,17 @@ export function InsightsTab({ className = '' }: InsightsTabProps): JSX.Element {
     let cancelled = false
 
     void (async () => {
+      const fetchInsights = window.kestrel?.getInsights
+      if (typeof fetchInsights !== 'function') {
+        if (!cancelled) {
+          setData(EMPTY_INSIGHTS_DATA)
+          setIsLoading(false)
+        }
+        return
+      }
+
       try {
-        const payload = await window.kestrel.getInsights()
+        const payload = await fetchInsights()
         if (!cancelled) setData(toInsightsData(payload))
       } catch (error) {
         console.error('Failed to load insights:', error)
@@ -62,7 +82,33 @@ export function InsightsTab({ className = '' }: InsightsTabProps): JSX.Element {
     }
   }, [])
 
-  const displayedData = data ?? EMPTY_INSIGHTS_DATA
+  return {
+    data: data ?? EMPTY_INSIGHTS_DATA,
+    isLoading
+  }
+}
+
+export function VoiceTypeButton({
+  onClick,
+  isDarkMode,
+  className = ''
+}: VoiceTypeButtonProps): JSX.Element {
+  return (
+    <DashboardButton
+      type="button"
+      variant="secondary"
+      isDarkMode={isDarkMode}
+      onClick={onClick}
+      className={`relative z-[80] shrink-0 !rounded-full !px-3.5 !py-1.5 active:scale-[0.98] [&::before]:!rounded-full [&::after]:!rounded-full cursor-pointer select-none ${className}`.trim()}
+      style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
+    >
+      <span className="inline-flex items-center gap-1.5 font-semibold tracking-[-0.01em]">
+        <ShareIcon className="w-3.5 h-3.5 -mt-px" />
+        <span>Voice Type</span>
+      </span>
+    </DashboardButton>
+  )
+}
 
   const neutralTextClass = `text-[13px] leading-relaxed transition-colors duration-200 ${
     isDarkMode ? 'text-gray-500' : 'text-gray-400'
