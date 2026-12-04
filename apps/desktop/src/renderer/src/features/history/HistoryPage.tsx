@@ -5,7 +5,6 @@ import {
   CheckIcon,
   ChevronsUpDownIcon,
   CopyIcon,
-  FlagIcon,
   MicIcon,
   RefreshIcon,
   SearchIcon,
@@ -100,11 +99,9 @@ export function HistoryPage({
 
   const [copiedItems, setCopiedItems] = useState<Set<string>>(new Set())
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
-  const [feedbackSubmitted, setFeedbackSubmitted] = useState<Set<string>>(new Set())
   const [retranscribingItems, setRetranscribingItems] = useState<Set<string>>(new Set())
   const copyTimers = useRef<Map<string, number>>(new Map())
   const deleteTimers = useRef<Map<string, number>>(new Map())
-  const feedbackTimers = useRef<Map<string, number>>(new Map())
   const retranscribeTimers = useRef<Map<string, number>>(new Map())
 
   useEffect(() => {
@@ -131,12 +128,10 @@ export function HistoryPage({
   useEffect(() => {
     const activeCopyTimers = copyTimers.current
     const activeDeleteTimers = deleteTimers.current
-    const activeFeedbackTimers = feedbackTimers.current
     const activeRetranscribeTimers = retranscribeTimers.current
     return () => {
       activeCopyTimers.forEach((timer) => window.clearTimeout(timer))
       activeDeleteTimers.forEach((timer) => window.clearTimeout(timer))
-      activeFeedbackTimers.forEach((timer) => window.clearTimeout(timer))
       activeRetranscribeTimers.forEach((timer) => window.clearTimeout(timer))
     }
   }, [])
@@ -207,21 +202,6 @@ export function HistoryPage({
     }
     setConfirmDeleteId(null)
     onDeleteRecord?.(id)
-  }
-
-  const handleFeedback = (id: string): void => {
-    setFeedbackSubmitted((previous) => new Set(previous).add(id))
-    const existingTimer = feedbackTimers.current.get(id)
-    if (existingTimer) window.clearTimeout(existingTimer)
-    const timer = window.setTimeout(() => {
-      setFeedbackSubmitted((previous) => {
-        const next = new Set(previous)
-        next.delete(id)
-        return next
-      })
-      feedbackTimers.current.delete(id)
-    }, 2000)
-    feedbackTimers.current.set(id, timer)
   }
 
   const handleRetranscribe = (id: string): void => {
@@ -581,25 +561,6 @@ export function HistoryPage({
 
                         <button
                           type="button"
-                          className="history-action-button"
-                          onClick={() => handleFeedback(record.id)}
-                          title={feedbackSubmitted.has(record.id) ? 'Reported' : 'Report issue'}
-                          aria-label={feedbackSubmitted.has(record.id) ? 'Reported' : 'Report issue'}
-                          style={{
-                            color: feedbackSubmitted.has(record.id)
-                              ? isDarkMode ? 'rgba(255, 255, 255, 0.95)' : '#111827'
-                              : isDarkMode ? 'rgba(255, 255, 255, 0.5)' : '#888'
-                          }}
-                        >
-                          {feedbackSubmitted.has(record.id) ? (
-                            <CheckIcon size={14} />
-                          ) : (
-                            <FlagIcon size={14} />
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
                           className={`history-action-button${
                             confirmDeleteId === record.id
                               ? ' history-action-button--danger'
@@ -747,25 +708,6 @@ export function HistoryPage({
                           >
                             <RefreshIcon size={14} />
                           </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          className="history-action-button"
-                          onClick={() => handleFeedback(record.id)}
-                          title={feedbackSubmitted.has(record.id) ? 'Reported' : 'Report issue'}
-                          aria-label={feedbackSubmitted.has(record.id) ? 'Reported' : 'Report issue'}
-                          style={{
-                            color: feedbackSubmitted.has(record.id)
-                              ? isDarkMode ? 'rgba(255, 255, 255, 0.95)' : '#111827'
-                              : isDarkMode ? 'rgba(255, 255, 255, 0.5)' : '#888'
-                          }}
-                        >
-                          {feedbackSubmitted.has(record.id) ? (
-                            <CheckIcon size={14} />
-                          ) : (
-                            <FlagIcon size={14} />
-                          )}
                         </button>
 
                         <button
