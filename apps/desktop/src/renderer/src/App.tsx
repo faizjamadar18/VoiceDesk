@@ -691,8 +691,6 @@ export function DashboardApp(): JSX.Element {
                   </div>
                 )}
 
-                {activeTab === 'insights' && <InsightsTab />}
-
                 {activeTab === 'history' && (
                   <HistoryPage
                     records={historyRecords}
