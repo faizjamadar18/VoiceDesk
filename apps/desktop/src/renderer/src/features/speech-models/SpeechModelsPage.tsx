@@ -154,7 +154,7 @@ const CLOUD_SPEECH_MODELS: CloudSpeechModelSpec[] = [
     provider: 'Groq',
     subtitle: 'Whisper Large v3 Turbo',
     description: "Whisper Large v3 Turbo model with Groq's lightning-speed inference.",
-    languages: 'Multilingual',
+    languages: 'English-only',
     logoProvider: 'groq',
     wiredKind: 'groq-turbo'
   },
@@ -163,7 +163,7 @@ const CLOUD_SPEECH_MODELS: CloudSpeechModelSpec[] = [
     provider: 'Groq',
     subtitle: 'Whisper Large v3',
     description: 'Full Whisper Large v3 model on Groq — higher accuracy.',
-    languages: 'Multilingual',
+    languages: 'English-only',
     logoProvider: 'groq',
     wiredKind: 'groq-v3'
   },
