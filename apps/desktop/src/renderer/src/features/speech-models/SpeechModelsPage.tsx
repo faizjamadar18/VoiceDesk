@@ -2,8 +2,12 @@ import { useEffect, useState, type JSX, type KeyboardEvent, type ReactNode } fro
 import { SpeechModelsIcon } from '../../components/dashboard-icons'
 import { useSystemTheme } from '../../context/ThemeContext'
 import {
+  CLOUD_BYOK_SPEECH_MODEL_IDS,
+  CLOUD_SPEECH_PROVIDER_CATALOG,
+  isCloudByokSpeechModelId,
   isLocalSpeechModelId,
-  type GroqSpeechModelId,
+  type CloudByokSpeechModelId,
+  type CloudSpeechProviderStatusEntry,
   type LocalSpeechDownloadErrorPayload,
   type LocalSpeechDownloadProgressPayload,
   type LocalSpeechModelId,
@@ -12,21 +16,35 @@ import {
   type SpeechModelId,
   type SpeechProviderStatus
 } from '../../../../shared/types'
-import { ModelModalShell } from '../models/ModelShared'
+import { getCloudSpeechProviderEntry, ModelModalShell } from '../models/ModelShared'
 import {
   ActiveCheckTag,
   CloseXIcon,
-  CudaMonitorIcon,
   DownloadIcon,
   GearIcon,
-  LockProTag,
-  PlusBoxIcon,
   ProviderLogo,
   StopSquareIcon,
   TrashIcon
 } from '../models/ProviderLogos'
+import { CloudSpeechConfigModal } from './CloudSpeechConfigModal'
 import { CustomSpeechServerModal } from './CustomSpeechServerModal'
-import { GroqSpeechModal } from './GroqSpeechModal'
+
+function createDefaultCloudSpeechStatus(): Record<
+  CloudByokSpeechModelId,
+  CloudSpeechProviderStatusEntry
+> {
+  const cloud = {} as Record<CloudByokSpeechModelId, CloudSpeechProviderStatusEntry>
+  for (const modelId of CLOUD_BYOK_SPEECH_MODEL_IDS) {
+    const defaultModel = CLOUD_SPEECH_PROVIDER_CATALOG[modelId].defaultModel
+    cloud[modelId] = {
+      configured: false,
+      maskedKey: null,
+      hasReusableKey: false,
+      ...(defaultModel ? { model: defaultModel } : {})
+    }
+  }
+  return cloud
+}
 
 export const DEFAULT_SPEECH_STATUS: SpeechProviderStatus = {
   activeModelId: null,
@@ -86,11 +104,20 @@ export const DEFAULT_SPEECH_STATUS: SpeechProviderStatus = {
       error: null
     }
   },
+  cloud: createDefaultCloudSpeechStatus(),
   groqTurbo: {
     configured: false,
     maskedKey: null
   },
   groqV3: {
+    configured: false,
+    maskedKey: null
+  },
+  deepgramNova2: {
+    configured: false,
+    maskedKey: null
+  },
+  deepgramNova3: {
     configured: false,
     maskedKey: null
   },
@@ -101,7 +128,8 @@ export const DEFAULT_SPEECH_STATUS: SpeechProviderStatus = {
     hasApiKey: false,
     maskedKey: null
   },
-  hasReusableGroqKey: false
+  hasReusableGroqKey: false,
+  hasReusableDeepgramKey: false
 }
 
 export interface SpeechModelsPageProps {
@@ -117,7 +145,20 @@ interface CloudSpeechModelSpec {
   description: string
   languages: string
   logoProvider: string
-  wiredKind?: 'groq-turbo' | 'groq-v3' | 'custom-server'
+  wired?: boolean
+}
+
+function cloudByokSpec(modelId: CloudByokSpeechModelId): CloudSpeechModelSpec {
+  const meta = CLOUD_SPEECH_PROVIDER_CATALOG[modelId]
+  return {
+    id: meta.id,
+    provider: meta.provider,
+    subtitle: meta.subtitle,
+    description: meta.description,
+    languages: meta.languages,
+    logoProvider: meta.logoProvider,
+    wired: true
+  }
 }
 
 interface LocalSpeechModelSpec {
@@ -149,93 +190,14 @@ const CLOUD_SPEECH_MODELS: CloudSpeechModelSpec[] = [
     languages: '13 languages',
     logoProvider: 'mistral'
   },
-  {
-    id: 'whisper-large-v3-turbo-groq',
-    provider: 'Groq',
-    subtitle: 'Whisper Large v3 Turbo',
-    description: "Whisper Large v3 Turbo model with Groq's lightning-speed inference.",
-    languages: 'English-only',
-    logoProvider: 'groq',
-    wiredKind: 'groq-turbo'
-  },
-  {
-    id: 'whisper-large-v3-groq',
-    provider: 'Groq',
-    subtitle: 'Whisper Large v3',
-    description: 'Full Whisper Large v3 model on Groq — higher accuracy.',
-    languages: 'English-only',
-    logoProvider: 'groq',
-    wiredKind: 'groq-v3'
-  },
-  {
-    id: 'nova-2-deepgram',
-    provider: 'Deepgram',
-    subtitle: 'Nova 2',
-    description: "Deepgram's Nova 2 model for fast, accurate, and cost-effective transcription.",
-    languages: 'Multilingual',
-    logoProvider: 'deepgram'
-  },
-  {
-    id: 'nova-3-deepgram',
-    provider: 'Deepgram',
-    subtitle: 'Nova 3',
-    description: "Deepgram's most advanced Nova 3 model with enhanced accuracy and performance.",
-    languages: 'Multilingual',
-    logoProvider: 'deepgram'
-  },
-  {
-    id: 'scribe-v2-elevenlabs',
-    provider: 'ElevenLabs',
-    subtitle: 'Scribe v2',
-    description:
-      "ElevenLabs' Scribe v2 model with speaker diarization and audio event tagging.",
-    languages: 'Multilingual',
-    logoProvider: 'elevenlabs'
-  },
-  {
-    id: 'saaras-v3-sarvam',
-    provider: 'Sarvam AI',
-    subtitle: 'Saaras v4',
-    description:
-      "Sarvam AI's Saaras v4 model for Indian language STT — 22 Indian languages + English with streaming support.",
-    languages: '23 languages (Indian + English)',
-    logoProvider: 'sarvam'
-  },
-  {
-    id: 'aurora-xai',
-    provider: 'xAI',
-    subtitle: 'Aurora',
-    description:
-      "xAI's Aurora real-time speech model — streaming transcription via WebSocket with 25 language support.",
-    languages: '25 languages',
-    logoProvider: 'xai'
-  },
-  {
-    id: 'openai-transcribe',
-    provider: 'OpenAI',
-    subtitle: 'OpenAI',
-    description:
-      'OpenAI realtime and batch transcription (gpt-live-transcribe / gpt-transcribe).',
-    languages: 'Multilingual',
-    logoProvider: 'openai'
-  },
-  {
-    id: 'gemini-transcribe',
-    provider: 'Google',
-    subtitle: 'Gemini',
-    description:
-      'Gemini realtime and batch transcription (gemini-3.5-transcribe / gemini-3.5-flash).',
-    languages: 'Multilingual',
-    logoProvider: 'google'
-  },
-  {
-    id: 'openrouter-transcribe',
-    provider: 'OpenRouter',
-    subtitle: 'OpenRouter',
-    description: 'Any OpenRouter speech-to-text model through one API key.',
-    languages: 'Multilingual',
-    logoProvider: 'openrouter'
-  },
+  cloudByokSpec('whisper-large-v3-turbo-groq'),
+  cloudByokSpec('whisper-large-v3-groq'),
+  cloudByokSpec('nova-2-deepgram'),
+  cloudByokSpec('nova-3-deepgram'),
+  cloudByokSpec('saaras-v3-sarvam'),
+  cloudByokSpec('openai-transcribe'),
+  cloudByokSpec('gemini-transcribe'),
+  cloudByokSpec('openrouter-transcribe'),
   {
     id: 'custom-server',
     provider: 'Local / Self-hosted',
@@ -244,7 +206,7 @@ const CLOUD_SPEECH_MODELS: CloudSpeechModelSpec[] = [
       'Connect to any OpenAI-compatible transcription server running locally or in the Cloud.',
     languages: 'Auto',
     logoProvider: 'custom-server',
-    wiredKind: 'custom-server'
+    wired: true
   }
 ]
 
@@ -675,7 +637,7 @@ export function SpeechModelsPage({
   const [status, setStatus] = useState<SpeechProviderStatus>(
     initialStatus ?? DEFAULT_SPEECH_STATUS
   )
-  const [activeGroqModal, setActiveGroqModal] = useState<GroqSpeechModelId | null>(null)
+  const [activeCloudModal, setActiveCloudModal] = useState<CloudByokSpeechModelId | null>(null)
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false)
   const [comingSoonModal, setComingSoonModal] = useState<ComingSoonModalState | null>(null)
   const [confirmingDeleteModelId, setConfirmingDeleteModelId] =
@@ -857,37 +819,7 @@ export function SpeechModelsPage({
     })
   }
 
-  const openAddCustomApiComingSoon = (): void => {
-    setComingSoonModal({
-      title: 'Add Custom API',
-      subtitle: 'Add multiple custom OpenAI-compatible transcription endpoints.',
-      description:
-        'Multiple custom API entries are coming soon. You can configure Custom Server directly from the Cloud list.',
-      logoProvider: 'custom-server',
-      details: [{ label: 'Status', value: 'Coming soon' }]
-    })
-  }
-
-  const openCudaComingSoon = (): void => {
-    setComingSoonModal({
-      title: 'NVIDIA CUDA',
-      subtitle: 'RTX 2000+ · ~631 MB · No CUDA install needed',
-      description:
-        'Downloadable NVIDIA CUDA GPU acceleration runtime support will be available in a future update.',
-      icon: (
-        <span className="mgr-expand-logo mgr-gpu-logo-area inline-flex items-center justify-center">
-          <CudaMonitorIcon size={20} />
-        </span>
-      ),
-      details: [
-        { label: 'Requirements', value: 'RTX 2000+' },
-        { label: 'Size', value: '~631 MB' },
-        { label: 'Status', value: 'Coming soon' }
-      ]
-    })
-  }
-
-  const { groqTurbo, groqV3, customServer, activeModelId } = status
+  const { customServer, activeModelId } = status
 
   const customServerMeta = customServer.configured
     ? customServer.model
@@ -981,80 +913,63 @@ export function SpeechModelsPage({
 
             <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
               {CLOUD_SPEECH_MODELS.map((spec, index) => {
-                const isGroqTurbo = spec.wiredKind === 'groq-turbo'
-                const isGroqV3 = spec.wiredKind === 'groq-v3'
-                const isCustomServer = spec.wiredKind === 'custom-server'
+                const showSeparator = index < CLOUD_SPEECH_MODELS.length - 1
+                if (isCloudByokSpeechModelId(spec.id)) {
+                  const modelId = spec.id
+                  const entry = getCloudSpeechProviderEntry(status, modelId)
+                  const configured = entry.configured
+                  const active = configured && activeModelId === modelId
+                  const metaText =
+                    modelId === 'openrouter-transcribe' && configured && entry.model
+                      ? entry.model
+                      : undefined
 
-                const configured = isGroqTurbo
-                  ? groqTurbo.configured
-                  : isGroqV3
-                    ? groqV3.configured
-                    : isCustomServer
-                      ? customServer.configured
-                      : false
+                  return (
+                    <CloudSpeechCard
+                      key={spec.id}
+                      spec={spec}
+                      metaText={metaText}
+                      configured={configured}
+                      active={active}
+                      isDarkMode={isDarkMode}
+                      showSeparator={showSeparator}
+                      onSelect={() => void handleSelectModel(modelId)}
+                      onOpenSettings={() => setActiveCloudModal(modelId)}
+                    />
+                  )
+                }
 
-                const active = isGroqTurbo
-                  ? activeModelId === 'whisper-large-v3-turbo-groq'
-                  : isGroqV3
-                    ? activeModelId === 'whisper-large-v3-groq'
-                    : isCustomServer
-                      ? activeModelId === 'custom-server'
-                      : false
+                if (spec.id === 'custom-server' && spec.wired) {
+                  return (
+                    <CloudSpeechCard
+                      key={spec.id}
+                      spec={spec}
+                      metaText={customServerMeta}
+                      configured={customServer.configured}
+                      active={activeModelId === 'custom-server'}
+                      isDarkMode={isDarkMode}
+                      showSeparator={showSeparator}
+                      onSelect={() => void handleSelectModel('custom-server')}
+                      onOpenSettings={() => setIsCustomModalOpen(true)}
+                    />
+                  )
+                }
 
-                const onSelect = isGroqTurbo
-                  ? () => void handleSelectModel('whisper-large-v3-turbo-groq')
-                  : isGroqV3
-                    ? () => void handleSelectModel('whisper-large-v3-groq')
-                    : isCustomServer
-                      ? () => void handleSelectModel('custom-server')
-                      : () => openCloudComingSoon(spec)
-
-                const onOpenSettings = isGroqTurbo
-                  ? () => setActiveGroqModal('whisper-large-v3-turbo-groq')
-                  : isGroqV3
-                    ? () => setActiveGroqModal('whisper-large-v3-groq')
-                    : isCustomServer
-                      ? () => setIsCustomModalOpen(true)
-                      : () => openCloudComingSoon(spec)
+                const openComingSoon = (): void => openCloudComingSoon(spec)
 
                 return (
                   <CloudSpeechCard
                     key={spec.id}
                     spec={spec}
-                    metaText={isCustomServer ? customServerMeta : undefined}
-                    configured={configured}
-                    active={active}
+                    configured={false}
+                    active={false}
                     isDarkMode={isDarkMode}
-                    showSeparator={index < CLOUD_SPEECH_MODELS.length - 1}
-                    onSelect={onSelect}
-                    onOpenSettings={onOpenSettings}
+                    showSeparator={showSeparator}
+                    onSelect={openComingSoon}
+                    onOpenSettings={openComingSoon}
                   />
                 )
               })}
-
-              <div className="mgr-list-card-wrapper">
-                <div
-                  role="button"
-                  tabIndex={0}
-                  aria-label="Add Custom API"
-                  onClick={openAddCustomApiComingSoon}
-                  onKeyDown={(e) => activateOnEnterOrSpace(e, openAddCustomApiComingSoon)}
-                  className="mgr-list-card cu-create-card"
-                >
-                  <div className="app-row-left">
-                    <div className="cu-create-tile" aria-hidden="true">
-                      <PlusBoxIcon size={16} />
-                    </div>
-                    <div className="mgr-list-card-content">
-                      <div className="mgr-list-card-name">Add Custom API</div>
-                      <div className="mgr-list-card-desc">OpenAI-compatible</div>
-                    </div>
-                  </div>
-                  <div className="mgr-list-card-action">
-                    <LockProTag />
-                  </div>
-                </div>
-              </div>
             </div>
           </section>
 
@@ -1067,59 +982,13 @@ export function SpeechModelsPage({
             <h4 className="mgr-subsection-title">English Only</h4>
             {renderLocalList(ENGLISH_LOCAL_MODELS)}
           </section>
-
-          {/* GPU Acceleration Section */}
-          <section className="apps-section mgr-section" aria-labelledby="speech-gpu-heading">
-            <h3 id="speech-gpu-heading" className="apps-section-title">
-              GPU Acceleration
-            </h3>
-
-            <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
-              <div className="mgr-list-card-wrapper">
-                <div
-                  role="button"
-                  tabIndex={0}
-                  aria-label="NVIDIA CUDA"
-                  onClick={openCudaComingSoon}
-                  onKeyDown={(e) => activateOnEnterOrSpace(e, openCudaComingSoon)}
-                  className="mgr-list-card mgr-list-card-not-installed"
-                >
-                  <div className="app-row-left">
-                    <div className="mgr-list-card-logo-area mgr-gpu-logo-area">
-                      <CudaMonitorIcon size={18} />
-                    </div>
-                    <div className="mgr-list-card-content">
-                      <div className="mgr-list-card-name">NVIDIA CUDA</div>
-                      <div className="mgr-list-card-desc">
-                        RTX 2000+ · ~631 MB · No CUDA install needed
-                      </div>
-                    </div>
-                  </div>
-                  <div className="mgr-list-card-action">
-                    <button
-                      type="button"
-                      className="mgr-gpu-download-btn"
-                      title="Download GPU acceleration"
-                      aria-label="Download GPU acceleration"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        openCudaComingSoon()
-                      }}
-                    >
-                      <DownloadIcon size={14} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
         </div>
       </div>
 
-      <GroqSpeechModal
-        modelId={activeGroqModal}
+      <CloudSpeechConfigModal
+        modelId={activeCloudModal}
         status={status}
-        onClose={() => setActiveGroqModal(null)}
+        onClose={() => setActiveCloudModal(null)}
         onUpdated={setStatus}
         isDarkMode={isDarkMode}
         portal={portal}
