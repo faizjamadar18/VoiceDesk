@@ -527,4 +527,92 @@ describe('Insights Components Suite', () => {
       expect(html).toContain('flex h-10 flex-shrink-0 items-center gap-2 rounded-full px-4 text-[13px] font-medium whitespace-nowrap transition-colors focus:outline-none cursor-pointer')
     })
   })
+
+  describe('11. Dashboard merged insights & sidebar', () => {
+    it('removes insights from SIDEBAR_NAV_ITEMS', () => {
+      expect(SIDEBAR_NAV_ITEMS.map((item) => item.id)).not.toContain('insights')
+      expect(SIDEBAR_NAV_ITEMS.map((item) => item.label)).not.toContain('Insights')
+    })
+
+    it('renders greeting + Voice Type button, mode cards, and Insights content on Dashboard without Share the love or Insights nav', async () => {
+      stubDashboardKestrel(() => Promise.resolve(realPayload()))
+
+      const { container, root, unmount } = mountNode()
+      try {
+        await act(async () => {
+          root.render(createElement(ThemeProvider, null, createElement(DashboardApp)))
+        })
+
+        let normalized = ''
+        await vi.waitFor(() => {
+          normalized = textOf(container).replace(/\s+/g, ' ')
+          expect(normalized).toContain('2,717')
+        })
+
+        expect(normalized).toContain('Faiz')
+        expect(normalized).toContain('Voice Type')
+        expect(normalized).toContain('Dictation Mode')
+        expect(normalized).toContain('Agent Mode')
+        expect(normalized).toContain('Top 25%')
+        expect(normalized).toContain('Peak hours')
+
+        // Share the love and Insights tab/heading are removed
+        expect(normalized).not.toContain('Share the love')
+        expect(normalized).not.toContain('Refer a friend')
+        expect(normalized).not.toContain('Affiliate Program')
+        expect(normalized).not.toContain('Insights')
+
+        // Order: header Voice Type -> mode cards -> Insights bento cards
+        const voiceTypeIdx = normalized.indexOf('Voice Type')
+        const dictationIdx = normalized.indexOf('Dictation Mode')
+        const wordsIdx = normalized.indexOf('TOTAL WORDS DICTATED')
+        expect(voiceTypeIdx).toBeGreaterThan(-1)
+        expect(dictationIdx).toBeGreaterThan(voiceTypeIdx)
+        expect(wordsIdx).toBeGreaterThan(dictationIdx)
+
+        // Header button opens VoiceTypeModal
+        const button = findButtonByText(container, 'Voice Type')
+        expect(button).not.toBeNull()
+        const propsKey = Object.keys(button as object).find((k) => k.startsWith('__reactProps$'))!
+        const props = (
+          button as unknown as Record<
+            string,
+            { onClick: () => void; className?: string; style?: Record<string, string> }
+          >
+        )[propsKey]
+        expect(props.className).toContain('z-[80]')
+        expect(props.style?.WebkitAppRegion).toBe('no-drag')
+
+        act(() => {
+          props.onClick()
+        })
+
+        const bodyText =
+          (globalThis.document?.body as unknown as { toString?: () => string })?.toString?.() ?? ''
+        expect(bodyText).toContain('Top 25%')
+        expect(bodyText).toContain('Copy image')
+      } finally {
+        unmount()
+      }
+    })
+
+    it('guards safely when window.kestrel.getInsights is absent on Dashboard', async () => {
+      stubDashboardKestrel()
+
+      const { container, root, unmount } = mountNode()
+      try {
+        await act(async () => {
+          root.render(createElement(ThemeProvider, null, createElement(DashboardApp)))
+        })
+
+        await vi.waitFor(() => {
+          const normalized = textOf(container).replace(/\s+/g, ' ')
+          expect(normalized).toContain('Dictation Mode')
+          expect(normalized).toContain('Nothing yet')
+        })
+      } finally {
+        unmount()
+      }
+    })
+  })
 })
