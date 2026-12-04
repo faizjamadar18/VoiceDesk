@@ -1,20 +1,28 @@
 import {
+  CLOUD_BYOK_SPEECH_MODEL_IDS,
+  CLOUD_SPEECH_PROVIDER_CATALOG,
   IPC,
+  isCloudByokSpeechModelId,
   isLocalSpeechModelId,
   isSpeechModelId,
   isWhisperLocalSpeechModelId,
   WHISPER_LOCAL_SPEECH_MODEL_IDS,
+  type CloudByokSpeechModelId,
+  type CloudSpeechModelConfig,
+  type CloudSpeechProviderStatusEntry,
   type DisconnectSpeechProviderInput,
-  type GroqSpeechModelId,
   type LocalSpeechDownloadCompletePayload,
   type LocalSpeechDownloadErrorPayload,
   type LocalSpeechDownloadProgressPayload,
   type LocalSpeechModelId,
   type LocalSpeechModelStatus,
+  type OpenRouterSttModelOption,
   type ParakeetDownloadCompletePayload,
   type ParakeetDownloadErrorPayload,
   type ParakeetDownloadProgressPayload,
+  type SaveCloudSpeechKeyInput,
   type SaveCustomSpeechServerInput,
+  type SaveDeepgramSpeechKeyInput,
   type SaveGroqSpeechKeyInput,
   type SpeechActionResult,
   type SpeechModelId,
@@ -31,23 +39,50 @@ import {
 } from '../live-asr'
 import { NemoServer, resolveNemoPaths } from '../nemo-server'
 import { ASR_SAMPLE_RATE, encodePcm16, encodeWav } from '../pcm'
-import type { ProviderKeyStore } from '../provider-key-store'
+import type { ProviderKeySlot, ProviderKeyStore } from '../provider-key-store'
 import type { SettingsStore } from '../settings-store'
+import type { SpeechFetchLike } from './cloud-speech-http'
 import { testCustomServer, transcribeWithCustomServer } from './custom-server'
+import {
+  DeepgramSpeechClient,
+  deepgramSlotForModelId,
+  isDeepgramSpeechModelId,
+  verifyDeepgramSpeechApiKey
+} from './deepgram-stt'
+import {
+  GEMINI_SPEECH_SLOT,
+  GeminiSpeechClient,
+  verifyGeminiSpeechApiKey
+} from './gemini-stt'
 import {
   GroqSpeechClient,
   buildWhisperPrompt,
   groqSlotForModelId,
   isGroqSpeechModelId,
-  verifyGroqSpeechApiKey,
-  type SpeechFetchLike
+  verifyGroqSpeechApiKey
 } from './groq-stt'
 import {
   NEMOTRON_MODEL_ID,
   NemotronDownloader
 } from './nemotron-downloader'
+import {
+  OPENROUTER_SPEECH_SLOT,
+  OpenRouterSpeechClient,
+  fetchOpenRouterSttModels,
+  verifyOpenRouterSpeechApiKey
+} from './openrouter-stt'
+import {
+  OPENAI_SPEECH_SLOT,
+  OpenAISpeechClient,
+  verifyOpenAISpeechApiKey
+} from './openai-stt'
 import { ParakeetOnnxRunner, type ParakeetBinaryPaths } from './parakeet-daemon'
 import { PARAKEET_MODEL_ID, ParakeetDownloader } from './parakeet-downloader'
+import {
+  SARVAM_SPEECH_SLOT,
+  SarvamSpeechClient,
+  verifySarvamSpeechApiKey
+} from './sarvam-stt'
 import { WhisperRunner, type WhisperBinaryPaths } from './whisper-daemon'
 import { WhisperDownloader } from './whisper-downloader'
 
@@ -92,6 +127,11 @@ export interface SpeechServiceOptions {
   nemoServer?: NemoServerLike
   createNemoTranscriber?: (baseUrl: string) => LiveTranscriber
   groqClient?: GroqSpeechClient
+  deepgramClient?: DeepgramSpeechClient
+  sarvamClient?: SarvamSpeechClient
+  openaiClient?: OpenAISpeechClient
+  geminiClient?: GeminiSpeechClient
+  openrouterClient?: OpenRouterSpeechClient
   home?: string
   modelsRoot?: string
   binaryPaths?: ParakeetBinaryPaths
@@ -156,11 +196,19 @@ function mergeChunks(chunks: readonly Float32Array[], totalSamples: number): Flo
   return merged
 }
 
+interface CloudSpeechProviderHandler {
+  slot: ProviderKeySlot
+  providerLabel: string
+  verifyKey: (apiKey: string, model?: string) => Promise<{ ok: boolean; error?: string }>
+  transcribeWav: (wavBuffer: Uint8Array, signal: AbortSignal) => Promise<string>
+}
+
 /**
  * Unified Speech Models service routing across local and cloud providers:
  * - Parakeet V2 ONNX (local bundled binaries + downloadable int8 model)
  * - Nemotron EN (local NeMo-Speech server + downloadable .gguf model)
- * - Groq Whisper Large v3 Turbo / Whisper Large v3 (strict BYOK)
+ * - Local Whisper English models (tiny.en, base.en, small.en, medium.en)
+ * - Cloud BYOK providers (Groq, Deepgram, Sarvam AI, OpenAI, Gemini, OpenRouter)
  * - Custom OpenAI-compatible STT server (optional model & optional API key)
  */
 export class SpeechService {
@@ -175,6 +223,12 @@ export class SpeechService {
   private readonly nemoServer: NemoServerLike
   private readonly createNemoTranscriber: (baseUrl: string) => LiveTranscriber
   private readonly groqClient: GroqSpeechClient
+  private readonly deepgramClient: DeepgramSpeechClient
+  private readonly sarvamClient: SarvamSpeechClient
+  private readonly openaiClient: OpenAISpeechClient
+  private readonly geminiClient: GeminiSpeechClient
+  private readonly openrouterClient: OpenRouterSpeechClient
+  private readonly cloudHandlers: Record<CloudByokSpeechModelId, CloudSpeechProviderHandler>
   private readonly fetchImpl: SpeechFetchLike
   private readonly onNotReadyNotice?: (message: string) => void
   private readonly onRequireSpeechSetup?: () => void
@@ -249,6 +303,37 @@ export class SpeechService {
         keyStore: this.keyStore,
         fetch: this.fetchImpl
       })
+    this.deepgramClient =
+      options.deepgramClient ??
+      new DeepgramSpeechClient({
+        keyStore: this.keyStore,
+        fetch: this.fetchImpl
+      })
+    this.sarvamClient =
+      options.sarvamClient ??
+      new SarvamSpeechClient({
+        keyStore: this.keyStore,
+        fetch: this.fetchImpl
+      })
+    this.openaiClient =
+      options.openaiClient ??
+      new OpenAISpeechClient({
+        keyStore: this.keyStore,
+        fetch: this.fetchImpl
+      })
+    this.geminiClient =
+      options.geminiClient ??
+      new GeminiSpeechClient({
+        keyStore: this.keyStore,
+        fetch: this.fetchImpl
+      })
+    this.openrouterClient =
+      options.openrouterClient ??
+      new OpenRouterSpeechClient({
+        keyStore: this.keyStore,
+        fetch: this.fetchImpl
+      })
+    this.cloudHandlers = this.buildCloudHandlers()
     this.onNotReadyNotice = options.onNotReadyNotice
     this.onRequireSpeechSetup = options.onRequireSpeechSetup
 
@@ -331,15 +416,11 @@ export class SpeechService {
     if (isLocalSpeechModelId(modelId)) {
       return this.localDownloaders[modelId].isDownloaded()
     }
-    switch (modelId) {
-      case 'whisper-large-v3-turbo-groq':
-      case 'whisper-large-v3-groq':
-        return this.keyStore.hasKey(groqSlotForModelId(modelId))
-      case 'custom-server': {
-        const custom = this.settingsStore.load().speech.customServer
-        return custom.configured && custom.baseUrl.trim().length > 0
-      }
+    if (isCloudByokSpeechModelId(modelId)) {
+      return this.keyStore.hasKey(this.cloudHandlers[modelId].slot)
     }
+    const custom = this.settingsStore.load().speech.customServer
+    return custom.configured && custom.baseUrl.trim().length > 0
   }
 
   isReady(): boolean {
@@ -356,6 +437,20 @@ export class SpeechService {
   getStatus(): SpeechProviderStatus {
     const settings = this.settingsStore.load().speech
     const customHasKey = this.keyStore.hasKey('speech:custom-server')
+    const cloud = {} as Record<CloudByokSpeechModelId, CloudSpeechProviderStatusEntry>
+    for (const modelId of CLOUD_BYOK_SPEECH_MODEL_IDS) {
+      const slot = this.cloudHandlers[modelId].slot
+      const meta = CLOUD_SPEECH_PROVIDER_CATALOG[modelId]
+      const savedModel = settings.cloud?.[modelId]?.model?.trim()
+      const resolvedModel = savedModel || meta.defaultModel
+      cloud[modelId] = {
+        configured: this.keyStore.hasKey(slot),
+        maskedKey: this.keyStore.getMaskedKey(slot),
+        hasReusableKey: this.keyStore.hasReusableKeyForSlot(slot),
+        ...(resolvedModel ? { model: resolvedModel } : {})
+      }
+    }
+
     return {
       activeModelId: settings.activeModelId,
       parakeet: this.downloader.getStatus(),
@@ -366,13 +461,22 @@ export class SpeechService {
         'small.en': this.whisperDownloaders['small.en'].getStatus(),
         'medium.en': this.whisperDownloaders['medium.en'].getStatus()
       },
+      cloud,
       groqTurbo: {
-        configured: this.keyStore.hasKey(groqSlotForModelId('whisper-large-v3-turbo-groq')),
-        maskedKey: this.keyStore.getMaskedKey(groqSlotForModelId('whisper-large-v3-turbo-groq'))
+        configured: cloud['whisper-large-v3-turbo-groq'].configured,
+        maskedKey: cloud['whisper-large-v3-turbo-groq'].maskedKey
       },
       groqV3: {
-        configured: this.keyStore.hasKey(groqSlotForModelId('whisper-large-v3-groq')),
-        maskedKey: this.keyStore.getMaskedKey(groqSlotForModelId('whisper-large-v3-groq'))
+        configured: cloud['whisper-large-v3-groq'].configured,
+        maskedKey: cloud['whisper-large-v3-groq'].maskedKey
+      },
+      deepgramNova2: {
+        configured: cloud['nova-2-deepgram'].configured,
+        maskedKey: cloud['nova-2-deepgram'].maskedKey
+      },
+      deepgramNova3: {
+        configured: cloud['nova-3-deepgram'].configured,
+        maskedKey: cloud['nova-3-deepgram'].maskedKey
       },
       customServer: {
         configured: settings.customServer.configured,
@@ -382,9 +486,103 @@ export class SpeechService {
         maskedKey: this.keyStore.getMaskedKey('speech:custom-server')
       },
       hasReusableGroqKey:
-        this.keyStore.hasReusableGroqKey('speech:whisper-large-v3-turbo-groq') ||
-        this.keyStore.hasReusableGroqKey('speech:whisper-large-v3-groq')
+        cloud['whisper-large-v3-turbo-groq'].hasReusableKey ||
+        cloud['whisper-large-v3-groq'].hasReusableKey,
+      hasReusableDeepgramKey: this.keyStore.hasReusableDeepgramKey()
     }
+  }
+
+  async fetchOpenRouterSttModels(forceRefresh = false): Promise<OpenRouterSttModelOption[]> {
+    return fetchOpenRouterSttModels(this.fetchImpl, { forceRefresh })
+  }
+
+  async saveCloudKey(input: SaveCloudSpeechKeyInput): Promise<SpeechActionResult> {
+    if (!isPlainRecord(input)) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: 'Invalid cloud speech key payload.'
+      }
+    }
+    if (!isCloudByokSpeechModelId(input.modelId)) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: `Unsupported cloud speech model: ${String(input.modelId)}`
+      }
+    }
+
+    const modelId: CloudByokSpeechModelId = input.modelId
+    const handler = this.cloudHandlers[modelId]
+    const meta = CLOUD_SPEECH_PROVIDER_CATALOG[modelId]
+    let resolvedKey = ''
+
+    if (input.reuseSavedKey === true) {
+      resolvedKey = this.keyStore.findReusableKeyForSlot(handler.slot)?.trim() ?? ''
+      if (!resolvedKey) {
+        return {
+          ok: false,
+          status: this.getStatus(),
+          error: `No saved ${handler.providerLabel} API key found.`
+        }
+      }
+    } else {
+      const trimmedInputKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : ''
+      if (trimmedInputKey) {
+        resolvedKey = trimmedInputKey
+      } else if (
+        meta.allowModelSelection &&
+        typeof input.model === 'string' &&
+        input.model.trim().length > 0
+      ) {
+        resolvedKey = this.keyStore.getKey(handler.slot)?.trim() ?? ''
+      }
+      if (!resolvedKey) {
+        return {
+          ok: false,
+          status: this.getStatus(),
+          error: `${handler.providerLabel} API key is required.`
+        }
+      }
+    }
+
+    const normalizedInputModel = typeof input.model === 'string' ? input.model.trim() : ''
+    const existingSavedModel = this.settingsStore.load().speech.cloud?.[modelId]?.model?.trim() ?? ''
+    const modelToVerify = normalizedInputModel || existingSavedModel || meta.defaultModel
+
+    const verification = await handler.verifyKey(resolvedKey, modelToVerify)
+    if (!verification.ok) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: verification.error ?? `Failed to verify ${handler.providerLabel} API key.`
+      }
+    }
+
+    this.keyStore.setKey(handler.slot, resolvedKey)
+
+    const shouldActivate = input.activate !== false
+    const hasModelPatch = meta.allowModelSelection && normalizedInputModel.length > 0
+    if (shouldActivate || hasModelPatch) {
+      const current = this.settingsStore.load().speech
+      const nextCloud: Partial<Record<CloudByokSpeechModelId, CloudSpeechModelConfig>> = {
+        ...current.cloud,
+        ...(hasModelPatch ? { [modelId]: { model: normalizedInputModel } } : {})
+      }
+      this.settingsStore.save({
+        speech: {
+          ...current,
+          ...(shouldActivate ? { activeModelId: modelId } : {}),
+          ...(Object.keys(nextCloud).length > 0 ? { cloud: nextCloud } : {})
+        }
+      })
+      if (shouldActivate) {
+        await this.syncLocalEnginesForModel(modelId)
+      }
+    }
+
+    const status = this.emitStatus()
+    return { ok: true, status }
   }
 
   async saveGroqKey(
@@ -404,54 +602,37 @@ export class SpeechService {
         error: `Unsupported Groq speech model: ${String(input.modelId)}`
       }
     }
+    return this.saveCloudKey({
+      modelId: input.modelId,
+      apiKey: input.apiKey,
+      reuseSavedKey: input.reuseSavedGroqKey === true,
+      activate: input.activate
+    })
+  }
 
-    const modelId: GroqSpeechModelId = input.modelId
-    let resolvedKey = ''
-
-    if (input.reuseSavedGroqKey === true) {
-      resolvedKey = this.keyStore.findReusableGroqKey(groqSlotForModelId(modelId))?.trim() ?? ''
-      if (!resolvedKey) {
-        return {
-          ok: false,
-          status: this.getStatus(),
-          error: 'No saved Groq API key found.'
-        }
-      }
-    } else {
-      resolvedKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : ''
-      if (!resolvedKey) {
-        return {
-          ok: false,
-          status: this.getStatus(),
-          error: 'Groq API key is required.'
-        }
-      }
-    }
-
-    const verification = await verifyGroqSpeechApiKey(resolvedKey, this.fetchImpl)
-    if (!verification.ok) {
+  async saveDeepgramKey(
+    input: SaveDeepgramSpeechKeyInput & { activate?: boolean }
+  ): Promise<SpeechActionResult> {
+    if (!isPlainRecord(input)) {
       return {
         ok: false,
         status: this.getStatus(),
-        error: verification.error ?? 'Failed to verify Groq API key.'
+        error: 'Invalid Deepgram speech key payload.'
       }
     }
-
-    this.keyStore.setKey(groqSlotForModelId(modelId), resolvedKey)
-
-    if (input.activate !== false) {
-      const current = this.settingsStore.load().speech
-      this.settingsStore.save({
-        speech: {
-          ...current,
-          activeModelId: modelId
-        }
-      })
-      await this.syncLocalEnginesForModel(modelId)
+    if (!isDeepgramSpeechModelId(input.modelId)) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: `Unsupported Deepgram speech model: ${String(input.modelId)}`
+      }
     }
-
-    const status = this.emitStatus()
-    return { ok: true, status }
+    return this.saveCloudKey({
+      modelId: input.modelId,
+      apiKey: input.apiKey,
+      reuseSavedKey: input.reuseSavedDeepgramKey === true,
+      activate: input.activate
+    })
   }
 
   async testAndSaveCustomServer(
@@ -556,8 +737,20 @@ export class SpeechService {
           ? input.fallbackModelId
           : undefined
 
-    if (modelId === 'whisper-large-v3-turbo-groq' || modelId === 'whisper-large-v3-groq') {
-      this.keyStore.clearKey(groqSlotForModelId(modelId))
+    if (isCloudByokSpeechModelId(modelId)) {
+      this.keyStore.clearKey(this.cloudHandlers[modelId].slot)
+      const current = this.settingsStore.load().speech
+      if (current.cloud && modelId in current.cloud) {
+        const nextCloud = { ...current.cloud }
+        delete nextCloud[modelId]
+        this.settingsStore.save({
+          speech: {
+            activeModelId: current.activeModelId,
+            customServer: current.customServer,
+            ...(Object.keys(nextCloud).length > 0 ? { cloud: nextCloud } : {})
+          }
+        })
+      }
     } else if (modelId === 'custom-server') {
       this.keyStore.clearKey('speech:custom-server')
       const current = this.settingsStore.load().speech
@@ -939,6 +1132,115 @@ export class SpeechService {
     }
   }
 
+  private getSpellingTerms(): string[] {
+    return (this.settingsStore.load().dictation?.spellingEntries ?? [])
+      .map((entry) => entry.text)
+      .filter((term) => term.trim().length > 0)
+  }
+
+  private getSavedCloudModel(modelId: CloudByokSpeechModelId): string | undefined {
+    return (
+      this.settingsStore.load().speech.cloud?.[modelId]?.model?.trim() ||
+      CLOUD_SPEECH_PROVIDER_CATALOG[modelId].defaultModel
+    )
+  }
+
+  private buildCloudHandlers(): Record<CloudByokSpeechModelId, CloudSpeechProviderHandler> {
+    const groqHandler = (
+      modelId: 'whisper-large-v3-turbo-groq' | 'whisper-large-v3-groq'
+    ): CloudSpeechProviderHandler => ({
+      slot: groqSlotForModelId(modelId),
+      providerLabel: 'Groq',
+      verifyKey: (apiKey) => verifyGroqSpeechApiKey(apiKey, this.fetchImpl),
+      transcribeWav: (wavBuffer, signal) => {
+        const prompt = buildWhisperPrompt(this.settingsStore.load().dictation?.spellingEntries)
+        return this.groqClient.transcribe(wavBuffer, {
+          modelId,
+          language: 'en',
+          ...(prompt ? { prompt } : {}),
+          signal
+        })
+      }
+    })
+
+    const deepgramHandler = (
+      modelId: 'nova-2-deepgram' | 'nova-3-deepgram'
+    ): CloudSpeechProviderHandler => ({
+      slot: deepgramSlotForModelId(modelId),
+      providerLabel: 'Deepgram',
+      verifyKey: (apiKey) => verifyDeepgramSpeechApiKey(apiKey, this.fetchImpl),
+      transcribeWav: (wavBuffer, signal) => {
+        const vocabularyTerms = this.getSpellingTerms()
+        return this.deepgramClient.transcribe(wavBuffer, {
+          modelId,
+          language: 'en',
+          ...(vocabularyTerms.length > 0 ? { vocabularyTerms } : {}),
+          signal
+        })
+      }
+    })
+
+    return {
+      'whisper-large-v3-turbo-groq': groqHandler('whisper-large-v3-turbo-groq'),
+      'whisper-large-v3-groq': groqHandler('whisper-large-v3-groq'),
+      'nova-2-deepgram': deepgramHandler('nova-2-deepgram'),
+      'nova-3-deepgram': deepgramHandler('nova-3-deepgram'),
+      'saaras-v3-sarvam': {
+        slot: SARVAM_SPEECH_SLOT,
+        providerLabel: 'Sarvam AI',
+        verifyKey: (apiKey) => verifySarvamSpeechApiKey(apiKey, this.fetchImpl),
+        transcribeWav: (wavBuffer, signal) => {
+          const vocabularyTerms = this.getSpellingTerms()
+          return this.sarvamClient.transcribe(wavBuffer, {
+            language: 'en-IN',
+            ...(vocabularyTerms.length > 0 ? { vocabularyTerms } : {}),
+            signal
+          })
+        }
+      },
+      'openai-transcribe': {
+        slot: OPENAI_SPEECH_SLOT,
+        providerLabel: 'OpenAI',
+        verifyKey: (apiKey) => verifyOpenAISpeechApiKey(apiKey, this.fetchImpl),
+        transcribeWav: (wavBuffer, signal) => {
+          const vocabularyTerms = this.getSpellingTerms()
+          return this.openaiClient.transcribe(wavBuffer, {
+            language: 'en',
+            ...(vocabularyTerms.length > 0 ? { vocabularyTerms } : {}),
+            signal
+          })
+        }
+      },
+      'gemini-transcribe': {
+        slot: GEMINI_SPEECH_SLOT,
+        providerLabel: 'Google Gemini',
+        verifyKey: (apiKey) => verifyGeminiSpeechApiKey(apiKey, this.fetchImpl),
+        transcribeWav: (wavBuffer, signal) => {
+          const vocabularyTerms = this.getSpellingTerms()
+          return this.geminiClient.transcribe(wavBuffer, {
+            language: 'en',
+            ...(vocabularyTerms.length > 0 ? { vocabularyTerms } : {}),
+            signal
+          })
+        }
+      },
+      'openrouter-transcribe': {
+        slot: OPENROUTER_SPEECH_SLOT,
+        providerLabel: 'OpenRouter',
+        verifyKey: (apiKey, model) => verifyOpenRouterSpeechApiKey(apiKey, model, this.fetchImpl),
+        transcribeWav: (wavBuffer, signal) => {
+          const vocabularyTerms = this.getSpellingTerms()
+          return this.openrouterClient.transcribe(wavBuffer, {
+            model: this.getSavedCloudModel('openrouter-transcribe'),
+            language: 'en',
+            ...(vocabularyTerms.length > 0 ? { vocabularyTerms } : {}),
+            signal
+          })
+        }
+      }
+    }
+  }
+
   private async transcribeWavForModel(
     modelId: SpeechModelId,
     wavBuffer: Uint8Array,
@@ -950,6 +1252,9 @@ export class SpeechService {
         modelPath: this.whisperDownloaders[modelId].getModelPath()
       })
     }
+    if (isCloudByokSpeechModelId(modelId)) {
+      return this.cloudHandlers[modelId].transcribeWav(wavBuffer, signal)
+    }
     switch (modelId) {
       case PARAKEET_MODEL_ID:
         return this.parakeetRunner.transcribeWav(wavBuffer, {
@@ -957,16 +1262,6 @@ export class SpeechService {
         })
       case NEMOTRON_MODEL_ID:
         throw new Error('Nemotron EN must transcribe via streaming turn.')
-      case 'whisper-large-v3-turbo-groq':
-      case 'whisper-large-v3-groq': {
-        const prompt = buildWhisperPrompt(this.settingsStore.load().dictation?.spellingEntries)
-        return this.groqClient.transcribe(wavBuffer, {
-          modelId,
-          language: 'en',
-          ...(prompt ? { prompt } : {}),
-          signal
-        })
-      }
       case 'custom-server': {
         const custom = this.settingsStore.load().speech.customServer
         if (!custom.configured || !custom.baseUrl) {
@@ -1144,6 +1439,24 @@ export function registerSpeechIpc(
     })
 
   ipcMain.handle(IPC.speechGetStatus, () => service.getStatus())
+  ipcMain.handle(IPC.speechSaveCloudKey, (_event, input) => {
+    if (!isPlainRecord(input)) {
+      return invalidPayload('Invalid cloud speech key payload.')
+    }
+    if (!isCloudByokSpeechModelId(input.modelId)) {
+      return invalidPayload(`Unsupported cloud speech model: ${String(input.modelId)}`)
+    }
+    return service.saveCloudKey({
+      modelId: input.modelId,
+      apiKey: typeof input.apiKey === 'string' ? input.apiKey : undefined,
+      reuseSavedKey: input.reuseSavedKey === true,
+      model: typeof input.model === 'string' ? input.model : undefined,
+      activate: input.activate !== false
+    })
+  })
+  ipcMain.handle(IPC.speechFetchOpenRouterModels, (_event, forceRefresh) =>
+    service.fetchOpenRouterSttModels(forceRefresh === true)
+  )
   ipcMain.handle(IPC.speechSaveGroqKey, (_event, input) => {
     if (!isPlainRecord(input)) {
       return invalidPayload('Invalid Groq speech key payload.')
@@ -1155,6 +1468,20 @@ export function registerSpeechIpc(
       modelId: input.modelId,
       apiKey: typeof input.apiKey === 'string' ? input.apiKey : undefined,
       reuseSavedGroqKey: input.reuseSavedGroqKey === true,
+      activate: input.activate !== false
+    })
+  })
+  ipcMain.handle(IPC.speechSaveDeepgramKey, (_event, input) => {
+    if (!isPlainRecord(input)) {
+      return invalidPayload('Invalid Deepgram speech key payload.')
+    }
+    if (!isDeepgramSpeechModelId(input.modelId)) {
+      return invalidPayload(`Unsupported Deepgram speech model: ${String(input.modelId)}`)
+    }
+    return service.saveDeepgramKey({
+      modelId: input.modelId,
+      apiKey: typeof input.apiKey === 'string' ? input.apiKey : undefined,
+      reuseSavedDeepgramKey: input.reuseSavedDeepgramKey === true,
       activate: input.activate !== false
     })
   })
