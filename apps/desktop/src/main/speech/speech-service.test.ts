@@ -196,6 +196,68 @@ describe('SpeechService Groq keys, model selection, and disconnection', () => {
     expect(statuses.length).toBeGreaterThanOrEqual(2)
   })
 
+  it('does not save Groq key or change activeModelId when verification returns 401 or network error', async () => {
+    const fetchMock = vi.fn<SpeechFetchLike>()
+    const h = makeHarness({ fetch: fetchMock })
+    installFakeParakeetModel(h.downloader)
+    await h.service.selectModel('parakeet-tdt-0.6b-v2')
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: { message: 'Invalid API Key' } }, 401)
+    )
+    const invalidRes = await h.service.saveGroqKey({
+      modelId: 'whisper-large-v3-turbo-groq',
+      apiKey: 'gsk_bad_401'
+    })
+    expect(invalidRes.ok).toBe(false)
+    expect(invalidRes.error).toMatch(/Invalid API key/i)
+    expect(h.keyStore.getKey('speech:whisper-large-v3-turbo-groq')).toBeNull()
+    expect(h.service.getActiveModelId()).toBe('parakeet-tdt-0.6b-v2')
+
+    fetchMock.mockRejectedValueOnce(new Error('fetch failed ENOTFOUND api.groq.com'))
+    const networkRes = await h.service.saveGroqKey({
+      modelId: 'whisper-large-v3-groq',
+      apiKey: 'gsk_offline_key'
+    })
+    expect(networkRes.ok).toBe(false)
+    expect(networkRes.error).toMatch(/Network error/i)
+    expect(h.keyStore.getKey('speech:whisper-large-v3-groq')).toBeNull()
+    expect(h.service.getActiveModelId()).toBe('parakeet-tdt-0.6b-v2')
+  })
+
+  it('awaits syncLocalEnginesForModel before resolving saveGroqKey', async () => {
+    const h = makeHarness()
+    h.setDaemonRunning(true)
+
+    let resolveStop: (() => void) | null = null
+    h.stopDaemonSpy.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStop = resolve
+        })
+    )
+
+    let settled = false
+    const promise = h.service
+      .saveGroqKey({
+        modelId: 'whisper-large-v3-turbo-groq',
+        apiKey: 'gsk_valid_wait'
+      })
+      .then((res) => {
+        settled = true
+        return res
+      })
+
+    // Wait a tick for verification fetch to complete and reach stopDaemon
+    await vi.waitFor(() => expect(h.stopDaemonSpy).toHaveBeenCalledTimes(1))
+    expect(settled).toBe(false)
+
+    resolveStop!()
+    const res = await promise
+    expect(res.ok).toBe(true)
+    expect(settled).toBe(true)
+  })
+
   it('starts and stops the Parakeet daemon when switching active models', async () => {
     const h = makeHarness()
     expect(await h.service.selectModel('parakeet-tdt-0.6b-v2')).toMatchObject({
