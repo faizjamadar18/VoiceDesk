@@ -11,8 +11,6 @@ import googleDriveIcon from './assets/googledrive-DIPm4m7m.webp'
 import linearIcon from './assets/linear-DztaJEkQ.webp'
 import jiraIcon from './assets/jira-DpFHaLoP.svg'
 import codexIcon from './assets/codex-D9jbUyKb.webp'
-import obsidianIcon from './assets/obsidian-BjtW_doA.webp'
-import canvasIcon from './assets/canvas-BoTJMpxX.webp'
 import twitterIcon from './assets/x-Bn5IjkS-.webp'
 
 export const INITIAL_APPS: AppItem[] = [
@@ -137,27 +135,6 @@ export const INITIAL_APPS: AppItem[] = [
     connected: false,
     beta: true,
     category: 'developer',
-    official: true
-  },
-  {
-    id: 'obsidian',
-    slug: 'obsidian',
-    name: 'Obsidian',
-    description: 'Read, create, and append vault notes',
-    iconUrl: obsidianIcon,
-    connected: false,
-    beta: true,
-    category: 'noteTaking',
-    official: true
-  },
-  {
-    id: 'canvas',
-    slug: 'canvas',
-    name: 'Canvas',
-    description: 'View courses and assignments',
-    iconUrl: canvasIcon,
-    connected: false,
-    category: 'productivity',
     official: true
   },
   {
