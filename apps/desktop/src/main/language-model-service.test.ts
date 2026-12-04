@@ -97,6 +97,7 @@ describe('LanguageModelService', () => {
       'gemini',
       'deepseek',
       'openrouter',
+      'sarvam',
       'mistral',
       'custom'
     ])
@@ -254,6 +255,53 @@ describe('LanguageModelService', () => {
     const failSwitch = service.switchProvider('gemini')
     expect(failSwitch.ok).toBe(false)
     expect(failSwitch.status.provider).toBe('openai')
+  })
+
+  it('connects Sarvam via testAndConnect and supports switchProvider', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = []
+    const fetchImpl: FetchLike = async (url, init) => {
+      calls.push({ url, init })
+      return jsonResponse({ choices: [{ finish_reason: 'stop', message: { content: 'OK' } }] })
+    }
+
+    const { service, keyStore } = makeHarness({ fetch: fetchImpl })
+
+    const openaiRes = await service.testAndConnect({
+      provider: 'openai',
+      apiKey: 'sk-openai-1111',
+      model: 'gpt-5.4-nano'
+    })
+    expect(openaiRes.ok).toBe(true)
+
+    const sarvamRes = await service.testAndConnect({
+      provider: 'sarvam',
+      apiKey: '  sk_sarvam_secret_4321  ',
+      model: 'sarvam-105b'
+    })
+    expect(sarvamRes.ok).toBe(true)
+    expect(sarvamRes.message).toBe('Successfully connected to "Sarvam - sarvam-105b"')
+    expect(sarvamRes.status.provider).toBe('sarvam')
+    expect(sarvamRes.status.connected).toBe(true)
+    expect(sarvamRes.status.model).toBe('sarvam-105b')
+    expect(sarvamRes.status.maskedKey).toBe('sk_s••••4321')
+    expect(sarvamRes.status.providers?.sarvam?.connected).toBe(true)
+    expect(keyStore.getKey('language:sarvam')).toBe('sk_sarvam_secret_4321')
+    expect(calls[1].url).toBe('https://api.sarvam.ai/v1/chat/completions')
+    expect((calls[1].init.headers as Record<string, string>)['api-subscription-key']).toBe(
+      'sk_sarvam_secret_4321'
+    )
+
+    expect(service.switchProvider('openai').ok).toBe(true)
+    const switchedBack = service.switchProvider('sarvam')
+    expect(switchedBack.ok).toBe(true)
+    expect(switchedBack.message).toBe('Switched to Sarvam')
+    expect(switchedBack.status.provider).toBe('sarvam')
+    expect(switchedBack.status.model).toBe('sarvam-105b')
+    expect(service.getActiveConfig()).toMatchObject({
+      provider: 'sarvam',
+      apiKey: 'sk_sarvam_secret_4321',
+      model: 'sarvam-105b'
+    })
   })
 
   it('supports keyless built-in custom API, format detection, acceptsImages, optional key removal, and rejects custom_*', async () => {
