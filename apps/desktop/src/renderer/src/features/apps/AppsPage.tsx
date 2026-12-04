@@ -6,7 +6,7 @@ import { AppDetailModal } from './AppDetailModal'
 import { AppRow } from './AppRow'
 import { ComposioKeyCard } from './ComposioKeyCard'
 import { INITIAL_APPS } from './dummy-data'
-import type { AppItem, AppsPageProps, AppsTabMode } from './types'
+import type { AppItem, AppsPageProps } from './types'
 
 /** The catalog ids Kestrel can actually drive through Composio. */
 const INTEGRATION_IDS: readonly IntegrationId[] = [
@@ -93,11 +93,8 @@ export async function runIntegrationToggle(
 
 export function AppsPage({
   initialApps,
-  onToggleApp,
-  onOpenDocs,
-  onOpenFeedback
+  onToggleApp
 }: AppsPageProps): JSX.Element {
-  const [tab, setTab] = useState<AppsTabMode>('official')
   const [status, setStatus] = useState<IntegrationsStatus | null>(null)
   const [connectError, setConnectError] = useState<string | null>(null)
   const [appOverrides, setAppOverrides] = useState<Record<string, boolean>>({})
@@ -177,23 +174,6 @@ export function AppsPage({
               </p>
             </div>
           </div>
-
-          <div className="apps-header-right">
-            <button
-              type="button"
-              className="apps-header-btn"
-              onClick={onOpenDocs}
-            >
-              Documentation
-            </button>
-            <button
-              type="button"
-              className="apps-header-btn"
-              onClick={onOpenFeedback}
-            >
-              Feedback
-            </button>
-          </div>
         </div>
 
         <ComposioKeyCard status={status} onSaved={setStatus} />
@@ -204,87 +184,44 @@ export function AppsPage({
           </p>
         )}
 
-        <div className="apps-tabs-wrapper">
-          <div
-            role="tablist"
-            aria-label="App store categories"
-            className="apps-segmented-group"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'official'}
-              onClick={() => setTab('official')}
-              className={`apps-segmented-btn ${
-                tab === 'official' ? 'apps-segmented-btn--selected' : ''
-              }`}
-            >
-              Official
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'custom'}
-              onClick={() => setTab('custom')}
-              className={`apps-segmented-btn ${
-                tab === 'custom' ? 'apps-segmented-btn--selected' : ''
-              }`}
-            >
-              Custom
-            </button>
-          </div>
+        <div className="apps-sections-container">
+          {connectedApps.length > 0 && (
+            <section className="apps-section" aria-labelledby="connected-heading">
+              <h3 id="connected-heading" className="apps-section-title">
+                Connected
+              </h3>
+              <div className="apps-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
+                {connectedApps.map((app) => (
+                  <AppRow
+                    key={app.id}
+                    app={app}
+                    onToggle={handleToggle}
+                    onSelect={(selected) => setSelectedApp(selected)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {availableApps.length > 0 && (
+            <section className="apps-section" aria-labelledby="available-heading">
+              <h3 id="available-heading" className="apps-section-title">
+                Available
+              </h3>
+              <div className="apps-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
+                {availableApps.map((app, index) => (
+                  <AppRow
+                    key={app.id}
+                    app={app}
+                    onToggle={handleToggle}
+                    onSelect={(selected) => setSelectedApp(selected)}
+                    showSeparator={index < availableApps.length - 2}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
         </div>
-
-        {tab === 'official' ? (
-          <div className="apps-sections-container">
-            {connectedApps.length > 0 && (
-              <section className="apps-section" aria-labelledby="connected-heading">
-                <h3 id="connected-heading" className="apps-section-title">
-                  Connected
-                </h3>
-                <div className="apps-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
-                  {connectedApps.map((app) => (
-                    <AppRow
-                      key={app.id}
-                      app={app}
-                      onToggle={handleToggle}
-                      onSelect={(selected) => setSelectedApp(selected)}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {availableApps.length > 0 && (
-              <section className="apps-section" aria-labelledby="available-heading">
-                <h3 id="available-heading" className="apps-section-title">
-                  Available
-                </h3>
-                <div className="apps-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
-                  {availableApps.map((app, index) => (
-                    <AppRow
-                      key={app.id}
-                      app={app}
-                      onToggle={handleToggle}
-                      onSelect={(selected) => setSelectedApp(selected)}
-                      showSeparator={index < availableApps.length - 2}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-        ) : (
-          <div className="apps-custom-container">
-            <div className="apps-custom-empty">
-              <BlocksIcon className="apps-custom-empty-icon" />
-              <h3 className="apps-custom-empty-title">Custom MCP</h3>
-              <p className="apps-custom-empty-desc">
-                Add your own local or remote Model Context Protocol servers to use custom tools with Agent Mode.
-              </p>
-            </div>
-          </div>
-        )}
       </div>
 
       {selectedApp && (

@@ -29,12 +29,8 @@ export interface AppActionItem {
   pinned?: boolean
 }
 
-export type AppsTabMode = 'official' | 'custom'
-
 export interface AppsPageProps {
   initialApps?: AppItem[]
   onToggleApp?: (id: string, connected: boolean) => void
-  onOpenDocs?: () => void
-  onOpenFeedback?: () => void
 }
 
