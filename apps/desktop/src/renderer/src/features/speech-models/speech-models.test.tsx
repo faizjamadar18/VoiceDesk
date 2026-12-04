@@ -3,22 +3,30 @@ import minDocument from 'min-document'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type {
-  DisconnectSpeechProviderInput,
-  KestrelApi,
-  LocalSpeechDownloadCompletePayload,
-  LocalSpeechDownloadErrorPayload,
-  LocalSpeechDownloadProgressPayload,
-  LocalSpeechModelId,
-  LocalSpeechModelStatus,
-  ParakeetDownloadCompletePayload,
-  ParakeetDownloadErrorPayload,
-  ParakeetDownloadProgressPayload,
-  SaveCustomSpeechServerInput,
-  SaveGroqSpeechKeyInput,
-  SpeechActionResult,
-  SpeechModelId,
-  SpeechProviderStatus
+import {
+  CLOUD_BYOK_SPEECH_MODEL_IDS,
+  CLOUD_SPEECH_PROVIDER_CATALOG,
+  isCloudByokSpeechModelId,
+  type CloudByokSpeechModelId,
+  type CloudSpeechProviderStatusEntry,
+  type DisconnectSpeechProviderInput,
+  type KestrelApi,
+  type LocalSpeechDownloadCompletePayload,
+  type LocalSpeechDownloadErrorPayload,
+  type LocalSpeechDownloadProgressPayload,
+  type LocalSpeechModelId,
+  type LocalSpeechModelStatus,
+  type OpenRouterSttModelOption,
+  type ParakeetDownloadCompletePayload,
+  type ParakeetDownloadErrorPayload,
+  type ParakeetDownloadProgressPayload,
+  type SaveCloudSpeechKeyInput,
+  type SaveCustomSpeechServerInput,
+  type SaveDeepgramSpeechKeyInput,
+  type SaveGroqSpeechKeyInput,
+  type SpeechActionResult,
+  type SpeechModelId,
+  type SpeechProviderStatus
 } from '../../../../shared/types'
 import { DEFAULT_SPEECH_STATUS, SpeechModelsPage } from './SpeechModelsPage'
 
@@ -233,10 +241,94 @@ async function submitForm(root: MockDomNode): Promise<void> {
   }
 }
 
+function buildDefaultCloudStatus(): Record<
+  CloudByokSpeechModelId,
+  CloudSpeechProviderStatusEntry
+> {
+  const cloud = {} as Record<CloudByokSpeechModelId, CloudSpeechProviderStatusEntry>
+  for (const id of CLOUD_BYOK_SPEECH_MODEL_IDS) {
+    const defaultModel = CLOUD_SPEECH_PROVIDER_CATALOG[id].defaultModel
+    cloud[id] = {
+      configured: false,
+      maskedKey: null,
+      hasReusableKey: false,
+      ...(defaultModel ? { model: defaultModel } : {})
+    }
+  }
+  return cloud
+}
+
+function mockMaskedKeyForCloudModel(modelId: CloudByokSpeechModelId): string {
+  if (modelId === 'whisper-large-v3-turbo-groq' || modelId === 'whisper-large-v3-groq') {
+    return 'gsk_••••1234'
+  }
+  if (modelId === 'nova-2-deepgram' || modelId === 'nova-3-deepgram') {
+    return 'dg_••••1234'
+  }
+  if (modelId === 'saaras-v3-sarvam') return 'sarv••••1234'
+  if (modelId === 'openai-transcribe') return 'sk-o••••1234'
+  if (modelId === 'gemini-transcribe') return 'AIza••••1234'
+  return 'sk-r••••1234'
+}
+
 function cloneStatus(overrides: Partial<SpeechProviderStatus> = {}): SpeechProviderStatus {
+  const defaultCloud = buildDefaultCloudStatus()
+  const baseCloud = (DEFAULT_SPEECH_STATUS as Partial<SpeechProviderStatus>).cloud
+  const cloud = {} as Record<CloudByokSpeechModelId, CloudSpeechProviderStatusEntry>
+
+  for (const id of CLOUD_BYOK_SPEECH_MODEL_IDS) {
+    cloud[id] = {
+      ...defaultCloud[id],
+      ...baseCloud?.[id],
+      ...overrides.cloud?.[id]
+    }
+  }
+
+  if (overrides.groqTurbo && !overrides.cloud?.['whisper-large-v3-turbo-groq']) {
+    cloud['whisper-large-v3-turbo-groq'] = {
+      ...cloud['whisper-large-v3-turbo-groq'],
+      ...overrides.groqTurbo
+    }
+  }
+  if (overrides.groqV3 && !overrides.cloud?.['whisper-large-v3-groq']) {
+    cloud['whisper-large-v3-groq'] = {
+      ...cloud['whisper-large-v3-groq'],
+      ...overrides.groqV3
+    }
+  }
+  if (overrides.deepgramNova2 && !overrides.cloud?.['nova-2-deepgram']) {
+    cloud['nova-2-deepgram'] = {
+      ...cloud['nova-2-deepgram'],
+      ...overrides.deepgramNova2
+    }
+  }
+  if (overrides.deepgramNova3 && !overrides.cloud?.['nova-3-deepgram']) {
+    cloud['nova-3-deepgram'] = {
+      ...cloud['nova-3-deepgram'],
+      ...overrides.deepgramNova3
+    }
+  }
+  if (overrides.hasReusableGroqKey !== undefined) {
+    if (!overrides.cloud?.['whisper-large-v3-turbo-groq']) {
+      cloud['whisper-large-v3-turbo-groq'].hasReusableKey = overrides.hasReusableGroqKey
+    }
+    if (!overrides.cloud?.['whisper-large-v3-groq']) {
+      cloud['whisper-large-v3-groq'].hasReusableKey = overrides.hasReusableGroqKey
+    }
+  }
+  if (overrides.hasReusableDeepgramKey !== undefined) {
+    if (!overrides.cloud?.['nova-2-deepgram']) {
+      cloud['nova-2-deepgram'].hasReusableKey = overrides.hasReusableDeepgramKey
+    }
+    if (!overrides.cloud?.['nova-3-deepgram']) {
+      cloud['nova-3-deepgram'].hasReusableKey = overrides.hasReusableDeepgramKey
+    }
+  }
+
   return {
     ...DEFAULT_SPEECH_STATUS,
     ...overrides,
+    cloud,
     parakeet: {
       ...DEFAULT_SPEECH_STATUS.parakeet,
       ...overrides.parakeet
@@ -264,13 +356,28 @@ function cloneStatus(overrides: Partial<SpeechProviderStatus> = {}): SpeechProvi
       }
     },
     groqTurbo: {
-      ...DEFAULT_SPEECH_STATUS.groqTurbo,
-      ...overrides.groqTurbo
+      configured: cloud['whisper-large-v3-turbo-groq'].configured,
+      maskedKey: cloud['whisper-large-v3-turbo-groq'].maskedKey
     },
     groqV3: {
-      ...DEFAULT_SPEECH_STATUS.groqV3,
-      ...overrides.groqV3
+      configured: cloud['whisper-large-v3-groq'].configured,
+      maskedKey: cloud['whisper-large-v3-groq'].maskedKey
     },
+    deepgramNova2: {
+      configured: cloud['nova-2-deepgram'].configured,
+      maskedKey: cloud['nova-2-deepgram'].maskedKey
+    },
+    deepgramNova3: {
+      configured: cloud['nova-3-deepgram'].configured,
+      maskedKey: cloud['nova-3-deepgram'].maskedKey
+    },
+    hasReusableGroqKey:
+      overrides.hasReusableGroqKey ??
+      (cloud['whisper-large-v3-turbo-groq'].hasReusableKey ||
+        cloud['whisper-large-v3-groq'].hasReusableKey),
+    hasReusableDeepgramKey:
+      overrides.hasReusableDeepgramKey ??
+      (cloud['nova-2-deepgram'].hasReusableKey || cloud['nova-3-deepgram'].hasReusableKey),
     customServer: {
       ...DEFAULT_SPEECH_STATUS.customServer,
       ...overrides.customServer
@@ -280,7 +387,14 @@ function cloneStatus(overrides: Partial<SpeechProviderStatus> = {}): SpeechProvi
 
 interface SpeechMockRig {
   api: Partial<KestrelApi>
+  saveCloudSpeechKey: ReturnType<
+    typeof vi.fn<(input: SaveCloudSpeechKeyInput) => Promise<SpeechActionResult>>
+  >
+  fetchOpenRouterSpeechModels: ReturnType<
+    typeof vi.fn<(forceRefresh?: boolean) => Promise<OpenRouterSttModelOption[]>>
+  >
   saveGroqSpeechKey: ReturnType<typeof vi.fn<(input: SaveGroqSpeechKeyInput) => Promise<SpeechActionResult>>>
+  saveDeepgramSpeechKey: ReturnType<typeof vi.fn<(input: SaveDeepgramSpeechKeyInput) => Promise<SpeechActionResult>>>
   testAndSaveCustomSpeechServer: ReturnType<typeof vi.fn<(input: SaveCustomSpeechServerInput) => Promise<SpeechActionResult>>>
   selectSpeechModel: ReturnType<typeof vi.fn<(modelId: SpeechModelId) => Promise<SpeechActionResult>>>
   disconnectSpeechProvider: ReturnType<typeof vi.fn<(input: DisconnectSpeechProviderInput) => Promise<SpeechActionResult>>>
@@ -307,21 +421,73 @@ function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
   let localCompleteCb: ((payload: LocalSpeechDownloadCompletePayload) => void) | null = null
   let localErrorCb: ((payload: LocalSpeechDownloadErrorPayload) => void) | null = null
 
-  const saveGroqSpeechKey = vi.fn(async (input: SaveGroqSpeechKeyInput): Promise<SpeechActionResult> => {
+  const applyCloudSave = (
+    modelId: CloudByokSpeechModelId,
+    modelOverride?: string,
+    activate = true
+  ): SpeechProviderStatus => {
+    const existing = latestStatus.cloud[modelId]
+    const defaultModel = CLOUD_SPEECH_PROVIDER_CATALOG[modelId].defaultModel
+    const resolvedModel = modelOverride?.trim() || existing.model || defaultModel
+    const maskedKey = existing.maskedKey ?? mockMaskedKeyForCloudModel(modelId)
+
+    const nextCloud: Record<CloudByokSpeechModelId, CloudSpeechProviderStatusEntry> = {
+      ...latestStatus.cloud,
+      [modelId]: {
+        ...existing,
+        configured: true,
+        maskedKey,
+        ...(resolvedModel ? { model: resolvedModel } : {})
+      }
+    }
+
+    const isGroq = modelId === 'whisper-large-v3-turbo-groq' || modelId === 'whisper-large-v3-groq'
+    const isDeepgram = modelId === 'nova-2-deepgram' || modelId === 'nova-3-deepgram'
+    if (isGroq) {
+      nextCloud['whisper-large-v3-turbo-groq'].hasReusableKey = true
+      nextCloud['whisper-large-v3-groq'].hasReusableKey = true
+    }
+    if (isDeepgram) {
+      nextCloud['nova-2-deepgram'].hasReusableKey = true
+      nextCloud['nova-3-deepgram'].hasReusableKey = true
+    }
+
     latestStatus = cloneStatus({
       ...latestStatus,
-      activeModelId: input.modelId,
-      groqTurbo:
-        input.modelId === 'whisper-large-v3-turbo-groq'
-          ? { configured: true, maskedKey: 'gsk_••••1234' }
-          : latestStatus.groqTurbo,
-      groqV3:
-        input.modelId === 'whisper-large-v3-groq'
-          ? { configured: true, maskedKey: 'gsk_••••1234' }
-          : latestStatus.groqV3
+      activeModelId: activate ? modelId : latestStatus.activeModelId,
+      cloud: nextCloud,
+      hasReusableGroqKey: isGroq ? true : latestStatus.hasReusableGroqKey,
+      hasReusableDeepgramKey: isDeepgram ? true : latestStatus.hasReusableDeepgramKey
     })
-    return { ok: true, status: latestStatus }
+    return latestStatus
+  }
+
+  const saveCloudSpeechKey = vi.fn(
+    async (input: SaveCloudSpeechKeyInput): Promise<SpeechActionResult> => {
+      const next = applyCloudSave(input.modelId, input.model, input.activate !== false)
+      return { ok: true, status: next }
+    }
+  )
+
+  const fetchOpenRouterSpeechModels = vi.fn(
+    async (): Promise<OpenRouterSttModelOption[]> => [
+      { value: 'microsoft/mai-transcribe-2', label: 'MicrosoftAI: MAI-Transcribe 2' },
+      { value: 'openai/whisper-large-v3', label: 'OpenAI: Whisper Large V3' },
+      { value: 'deepgram/nova-3', label: 'Deepgram: Nova-3' }
+    ]
+  )
+
+  const saveGroqSpeechKey = vi.fn(async (input: SaveGroqSpeechKeyInput): Promise<SpeechActionResult> => {
+    const next = applyCloudSave(input.modelId, undefined, input.activate !== false)
+    return { ok: true, status: next }
   })
+
+  const saveDeepgramSpeechKey = vi.fn(
+    async (input: SaveDeepgramSpeechKeyInput): Promise<SpeechActionResult> => {
+      const next = applyCloudSave(input.modelId, undefined, input.activate !== false)
+      return { ok: true, status: next }
+    }
+  )
 
   const testAndSaveCustomSpeechServer = vi.fn(
     async (input: SaveCustomSpeechServerInput): Promise<SpeechActionResult> => {
@@ -347,20 +513,23 @@ function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
 
   const disconnectSpeechProvider = vi.fn(
     async (input: DisconnectSpeechProviderInput): Promise<SpeechActionResult> => {
+      const nextCloud = { ...latestStatus.cloud }
+      if (isCloudByokSpeechModelId(input.modelId)) {
+        const defaultModel = CLOUD_SPEECH_PROVIDER_CATALOG[input.modelId].defaultModel
+        nextCloud[input.modelId] = {
+          configured: false,
+          maskedKey: null,
+          hasReusableKey: latestStatus.cloud[input.modelId]?.hasReusableKey ?? false,
+          ...(defaultModel ? { model: defaultModel } : {})
+        }
+      }
       latestStatus = cloneStatus({
         ...latestStatus,
         activeModelId:
           latestStatus.activeModelId === input.modelId || input.fallbackModelId !== undefined
             ? (input.fallbackModelId ?? null)
             : latestStatus.activeModelId,
-        groqTurbo:
-          input.modelId === 'whisper-large-v3-turbo-groq'
-            ? { configured: false, maskedKey: null }
-            : latestStatus.groqTurbo,
-        groqV3:
-          input.modelId === 'whisper-large-v3-groq'
-            ? { configured: false, maskedKey: null }
-            : latestStatus.groqV3,
+        cloud: nextCloud,
         customServer:
           input.modelId === 'custom-server'
             ? { ...DEFAULT_SPEECH_STATUS.customServer }
@@ -483,7 +652,10 @@ function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
 
   const api: Partial<KestrelApi> = {
     getSpeechStatus: vi.fn(async () => initial),
+    saveCloudSpeechKey,
+    fetchOpenRouterSpeechModels,
     saveGroqSpeechKey,
+    saveDeepgramSpeechKey,
     testAndSaveCustomSpeechServer,
     selectSpeechModel,
     disconnectSpeechProvider,
@@ -536,7 +708,10 @@ function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
 
   return {
     api,
+    saveCloudSpeechKey,
+    fetchOpenRouterSpeechModels,
     saveGroqSpeechKey,
+    saveDeepgramSpeechKey,
     testAndSaveCustomSpeechServer,
     selectSpeechModel,
     disconnectSpeechProvider,
@@ -631,7 +806,7 @@ describe('SpeechModelsPage interactive flows', () => {
     // Blank submission without reuse shows inline validation error
     await submitForm(container)
     expect(getNodeText(container)).toContain('Groq API key is required.')
-    expect(rig.saveGroqSpeechKey).not.toHaveBeenCalled()
+    expect(rig.saveCloudSpeechKey).not.toHaveBeenCalled()
 
     // Clicking "Reuse saved Groq key" arms reuse mode and saves on submit
     const reuseBtn = findButtonByText(container, 'Reuse saved Groq key')
@@ -639,10 +814,10 @@ describe('SpeechModelsPage interactive flows', () => {
     expect(getNodeText(container)).toContain('Using saved Groq key')
 
     await submitForm(container)
-    expect(rig.saveGroqSpeechKey).toHaveBeenCalledWith({
+    expect(rig.saveCloudSpeechKey).toHaveBeenCalledWith({
       modelId: 'whisper-large-v3-turbo-groq',
       apiKey: undefined,
-      reuseSavedGroqKey: true,
+      reuseSavedKey: true,
       activate: true
     })
     // Modal closes and active badge appears
@@ -696,7 +871,7 @@ describe('SpeechModelsPage interactive flows', () => {
       const initial = cloneStatus()
       const rig = createSpeechMock(initial)
       let resolveSave: ((res: SpeechActionResult) => void) | null = null
-      rig.saveGroqSpeechKey.mockImplementationOnce(
+      rig.saveCloudSpeechKey.mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             resolveSave = resolve
@@ -724,10 +899,10 @@ describe('SpeechModelsPage interactive flows', () => {
 
       expect(getNodeText(dialog)).toContain('Connecting...')
       expect(getNodeText(dialog)).not.toContain('Saving...')
-      expect(rig.saveGroqSpeechKey).toHaveBeenCalledWith({
+      expect(rig.saveCloudSpeechKey).toHaveBeenCalledWith({
         modelId,
         apiKey: 'gsk_manual_test_123456',
-        reuseSavedGroqKey: undefined,
+        reuseSavedKey: undefined,
         activate: true
       })
 
@@ -760,7 +935,7 @@ describe('SpeechModelsPage interactive flows', () => {
     }
   })
 
-  it('hides outer footer buttons and ignores form submission while confirming disconnect in GroqSpeechModal', async () => {
+  it('hides outer footer buttons and ignores form submission while confirming disconnect in CloudSpeechConfigModal', async () => {
     const initial = cloneStatus({
       activeModelId: 'whisper-large-v3-turbo-groq',
       hasReusableGroqKey: true,
@@ -799,7 +974,7 @@ describe('SpeechModelsPage interactive flows', () => {
     // Submitting form while confirming disconnect is ignored
     await changeInput(keyInput, 'gsk_should_not_submit')
     await submitForm(dialog)
-    expect(rig.saveGroqSpeechKey).not.toHaveBeenCalled()
+    expect(rig.saveCloudSpeechKey).not.toHaveBeenCalled()
     expect(rig.selectSpeechModel).not.toHaveBeenCalled()
     expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).not.toBeNull()
 
@@ -1279,5 +1454,700 @@ describe('SpeechModelsPage interactive flows', () => {
     expect(findNode(container, (n) => getAttr(n, 'aria-label') === 'Parakeet Phonon 2')).toBeNull()
     expect(getNodeText(container)).not.toContain('Parakeet Phonon 2')
     expect(getNodeText(container)).not.toContain('211 MB')
+  })
+
+  it('renders Deepgram Nova 2 and Nova 3 cards with Setup badge and English-only modal details', async () => {
+    const openSpy = vi.fn()
+    ;(globalThis.window as unknown as { open: unknown }).open = openSpy
+
+    createSpeechMock(cloneStatus())
+    await renderPage()
+
+    const cases: Array<{
+      cardLabel: string
+      modelId: 'nova-2-deepgram' | 'nova-3-deepgram'
+      title: string
+      modelLabel: string
+      description: string
+    }> = [
+      {
+        cardLabel: 'Deepgram Nova 2',
+        modelId: 'nova-2-deepgram',
+        title: 'Nova 2 (Deepgram)',
+        modelLabel: 'Nova 2',
+        description: "Deepgram's Nova 2 model for fast, accurate, and cost-effective transcription"
+      },
+      {
+        cardLabel: 'Deepgram Nova 3',
+        modelId: 'nova-3-deepgram',
+        title: 'Nova 3 (Deepgram)',
+        modelLabel: 'Nova 3',
+        description: "Deepgram's most advanced Nova 3 model with enhanced accuracy and performance"
+      }
+    ]
+
+    for (const { cardLabel, modelId, title, modelLabel, description } of cases) {
+      const card = findNode(container, (n) => getAttr(n, 'aria-label') === cardLabel)!
+      expect(card).not.toBeNull()
+      expect(findButtonByText(card, 'Setup')).toBeDefined()
+
+      await clickNode(card)
+
+      const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+      expect(dialog).not.toBeNull()
+      const dialogText = getNodeText(dialog)
+      expect(dialogText).toContain(title)
+      expect(dialogText).toContain(description)
+      expect(dialogText).toContain('English-only')
+      expect(dialogText).toContain('Provider')
+      expect(dialogText).toContain('Deepgram')
+      expect(dialogText).toContain('Model')
+      expect(dialogText).toContain(modelLabel)
+      expect(dialogText).not.toContain('Coming soon')
+
+      const keyInput = findNode(
+        dialog,
+        (n) => isTag(n, 'input') && getAttr(n, 'id') === `api-key-${modelId}`
+      )!
+      expect(keyInput).not.toBeNull()
+      expect(getAttr(keyInput, 'placeholder')).toBe('Enter your API key')
+
+      const helpBtn = findButtonByText(dialog, 'Get your Deepgram API key here')
+      await clickNode(helpBtn)
+      expect(openSpy).toHaveBeenCalledWith(
+        'https://console.deepgram.com/project',
+        '_blank',
+        'noopener,noreferrer'
+      )
+
+      await clickNode(findButtonByText(dialog, 'Cancel'))
+      expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+    }
+  })
+
+  it('saves Deepgram Nova 3 API key with Connecting state, dismissible error, and activation', async () => {
+    const initial = cloneStatus()
+    const rig = createSpeechMock(initial)
+    let resolveSave: ((res: SpeechActionResult) => void) | null = null
+    rig.saveCloudSpeechKey.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve
+        })
+    )
+
+    await renderPage()
+
+    const nova3Card = findNode(container, (n) => getAttr(n, 'aria-label') === 'Deepgram Nova 3')!
+    await clickNode(findButtonByText(nova3Card, 'Setup'))
+
+    const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+
+    // Blank submission shows validation error
+    await submitForm(dialog)
+    expect(getNodeText(dialog)).toContain('Deepgram API key is required.')
+    expect(rig.saveCloudSpeechKey).not.toHaveBeenCalled()
+
+    const keyInput = findNode(
+      dialog,
+      (n) => isTag(n, 'input') && getAttr(n, 'id') === 'api-key-nova-3-deepgram'
+    )!
+    await changeInput(keyInput, 'dg_test_key_123456')
+
+    const form = findNode(dialog, (n) => isTag(n, 'form'))!
+    const onSubmit = getProps(form)!.onSubmit as (e: { preventDefault: () => void }) => void
+    act(() => {
+      onSubmit({ preventDefault: () => {} })
+    })
+
+    expect(getNodeText(dialog)).toContain('Connecting...')
+    expect(rig.saveCloudSpeechKey).toHaveBeenCalledWith({
+      modelId: 'nova-3-deepgram',
+      apiKey: 'dg_test_key_123456',
+      reuseSavedKey: undefined,
+      activate: true
+    })
+
+    await act(async () => {
+      resolveSave?.({
+        ok: false,
+        status: initial,
+        error: 'Invalid Deepgram API key.'
+      })
+    })
+    const alertNode = findNode(dialog, (n) => getAttr(n, 'role') === 'alert')!
+    expect(getNodeText(alertNode)).toContain('Invalid Deepgram API key.')
+
+    const dismissBtn = findNode(
+      alertNode,
+      (n) => isTag(n, 'button') && hasClass(n, 'ai-error-dismiss-btn')
+    )!
+    await clickNode(dismissBtn)
+    expect(findNode(dialog, (n) => getAttr(n, 'role') === 'alert')).toBeNull()
+
+    await submitForm(dialog)
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+
+    const updatedNova3Card = findNode(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Deepgram Nova 3'
+    )!
+    expect(findNode(updatedNova3Card, (n) => getAttr(n, 'aria-label') === 'Active')).not.toBeNull()
+  })
+
+  it('reuses a saved Deepgram key without requiring re-entry', async () => {
+    const initial = cloneStatus({
+      hasReusableDeepgramKey: true,
+      deepgramNova2: { configured: false, maskedKey: null }
+    })
+    const rig = createSpeechMock(initial)
+    await renderPage()
+
+    const nova2Card = findNode(container, (n) => getAttr(n, 'aria-label') === 'Deepgram Nova 2')!
+    await clickNode(findButtonByText(nova2Card, 'Setup'))
+
+    const reuseBtn = findButtonByText(container, 'Reuse saved Deepgram key')
+    await clickNode(reuseBtn)
+    expect(getNodeText(container)).toContain('Using saved Deepgram key')
+
+    await submitForm(container)
+    expect(rig.saveCloudSpeechKey).toHaveBeenCalledWith({
+      modelId: 'nova-2-deepgram',
+      apiKey: undefined,
+      reuseSavedKey: true,
+      activate: true
+    })
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+    const updatedNova2Card = findNode(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Deepgram Nova 2'
+    )!
+    expect(findNode(updatedNova2Card, (n) => getAttr(n, 'aria-label') === 'Active')).not.toBeNull()
+  })
+
+  it('switches active Deepgram model on configured card click and disconnects with fallback', async () => {
+    const initial = cloneStatus({
+      activeModelId: 'nova-3-deepgram',
+      hasReusableDeepgramKey: true,
+      deepgramNova2: { configured: true, maskedKey: 'dg_••••1111' },
+      deepgramNova3: { configured: true, maskedKey: 'dg_••••2222' }
+    })
+    const rig = createSpeechMock(initial)
+    await renderPage()
+
+    // Clicking inactive configured Nova 2 card activates it immediately
+    const nova2Card = findNode(container, (n) => getAttr(n, 'aria-label') === 'Deepgram Nova 2')!
+    await clickNode(nova2Card)
+    expect(rig.selectSpeechModel).toHaveBeenCalledWith('nova-2-deepgram')
+
+    // Clicking gear on Nova 3 opens modal; blank Save activates Nova 3 without re-saving key
+    const nova3Gear = findNode(
+      container,
+      (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Configure Deepgram Nova 3'
+    )!
+    await clickNode(nova3Gear)
+    expect(rig.selectSpeechModel).toHaveBeenCalledTimes(1)
+
+    const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    const keyInput = findNode(
+      dialog,
+      (n) => isTag(n, 'input') && getAttr(n, 'id') === 'api-key-nova-3-deepgram'
+    )!
+    expect(getAttr(keyInput, 'placeholder')).toBe('••••••••••••••••')
+    expect(getNodeText(dialog)).toContain('Saved: dg_••••2222')
+    expect(getNodeText(dialog)).toContain('Leave blank to keep your existing API key.')
+    expect(getNodeText(dialog)).not.toContain('Reuse saved Deepgram key')
+
+    await submitForm(dialog)
+    expect(rig.selectSpeechModel).toHaveBeenCalledWith('nova-3-deepgram')
+    expect(rig.saveCloudSpeechKey).not.toHaveBeenCalled()
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+
+    // Re-open Nova 3 gear and disconnect with Nova 2 fallback
+    await clickNode(
+      findNode(
+        container,
+        (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Configure Deepgram Nova 3'
+      )!
+    )
+
+    const disconnectDialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    await clickNode(findButtonByText(disconnectDialog, 'Disconnect'))
+
+    const confirmPanel = findNode(disconnectDialog, (n) => hasClass(n, 'disconnect-modal-panel'))!
+    expect(getNodeText(confirmPanel)).toContain('Disconnect Deepgram')
+    expect(getNodeText(confirmPanel)).toContain(
+      'Your Deepgram API key will be cleared. Are you sure you want to proceed?'
+    )
+    expect(findNode(disconnectDialog, (n) => hasClass(n, 'mgr-expand-config-actions'))).toBeNull()
+
+    const fallbackSelect = findNode(confirmPanel, (n) => isTag(n, 'select'))!
+    const fallbackOptions = findAllNodes(fallbackSelect, (n) => isTag(n, 'option'))
+    expect(fallbackOptions.map((o) => getNodeText(o))).toContain('Nova 2 (Deepgram)')
+    await changeInput(fallbackSelect, 'nova-2-deepgram')
+
+    await clickNode(findButtonByText(confirmPanel, 'Confirm Disconnect'))
+
+    expect(rig.disconnectSpeechProvider).toHaveBeenCalledWith({
+      modelId: 'nova-3-deepgram',
+      fallbackModelId: 'nova-2-deepgram'
+    })
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+
+    const updatedNova3Card = findNode(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Deepgram Nova 3'
+    )!
+    expect(findButtonByText(updatedNova3Card, 'Setup')).toBeDefined()
+    expect(findNode(updatedNova3Card, (n) => getAttr(n, 'aria-label') === 'Active')).toBeNull()
+
+    const updatedNova2Card = findNode(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Deepgram Nova 2'
+    )!
+    expect(findNode(updatedNova2Card, (n) => getAttr(n, 'aria-label') === 'Active')).not.toBeNull()
+  })
+
+  it('opens unified config modal (not Coming Soon) for Sarvam AI, OpenAI, Google Gemini, and OpenRouter while keeping Mistral as Coming Soon', async () => {
+    const openSpy = vi.fn()
+    ;(globalThis.window as unknown as { open: unknown }).open = openSpy
+
+    createSpeechMock(cloneStatus())
+    await renderPage()
+
+    const wiredCases: Array<{
+      cardLabel: string
+      modelId: 'saaras-v3-sarvam' | 'openai-transcribe' | 'gemini-transcribe' | 'openrouter-transcribe'
+      title: string
+      providerValue: string
+      modelValue?: string
+      helpLabel: string
+      helpUrl: string
+    }> = [
+      {
+        cardLabel: 'Sarvam AI Saaras v4',
+        modelId: 'saaras-v3-sarvam',
+        title: 'Saaras v4 (Sarvam AI)',
+        providerValue: 'Sarvam AI',
+        modelValue: 'Saaras v4',
+        helpLabel: 'Get your Sarvam AI API key here',
+        helpUrl: 'https://dashboard.sarvam.ai'
+      },
+      {
+        cardLabel: 'OpenAI OpenAI',
+        modelId: 'openai-transcribe',
+        title: 'OpenAI (gpt-transcribe)',
+        providerValue: 'OpenAI',
+        modelValue: 'gpt-transcribe',
+        helpLabel: 'Get your OpenAI API key here',
+        helpUrl: 'https://platform.openai.com/api-keys'
+      },
+      {
+        cardLabel: 'Google Gemini',
+        modelId: 'gemini-transcribe',
+        title: 'Gemini (gemini-3.5-transcribe)',
+        providerValue: 'Google',
+        modelValue: 'gemini-3.5-transcribe',
+        helpLabel: 'Get your Google Gemini API key here',
+        helpUrl: 'https://aistudio.google.com/app/apikey'
+      },
+      {
+        cardLabel: 'OpenRouter OpenRouter',
+        modelId: 'openrouter-transcribe',
+        title: 'OpenRouter',
+        providerValue: 'OpenRouter',
+        helpLabel: 'Get your OpenRouter API key here',
+        helpUrl: 'https://openrouter.ai/keys'
+      }
+    ]
+
+    for (const c of wiredCases) {
+      const card = findNode(container, (n) => getAttr(n, 'aria-label') === c.cardLabel)!
+      expect(card).not.toBeNull()
+      expect(findButtonByText(card, 'Setup')).toBeDefined()
+
+      await clickNode(card)
+
+      const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+      expect(dialog).not.toBeNull()
+      const dialogText = getNodeText(dialog)
+      expect(dialogText).toContain(c.title)
+      expect(dialogText).toContain('English-only')
+      expect(dialogText).toContain(c.providerValue)
+      if (c.modelValue) {
+        expect(dialogText).toContain(c.modelValue)
+      }
+      expect(dialogText).not.toContain('Coming soon')
+
+      const keyInput = findNode(
+        dialog,
+        (n) => isTag(n, 'input') && getAttr(n, 'id') === `api-key-${c.modelId}`
+      )!
+      expect(keyInput).not.toBeNull()
+      expect(getAttr(keyInput, 'placeholder')).toBe('Enter your API key')
+
+      const helpBtn = findButtonByText(dialog, c.helpLabel)
+      await clickNode(helpBtn)
+      expect(openSpy).toHaveBeenCalledWith(c.helpUrl, '_blank', 'noopener,noreferrer')
+
+      await clickNode(findButtonByText(dialog, 'Cancel'))
+      expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+    }
+
+    for (const comingSoonLabel of ['Mistral Voxtral Mini']) {
+      const card = findNode(container, (n) => getAttr(n, 'aria-label') === comingSoonLabel)!
+      await clickNode(card)
+      const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+      expect(getNodeText(dialog)).toContain('Coming soon')
+      await clickNode(findButtonByText(dialog, 'Close'))
+    }
+  })
+
+  it('validates blank key, saves API key, shows saved masked key, activates, and disconnects Sarvam AI, OpenAI, and Google Gemini', async () => {
+    const cases: Array<{
+      cardLabel: string
+      gearLabel: string
+      modelId: 'saaras-v3-sarvam' | 'openai-transcribe' | 'gemini-transcribe'
+      requiredError: string
+      apiKey: string
+      maskedKey: string
+      disconnectTitle: string
+      disconnectMsg: string
+    }> = [
+      {
+        cardLabel: 'Sarvam AI Saaras v4',
+        gearLabel: 'Configure Sarvam AI Saaras v4',
+        modelId: 'saaras-v3-sarvam',
+        requiredError: 'Sarvam AI API key is required.',
+        apiKey: 'sarvam_live_key_1234',
+        maskedKey: 'sarv••••1234',
+        disconnectTitle: 'Disconnect Sarvam AI',
+        disconnectMsg: 'Your Sarvam AI API key will be cleared. Are you sure you want to proceed?'
+      },
+      {
+        cardLabel: 'OpenAI OpenAI',
+        gearLabel: 'Configure OpenAI OpenAI',
+        modelId: 'openai-transcribe',
+        requiredError: 'OpenAI API key is required.',
+        apiKey: 'sk-openai-live-1234',
+        maskedKey: 'sk-o••••1234',
+        disconnectTitle: 'Disconnect OpenAI',
+        disconnectMsg: 'Your OpenAI API key will be cleared. Are you sure you want to proceed?'
+      },
+      {
+        cardLabel: 'Google Gemini',
+        gearLabel: 'Configure Google Gemini',
+        modelId: 'gemini-transcribe',
+        requiredError: 'Google Gemini API key is required.',
+        apiKey: 'AIzaGeminiLive1234',
+        maskedKey: 'AIza••••1234',
+        disconnectTitle: 'Disconnect Google Gemini',
+        disconnectMsg: 'Your Google Gemini API key will be cleared. Are you sure you want to proceed?'
+      }
+    ]
+
+    for (const c of cases) {
+      await act(async () => {
+        root.unmount()
+      })
+      container = (minDocument as unknown as { createElement: (t: string) => MockDomNode }).createElement('div')
+      root = createRoot(container as unknown as HTMLElement)
+
+      const initial = cloneStatus({
+        parakeet: {
+          ...DEFAULT_SPEECH_STATUS.parakeet,
+          downloaded: true,
+          progress: 100
+        }
+      })
+      const rig = createSpeechMock(initial)
+      await renderPage()
+
+      const card = findNode(container, (n) => getAttr(n, 'aria-label') === c.cardLabel)!
+      await clickNode(findButtonByText(card, 'Setup'))
+
+      const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+      await submitForm(dialog)
+      expect(getNodeText(dialog)).toContain(c.requiredError)
+      expect(rig.saveCloudSpeechKey).not.toHaveBeenCalled()
+
+      const keyInput = findNode(
+        dialog,
+        (n) => isTag(n, 'input') && getAttr(n, 'id') === `api-key-${c.modelId}`
+      )!
+      await changeInput(keyInput, c.apiKey)
+      await submitForm(dialog)
+
+      expect(rig.saveCloudSpeechKey).toHaveBeenCalledWith({
+        modelId: c.modelId,
+        apiKey: c.apiKey,
+        reuseSavedKey: undefined,
+        activate: true
+      })
+      expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+
+      const activeCard = findNode(container, (n) => getAttr(n, 'aria-label') === c.cardLabel)!
+      expect(findNode(activeCard, (n) => getAttr(n, 'aria-label') === 'Active')).not.toBeNull()
+
+      // Switch to Parakeet, then click configured card to re-activate
+      await clickNode(findNode(container, (n) => getAttr(n, 'aria-label') === 'Parakeet V2')!)
+      expect(rig.selectSpeechModel).toHaveBeenCalledWith('parakeet-tdt-0.6b-v2')
+
+      await clickNode(findNode(container, (n) => getAttr(n, 'aria-label') === c.cardLabel)!)
+      expect(rig.selectSpeechModel).toHaveBeenCalledWith(c.modelId)
+
+      // Open gear -> displays saved masked key & supports disconnect with fallback
+      const gearBtn = findNode(
+        container,
+        (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === c.gearLabel
+      )!
+      await clickNode(gearBtn)
+
+      const configDialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+      expect(getNodeText(configDialog)).toContain(`Saved: ${c.maskedKey}`)
+      expect(getNodeText(configDialog)).toContain('Leave blank to keep your existing API key.')
+
+      await clickNode(findButtonByText(configDialog, 'Disconnect'))
+      const confirmPanel = findNode(configDialog, (n) => hasClass(n, 'disconnect-modal-panel'))!
+      expect(getNodeText(confirmPanel)).toContain(c.disconnectTitle)
+      expect(getNodeText(confirmPanel)).toContain(c.disconnectMsg)
+
+      const fallbackSelect = findNode(confirmPanel, (n) => isTag(n, 'select'))!
+      await changeInput(fallbackSelect, 'parakeet-tdt-0.6b-v2')
+      await clickNode(findButtonByText(confirmPanel, 'Confirm Disconnect'))
+
+      expect(rig.disconnectSpeechProvider).toHaveBeenCalledWith({
+        modelId: c.modelId,
+        fallbackModelId: 'parakeet-tdt-0.6b-v2'
+      })
+      expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+    }
+  })
+
+  it('supports key reuse (hasReusableKey) for Sarvam AI, OpenAI, Google Gemini, and OpenRouter', async () => {
+    const cases: Array<{
+      cardLabel: string
+      modelId: 'saaras-v3-sarvam' | 'openai-transcribe' | 'gemini-transcribe' | 'openrouter-transcribe'
+      reuseBtnText: string
+      usingText: string
+      expectedModel?: string
+    }> = [
+      {
+        cardLabel: 'Sarvam AI Saaras v4',
+        modelId: 'saaras-v3-sarvam',
+        reuseBtnText: 'Reuse saved Sarvam AI key',
+        usingText: 'Using saved Sarvam AI key'
+      },
+      {
+        cardLabel: 'OpenAI OpenAI',
+        modelId: 'openai-transcribe',
+        reuseBtnText: 'Reuse saved OpenAI key',
+        usingText: 'Using saved OpenAI key'
+      },
+      {
+        cardLabel: 'Google Gemini',
+        modelId: 'gemini-transcribe',
+        reuseBtnText: 'Reuse saved Google Gemini key',
+        usingText: 'Using saved Google Gemini key'
+      },
+      {
+        cardLabel: 'OpenRouter OpenRouter',
+        modelId: 'openrouter-transcribe',
+        reuseBtnText: 'Reuse saved OpenRouter key',
+        usingText: 'Using saved OpenRouter key',
+        expectedModel: 'microsoft/mai-transcribe-2'
+      }
+    ]
+
+    for (const c of cases) {
+      await act(async () => {
+        root.unmount()
+      })
+      container = (minDocument as unknown as { createElement: (t: string) => MockDomNode }).createElement('div')
+      root = createRoot(container as unknown as HTMLElement)
+
+      const initial = cloneStatus({
+        cloud: {
+          ...buildDefaultCloudStatus(),
+          [c.modelId]: {
+            configured: false,
+            maskedKey: null,
+            hasReusableKey: true,
+            ...(c.expectedModel ? { model: c.expectedModel } : {})
+          }
+        }
+      })
+      const rig = createSpeechMock(initial)
+      await renderPage()
+
+      const card = findNode(container, (n) => getAttr(n, 'aria-label') === c.cardLabel)!
+      await clickNode(findButtonByText(card, 'Setup'))
+
+      const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      const reuseBtn = findButtonByText(dialog, c.reuseBtnText)
+      await clickNode(reuseBtn)
+      expect(getNodeText(dialog)).toContain(c.usingText)
+
+      await submitForm(dialog)
+      expect(rig.saveCloudSpeechKey).toHaveBeenCalledWith({
+        modelId: c.modelId,
+        apiKey: undefined,
+        reuseSavedKey: true,
+        ...(c.expectedModel ? { model: c.expectedModel } : {}),
+        activate: true
+      })
+      expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+    }
+  })
+
+  it('loads OpenRouter STT models, defaults to microsoft/mai-transcribe-2, saves selected model, and updates model without re-entering API key', async () => {
+    const initial = cloneStatus({
+      cloud: {
+        ...buildDefaultCloudStatus(),
+        'saaras-v3-sarvam': { configured: true, maskedKey: 'sarv••••1111', hasReusableKey: false }
+      }
+    })
+    const rig = createSpeechMock(initial)
+    await renderPage()
+
+    const openRouterCard = findNode(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'OpenRouter OpenRouter'
+    )!
+    await clickNode(findButtonByText(openRouterCard, 'Setup'))
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(rig.fetchOpenRouterSpeechModels).toHaveBeenCalledTimes(1)
+    const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    const modelSelect = findNode(
+      dialog,
+      (n) => isTag(n, 'select') && getAttr(n, 'id') === 'speech-model-openrouter-transcribe'
+    )!
+    expect(modelSelect).not.toBeNull()
+    expect(getProps(modelSelect)?.value).toBe('microsoft/mai-transcribe-2')
+
+    const optionValues = findAllNodes(modelSelect, (n) => isTag(n, 'option')).map((o) =>
+      getAttr(o, 'value')
+    )
+    expect(optionValues).toEqual([
+      'microsoft/mai-transcribe-2',
+      'openai/whisper-large-v3',
+      'deepgram/nova-3'
+    ])
+
+    await changeInput(modelSelect, 'openai/whisper-large-v3')
+    const keyInput = findNode(
+      dialog,
+      (n) => isTag(n, 'input') && getAttr(n, 'id') === 'api-key-openrouter-transcribe'
+    )!
+    await changeInput(keyInput, 'sk-or-live-test-1234')
+    await submitForm(dialog)
+
+    expect(rig.saveCloudSpeechKey).toHaveBeenCalledWith({
+      modelId: 'openrouter-transcribe',
+      apiKey: 'sk-or-live-test-1234',
+      reuseSavedKey: undefined,
+      model: 'openai/whisper-large-v3',
+      activate: true
+    })
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+
+    // Re-open configured OpenRouter modal, change model without typing API key -> calls saveCloudSpeechKey with new model
+    const openRouterGear = findNode(
+      container,
+      (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Configure OpenRouter OpenRouter'
+    )!
+    await clickNode(openRouterGear)
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    const reopenDialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(getNodeText(reopenDialog)).toContain('Saved: sk-r••••1234')
+    const reopenSelect = findNode(
+      reopenDialog,
+      (n) => isTag(n, 'select') && getAttr(n, 'id') === 'speech-model-openrouter-transcribe'
+    )!
+    expect(getProps(reopenSelect)?.value).toBe('openai/whisper-large-v3')
+
+    await changeInput(reopenSelect, 'deepgram/nova-3')
+    await submitForm(reopenDialog)
+
+    expect(rig.saveCloudSpeechKey).toHaveBeenLastCalledWith({
+      modelId: 'openrouter-transcribe',
+      apiKey: undefined,
+      reuseSavedKey: undefined,
+      model: 'deepgram/nova-3',
+      activate: true
+    })
+
+    // Disconnect OpenRouter with Sarvam AI as fallback option
+    await clickNode(
+      findNode(
+        container,
+        (n) => isTag(n, 'button') && getAttr(n, 'aria-label') === 'Configure OpenRouter OpenRouter'
+      )!
+    )
+    const discDialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    await clickNode(findButtonByText(discDialog, 'Disconnect'))
+    const confirmPanel = findNode(discDialog, (n) => hasClass(n, 'disconnect-modal-panel'))!
+    const fallbackSelect = findNode(confirmPanel, (n) => isTag(n, 'select'))!
+    const fallbackLabels = findAllNodes(fallbackSelect, (n) => isTag(n, 'option')).map((o) =>
+      getNodeText(o)
+    )
+    expect(fallbackLabels).toContain('Saaras v4 (Sarvam AI)')
+    await changeInput(fallbackSelect, 'saaras-v3-sarvam')
+    await clickNode(findButtonByText(confirmPanel, 'Confirm Disconnect'))
+
+    expect(rig.disconnectSpeechProvider).toHaveBeenCalledWith({
+      modelId: 'openrouter-transcribe',
+      fallbackModelId: 'saaras-v3-sarvam'
+    })
+  })
+
+  it('falls back to legacy saveGroqSpeechKey/saveDeepgramSpeechKey when saveCloudSpeechKey is absent on a partial mock', async () => {
+    const rig = createSpeechMock(cloneStatus())
+    delete rig.api.saveCloudSpeechKey
+    await renderPage()
+
+    const turboCard = findNode(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Groq Whisper Large v3 Turbo'
+    )!
+    await clickNode(findButtonByText(turboCard, 'Setup'))
+    const groqInput = findNode(
+      container,
+      (n) => isTag(n, 'input') && getAttr(n, 'id') === 'groq-speech-key-whisper-large-v3-turbo-groq'
+    )!
+    await changeInput(groqInput, 'gsk_legacy_fallback_123')
+    await submitForm(container)
+    expect(rig.saveGroqSpeechKey).toHaveBeenCalledWith({
+      modelId: 'whisper-large-v3-turbo-groq',
+      apiKey: 'gsk_legacy_fallback_123',
+      reuseSavedGroqKey: undefined,
+      activate: true
+    })
+
+    const nova2Card = findNode(container, (n) => getAttr(n, 'aria-label') === 'Deepgram Nova 2')!
+    await clickNode(findButtonByText(nova2Card, 'Setup'))
+    const dgInput = findNode(
+      container,
+      (n) => isTag(n, 'input') && getAttr(n, 'id') === 'api-key-nova-2-deepgram'
+    )!
+    await changeInput(dgInput, 'dg_legacy_fallback_123')
+    await submitForm(container)
+    expect(rig.saveDeepgramSpeechKey).toHaveBeenCalledWith({
+      modelId: 'nova-2-deepgram',
+      apiKey: 'dg_legacy_fallback_123',
+      reuseSavedDeepgramKey: undefined,
+      activate: true
+    })
   })
 })
