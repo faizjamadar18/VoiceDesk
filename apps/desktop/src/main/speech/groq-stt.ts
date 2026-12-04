@@ -262,6 +262,141 @@ export function isWavAudioSilent(wav: Uint8Array, thresholdMultiplier = 2): bool
   return rms < 30 * thresholdMultiplier
 }
 
+function codePointInRanges(cp: number, ranges: ReadonlyArray<readonly [number, number]>): boolean {
+  return ranges.some(([start, end]) => cp >= start && cp <= end)
+}
+
+function charsPerTokenForCodePoint(cp: number): number {
+  if (codePointInRanges(cp, CJK_SCRIPT_RANGES)) return 1
+  if (codePointInRanges(cp, MID_DENSITY_SCRIPT_RANGES)) return 2
+  return 4
+}
+
+function estimateWhisperTokens(text: string): number {
+  if (!text) return 0
+  let sum = 0
+  for (const ch of String(text)) {
+    sum += 1 / charsPerTokenForCodePoint(ch.codePointAt(0) ?? 0)
+  }
+  return Math.max(1, Math.ceil(sum))
+}
+
+/**
+ * Build a Whisper `prompt` string from custom dictionary spelling entries within
+ * Vowen's 180-token budget using script-weighted char/token ratios.
+ */
+export function buildWhisperPrompt(
+  spellingEntries: readonly WhisperPromptEntry[] | null | undefined,
+  options: BuildWhisperPromptOptions = {}
+): string {
+  const cleanUserPrompt = options.userPrompt ? String(options.userPrompt).trim() : ''
+  if (!Array.isArray(spellingEntries) || spellingEntries.length === 0) {
+    return cleanUserPrompt
+  }
+
+  const maxTokens = options.maxTokens ?? WHISPER_PROMPT_TOKEN_BUDGET
+  const budget = Math.max(0, maxTokens - estimateWhisperTokens(cleanUserPrompt))
+
+  const ordered = spellingEntries
+    .map((entry, index) => ({
+      entry,
+      index,
+      createdAt: typeof entry === 'object' && entry !== null ? entry.createdAt ?? 0 : 0
+    }))
+    .sort((a, b) => (b.createdAt !== a.createdAt ? b.createdAt - a.createdAt : a.index - b.index))
+
+  const selected: string[] = []
+  const seen = new Set<string>()
+  let usedTokens = 0
+  let truncated = false
+
+  for (const { entry } of ordered) {
+    const rawText = typeof entry === 'string' ? entry : entry?.text
+    if (typeof rawText !== 'string' || !rawText.trim()) continue
+    if (truncated) continue
+
+    const term = rawText.trim()
+    const lower = term.toLowerCase()
+    if (seen.has(lower)) continue
+
+    const cost = estimateWhisperTokens(term) + (selected.length > 0 ? 1 : 0)
+    if (usedTokens + cost > budget) {
+      truncated = true
+      continue
+    }
+
+    seen.add(lower)
+    selected.push(term)
+    usedTokens += cost
+  }
+
+  if (selected.length === 0) return cleanUserPrompt
+  const termsText = selected.join(', ')
+  return cleanUserPrompt ? `${cleanUserPrompt}. ${termsText}` : `. ${termsText}`
+}
+
+/**
+ * Detect Whisper decoding repetition loops (1..10 word n-grams), matching
+ * Vowen 0.6.4 `RepetitionDetector.isRepetitive`.
+ */
+export function isRepetitiveGroqTranscript(text: string): boolean {
+  if (!text || typeof text !== 'string') return false
+  const words = text
+    .toLowerCase()
+    .replace(/[^\w\s]/g, '')
+    .split(/\s+/)
+    .filter((word) => word.length > 0)
+  if (words.length < 12) return false
+
+  const minConsecutiveRepeats = (n: number): number => (n >= 3 ? 4 : n === 2 ? 5 : 6)
+  const maxN = Math.min(10, Math.floor(words.length / 3))
+
+  for (let n = 1; n <= maxN; n += 1) {
+    const ngrams: string[] = []
+    for (let i = 0; i + n <= words.length; i += 1) {
+      ngrams.push(words.slice(i, i + n).join(' '))
+    }
+
+    const counts = new Map<string, number>()
+    let maxCount = 0
+    let topGram = ''
+    for (const gram of ngrams) {
+      const next = (counts.get(gram) ?? 0) + 1
+      counts.set(gram, next)
+      if (next > maxCount) {
+        maxCount = next
+        topGram = gram
+      }
+    }
+
+    const coverage = Math.min(1, (maxCount * n) / words.length)
+    const distinctWords = new Set(topGram.split(' ').filter(Boolean)).size
+    if (n >= 3 && maxCount >= 3 && coverage >= 0.4 && distinctWords >= 3) {
+      return true
+    }
+
+    const minRun = minConsecutiveRepeats(n)
+    for (let offset = 0; offset < n; offset += 1) {
+      let run = 1
+      for (let i = offset; i + n < ngrams.length; i += n) {
+        if (ngrams[i] === ngrams[i + n]) {
+          run += 1
+          if (run >= minRun) return true
+        } else {
+          run = 1
+        }
+      }
+    }
+  }
+
+  return false
+}
+
+function sanitizeGroqText(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  return raw.replace(/\uFFFD/g, '').trim() === '' ? '' : raw
+}
+
 function splitWavIntoChunks(wav: Uint8Array, maxBytes: number): Uint8Array[] {
   const layout = parseWavLayout(wav)
   if (!layout || wav.byteLength <= maxBytes) return [wav]
@@ -292,7 +427,7 @@ function groqCoverage(
     0
   )
   const ratio = durationSec > 0 ? lastEndSec / durationSec : 1
-  const text = typeof payload.text === 'string' ? payload.text.trim() : ''
+  const text = sanitizeGroqText(payload.text).trim()
   return {
     lastEndSec,
     ratio,
