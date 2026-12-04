@@ -1,12 +1,20 @@
 import { useEffect, type CSSProperties, type JSX, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckIcon, ExternalLinkIcon } from '../../components/dashboard-icons'
-import type { SpeechModelId, SpeechProviderStatus } from '../../../../shared/types'
+import {
+  CLOUD_BYOK_SPEECH_MODEL_IDS,
+  CLOUD_SPEECH_PROVIDER_CATALOG,
+  type CloudByokSpeechModelId,
+  type CloudSpeechProviderStatusEntry,
+  type SpeechModelId,
+  type SpeechProviderStatus
+} from '../../../../shared/types'
 import { ActiveCheckTag, CloseXIcon, ProviderLogo } from './ProviderLogos'
 
 export { ActiveCheckTag, ProviderLogo }
 
 export const GROQ_CONSOLE_KEYS_URL = 'https://console.groq.com/keys'
+export const DEEPGRAM_CONSOLE_KEYS_URL = 'https://console.deepgram.com/project'
 
 export const SPEECH_MODEL_LABELS: Record<SpeechModelId, string> = {
   'parakeet-tdt-0.6b-v2': 'Parakeet V2',
@@ -17,7 +25,59 @@ export const SPEECH_MODEL_LABELS: Record<SpeechModelId, string> = {
   'tiny.en': 'Whisper Tiny (English)',
   'whisper-large-v3-turbo-groq': 'Groq Whisper Large v3 Turbo',
   'whisper-large-v3-groq': 'Groq Whisper Large v3',
+  'nova-2-deepgram': 'Nova 2 (Deepgram)',
+  'nova-3-deepgram': 'Nova 3 (Deepgram)',
+  'saaras-v3-sarvam': 'Saaras v4 (Sarvam AI)',
+  'openai-transcribe': 'OpenAI (gpt-transcribe)',
+  'gemini-transcribe': 'Gemini (gemini-3.5-transcribe)',
+  'openrouter-transcribe': 'OpenRouter',
   'custom-server': 'Custom Server'
+}
+
+/**
+ * Resolve a cloud BYOK speech model's status entry from `status.cloud`, falling back
+ * to legacy Groq/Deepgram fields when a partial mock omits `status.cloud`.
+ */
+export function getCloudSpeechProviderEntry(
+  status: SpeechProviderStatus,
+  modelId: CloudByokSpeechModelId
+): CloudSpeechProviderStatusEntry {
+  const cloudEntry = status.cloud?.[modelId]
+  const defaultModel = CLOUD_SPEECH_PROVIDER_CATALOG[modelId].defaultModel
+
+  let legacyConfigured = false
+  let legacyMaskedKey: string | null = null
+  let legacyReusable = false
+
+  if (modelId === 'whisper-large-v3-turbo-groq') {
+    legacyConfigured = status.groqTurbo?.configured ?? false
+    legacyMaskedKey = status.groqTurbo?.maskedKey ?? null
+    legacyReusable = status.hasReusableGroqKey ?? false
+  } else if (modelId === 'whisper-large-v3-groq') {
+    legacyConfigured = status.groqV3?.configured ?? false
+    legacyMaskedKey = status.groqV3?.maskedKey ?? null
+    legacyReusable = status.hasReusableGroqKey ?? false
+  } else if (modelId === 'nova-2-deepgram') {
+    legacyConfigured = status.deepgramNova2?.configured ?? false
+    legacyMaskedKey = status.deepgramNova2?.maskedKey ?? null
+    legacyReusable = status.hasReusableDeepgramKey ?? false
+  } else if (modelId === 'nova-3-deepgram') {
+    legacyConfigured = status.deepgramNova3?.configured ?? false
+    legacyMaskedKey = status.deepgramNova3?.maskedKey ?? null
+    legacyReusable = status.hasReusableDeepgramKey ?? false
+  }
+
+  const configured = Boolean(cloudEntry?.configured || legacyConfigured)
+  const maskedKey = cloudEntry?.maskedKey ?? legacyMaskedKey ?? null
+  const hasReusableKey = Boolean(cloudEntry?.hasReusableKey || legacyReusable)
+  const model = cloudEntry?.model ?? defaultModel
+
+  return {
+    configured,
+    maskedKey,
+    hasReusableKey,
+    ...(model ? { model } : {})
+  }
 }
 
 /** Open an external link safely in the user's browser without triggering auth login state. */
@@ -34,9 +94,14 @@ export function getReadySpeechFallbackOptions(
   status: SpeechProviderStatus,
   excludedModelId: SpeechModelId
 ): Array<{ id: SpeechModelId; label: string }> {
+  const cloudCandidates: Array<{ id: SpeechModelId; ready: boolean }> =
+    CLOUD_BYOK_SPEECH_MODEL_IDS.map((id) => ({
+      id,
+      ready: getCloudSpeechProviderEntry(status, id).configured
+    }))
+
   const candidates: Array<{ id: SpeechModelId; ready: boolean }> = [
-    { id: 'whisper-large-v3-turbo-groq', ready: status.groqTurbo.configured },
-    { id: 'whisper-large-v3-groq', ready: status.groqV3.configured },
+    ...cloudCandidates,
     { id: 'custom-server', ready: status.customServer.configured },
     { id: 'parakeet-tdt-0.6b-v2', ready: status.parakeet.downloaded },
     { id: 'nemotron-streaming-en', ready: status.nemotron.downloaded },
@@ -217,21 +282,35 @@ export function ModelModalShell({
   return modalNode
 }
 
-export function GroqKeyHelpLink(): JSX.Element {
+export function CloudKeyHelpLink({ url, label }: { url: string; label: string }): JSX.Element {
   return (
     <button
       type="button"
-      onClick={() => openExternalUrl(GROQ_CONSOLE_KEYS_URL)}
-      title={GROQ_CONSOLE_KEYS_URL}
+      onClick={() => openExternalUrl(url)}
+      title={url}
       className="mgr-expand-config-link inline-flex items-center gap-1.5"
     >
-      <span>Get your Groq API key</span>
+      <span>{label}</span>
       <ExternalLinkIcon size={12} />
     </button>
   )
 }
 
-export interface ReuseGroqKeyControlProps {
+export function GroqKeyHelpLink(): JSX.Element {
+  return <CloudKeyHelpLink url={GROQ_CONSOLE_KEYS_URL} label="Get your Groq API key" />
+}
+
+export function DeepgramKeyHelpLink(): JSX.Element {
+  return (
+    <CloudKeyHelpLink
+      url={DEEPGRAM_CONSOLE_KEYS_URL}
+      label="Get your Deepgram API key here"
+    />
+  )
+}
+
+export interface ReuseSavedKeyControlProps {
+  providerLabel?: string
   canReuse: boolean
   isReusing: boolean
   disabled?: boolean
@@ -240,13 +319,16 @@ export interface ReuseGroqKeyControlProps {
   onClearReuse: () => void
 }
 
-export function ReuseGroqKeyControl({
+export type ReuseGroqKeyControlProps = ReuseSavedKeyControlProps
+
+export function ReuseSavedKeyControl({
+  providerLabel = 'Groq',
   canReuse,
   isReusing,
   disabled = false,
   onUseSaved,
   onClearReuse
-}: ReuseGroqKeyControlProps): JSX.Element | null {
+}: ReuseSavedKeyControlProps): JSX.Element | null {
   if (!canReuse) return null
 
   if (isReusing) {
@@ -262,7 +344,7 @@ export function ReuseGroqKeyControl({
           fontSize: 'var(--vx-fs-meta)'
         }}
       >
-        <span className="font-medium">Using saved Groq key</span>
+        <span className="font-medium">{`Using saved ${providerLabel} key`}</span>
         <button
           type="button"
           disabled={disabled}
@@ -284,14 +366,20 @@ export function ReuseGroqKeyControl({
         onClick={onUseSaved}
         className="vx-btn vx-btn--secondary vx-btn--small"
       >
-        Reuse saved Groq key
+        {`Reuse saved ${providerLabel} key`}
       </button>
     </div>
   )
 }
 
+export function ReuseGroqKeyControl(props: ReuseGroqKeyControlProps): JSX.Element | null {
+  return <ReuseSavedKeyControl {...props} providerLabel={props.providerLabel ?? 'Groq'} />
+}
+
 export interface SpeechDisconnectConfirmProps {
   providerLabel: string
+  title?: string
+  message?: string
   isActive: boolean
   fallbackOptions: Array<{ id: SpeechModelId; label: string }>
   selectedFallback: SpeechModelId | ''
@@ -304,6 +392,8 @@ export interface SpeechDisconnectConfirmProps {
 
 export function SpeechDisconnectConfirm({
   providerLabel,
+  title,
+  message,
   isActive,
   fallbackOptions,
   selectedFallback,
@@ -314,9 +404,14 @@ export function SpeechDisconnectConfirm({
 }: SpeechDisconnectConfirmProps): JSX.Element {
   return (
     <div className="disconnect-modal-panel">
+      {title && <p className="disconnect-modal-title">{title}</p>}
       <p className="disconnect-modal-message">
-        Disconnect <span className="font-semibold">{providerLabel}</span>? Its saved credentials will
-        be removed.
+        {message ?? (
+          <>
+            Disconnect <span className="font-semibold">{providerLabel}</span>? Its saved credentials
+            will be removed.
+          </>
+        )}
       </p>
 
       {isActive && fallbackOptions.length > 0 && (
