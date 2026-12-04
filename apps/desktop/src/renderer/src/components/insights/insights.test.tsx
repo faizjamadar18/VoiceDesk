@@ -4,8 +4,11 @@ import { act, createElement } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InsightsPayload } from '../../../../shared/types'
+import { DashboardApp } from '../../App'
+import { ThemeProvider } from '../../context/ThemeContext'
+import { SIDEBAR_NAV_ITEMS } from '../Sidebar'
 import { AgentPromptsCard } from './AgentPromptsCard'
 import { AppUsageCard } from './AppUsageCard'
 import { ChartTooltip } from './ChartTooltip'
@@ -20,6 +23,24 @@ import { WordsDictatedCard } from './WordsDictatedCard'
 
 // Setup minimal document / window mock for portal & browser checks
 if (typeof globalThis.document === 'undefined') {
+  const doc = minDocument as unknown as {
+    documentElement: { classList?: { add: () => void; remove: () => void } }
+    createElement: (tag: string) => Record<string, unknown>
+  }
+  if (!doc.documentElement.classList) {
+    doc.documentElement.classList = {
+      add: () => {},
+      remove: () => {}
+    }
+  }
+  const origCreateElement = doc.createElement
+  doc.createElement = function wrappedCreateElement(tag: string): Record<string, unknown> {
+    const el = origCreateElement.call(this, tag)
+    if (tag.toLowerCase() === 'video') {
+      el.play = () => Promise.resolve()
+    }
+    return el
+  }
   ;(globalThis as any).document = minDocument
 }
 if (typeof globalThis.window === 'undefined') {
