@@ -34,7 +34,14 @@ import { ASR_SAMPLE_RATE, encodePcm16, encodeWav } from '../pcm'
 import type { ProviderKeyStore } from '../provider-key-store'
 import type { SettingsStore } from '../settings-store'
 import { testCustomServer, transcribeWithCustomServer } from './custom-server'
-import { GroqSpeechClient, groqSlotForModelId, type SpeechFetchLike } from './groq-stt'
+import {
+  GroqSpeechClient,
+  buildWhisperPrompt,
+  groqSlotForModelId,
+  isGroqSpeechModelId,
+  verifyGroqSpeechApiKey,
+  type SpeechFetchLike
+} from './groq-stt'
 import {
   NEMOTRON_MODEL_ID,
   NemotronDownloader
@@ -132,6 +139,10 @@ export function resampleAudioTo16k(samples: Float32Array, sourceRate: number): F
   }
 
   return out
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function mergeChunks(chunks: readonly Float32Array[], totalSamples: number): Float32Array {
@@ -416,6 +427,15 @@ export class SpeechService {
     const status = this.emitStatus()
     return { ok: true, status }
   }
+
+    const verification = await verifyGroqSpeechApiKey(resolvedKey, this.fetchImpl)
+    if (!verification.ok) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: verification.error ?? 'Failed to verify Groq API key.'
+      }
+    }
 
   async testAndSaveCustomServer(
     input: SaveCustomSpeechServerInput & { activate?: boolean }
