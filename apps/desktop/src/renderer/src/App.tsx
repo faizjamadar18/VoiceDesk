@@ -35,7 +35,8 @@ import { ThemeProvider, useSystemTheme } from './context/ThemeContext'
 import { LoginPage } from './features/auth/LoginPage'
 import { useAuth } from './features/auth/useAuth'
 import { OnboardingFlow } from './features/onboarding/OnboardingFlow'
-import { InsightsTab } from './components/insights/InsightsTab'
+import { InsightsBody, VoiceTypeButton, useInsightsData } from './components/insights/InsightsTab'
+import { VoiceTypeModal } from './components/insights/VoiceTypeModal'
 
 type WindowAction = 'minimize' | 'maximize' | 'close'
 
