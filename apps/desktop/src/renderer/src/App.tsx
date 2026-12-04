@@ -35,8 +35,7 @@ import { ThemeProvider, useSystemTheme } from './context/ThemeContext'
 import { LoginPage } from './features/auth/LoginPage'
 import { useAuth } from './features/auth/useAuth'
 import { OnboardingFlow } from './features/onboarding/OnboardingFlow'
-import { InsightsBody, VoiceTypeButton, useInsightsData } from './components/insights/InsightsTab'
-import { VoiceTypeModal } from './components/insights/VoiceTypeModal'
+import { InsightsBody, useInsightsData } from './components/insights/InsightsTab'
 
 type WindowAction = 'minimize' | 'maximize' | 'close'
 
@@ -209,7 +208,6 @@ export function DashboardApp(): JSX.Element {
   const [activeTab, setActiveTab] = useState<TabId>('dashboard')
   const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([])
   const { data: insightsData, isLoading: isInsightsLoading } = useInsightsData()
-  const [isVoiceTypeModalOpen, setIsVoiceTypeModalOpen] = useState(false)
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -572,11 +570,6 @@ export function DashboardApp(): JSX.Element {
                           {greeting}, {userName}
                         </h1>
                       </div>
-
-                      <VoiceTypeButton
-                        isDarkMode={isDarkMode}
-                        onClick={() => setIsVoiceTypeModalOpen(true)}
-                      />
                     </div>
 
                     <div className="quick-start-grid mb-6 grid gap-4 grid-cols-1 @[600px]:grid-cols-2">
@@ -649,13 +642,6 @@ export function DashboardApp(): JSX.Element {
                     <InsightsBody
                       data={insightsData}
                       isLoading={isInsightsLoading}
-                      isDarkMode={isDarkMode}
-                    />
-
-                    <VoiceTypeModal
-                      isOpen={isVoiceTypeModalOpen}
-                      onClose={() => setIsVoiceTypeModalOpen(false)}
-                      data={insightsData}
                       isDarkMode={isDarkMode}
                     />
                   </div>
