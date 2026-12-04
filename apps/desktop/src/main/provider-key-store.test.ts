@@ -200,6 +200,7 @@ describe('ProviderKeyStore', () => {
       'language:gemini',
       'language:deepseek',
       'language:openrouter',
+      'language:sarvam',
       'language:mistral',
       'language:custom'
     ]
@@ -213,14 +214,19 @@ describe('ProviderKeyStore', () => {
       expect(keys.getKey(slot)).toBe(`secret_for_${slot}`)
     }
 
-    // Reloading from disk preserves built-in slots including language:custom.
+    // Reloading from disk preserves built-in slots including language:custom and language:sarvam.
     const reloaded = createStore(file)
     expect(reloaded.getKey('language:custom')).toBe('secret_for_language:custom')
     expect(reloaded.getKey('language:anthropic')).toBe('secret_for_language:anthropic')
+    expect(reloaded.getKey('language:sarvam')).toBe('secret_for_language:sarvam')
 
     // Non-Groq language slots never reuse speech Groq keys.
     expect(reloaded.findReusableGroqKey('language:openai')).toBeNull()
+    expect(reloaded.findReusableGroqKey('language:sarvam')).toBeNull()
     expect(reloaded.findReusableGroqKey('language:custom')).toBeNull()
+
+    reloaded.clearKey('language:sarvam')
+    expect(reloaded.getKey('language:sarvam')).toBeNull()
 
     // Invalid and removed dynamic custom_<id> slots are rejected by isProviderKeySlot.
     expect(isProviderKeySlot('language:azure')).toBe(false)
