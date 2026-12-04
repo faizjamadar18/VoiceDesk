@@ -533,7 +533,28 @@ export class SpeechService {
   }
 
   async disconnectProvider(input: DisconnectSpeechProviderInput): Promise<SpeechActionResult> {
-    const { modelId, fallbackModelId } = input
+    if (!isPlainRecord(input)) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: 'Invalid disconnect speech provider payload.'
+      }
+    }
+    if (!isSpeechModelId(input.modelId)) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: `Unsupported speech model: ${String(input.modelId)}`
+      }
+    }
+
+    const modelId = input.modelId
+    const fallbackModelId =
+      input.fallbackModelId === null
+        ? null
+        : isSpeechModelId(input.fallbackModelId)
+          ? input.fallbackModelId
+          : undefined
 
     if (modelId === 'whisper-large-v3-turbo-groq' || modelId === 'whisper-large-v3-groq') {
       this.keyStore.clearKey(groqSlotForModelId(modelId))
