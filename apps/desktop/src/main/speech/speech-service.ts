@@ -810,11 +810,23 @@ export class SpeechService {
 
             const merged = mergeChunks(chunks, totalSamples)
             const wavBuffer = encodeWav(encodePcm16(merged), ASR_SAMPLE_RATE, 1)
-            const rawText = await service.transcribeWavForModel(
-              activeModelId,
-              wavBuffer,
-              abortController.signal
-            )
+            let rawText = ''
+            try {
+              rawText = await service.transcribeWavForModel(
+                activeModelId,
+                wavBuffer,
+                abortController.signal
+              )
+            } catch (error) {
+              if (cancelled) {
+                return {
+                  text: '',
+                  latencyMs: Date.now() - startedAt,
+                  provider: activeModelId
+                }
+              }
+              throw error
+            }
 
             if (cancelled) {
               return {
