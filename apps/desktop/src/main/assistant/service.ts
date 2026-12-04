@@ -16,7 +16,6 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import {
   getDefaultLanguageModel,
-  isCustomLanguageProviderId,
   type ActionResponse,
   type HistoryRecord,
   type IntegrationConnectResult,
@@ -1112,7 +1111,7 @@ export class AssistantService {
 }
 
 function isCustomProvider(provider: string | undefined): boolean {
-  return provider === 'custom' || isCustomLanguageProviderId(provider)
+  return provider === 'custom'
 }
 
 function isConfigConnected(

@@ -1093,9 +1093,9 @@ describe('AssistantService dynamic BYOK language model config', () => {
     expect(antRes.message).toBe('Anthropic reply.')
     expect(urls[2]).toBe('https://api.anthropic.com/v1/messages')
 
-    // 3. Switch to custom_* without API key (completions).
+    // 3. Switch to custom without API key (completions).
     activeConfig = {
-      provider: 'custom_1700000000000',
+      provider: 'custom',
       apiKey: '',
       model: 'llama3.2',
       visionModel: 'llama3.2',
@@ -1103,7 +1103,7 @@ describe('AssistantService dynamic BYOK language model config', () => {
       customApiFormat: 'completions'
     }
     expect(service.plannerStatus()).toEqual({
-      provider: 'custom_1700000000000',
+      provider: 'custom',
       configured: true,
       model: 'llama3.2'
     })
@@ -1112,7 +1112,7 @@ describe('AssistantService dynamic BYOK language model config', () => {
     expect(urls[3]).toBe('http://localhost:11434/v1/chat/completions')
     expect(authHeaders[3]).toBeUndefined()
 
-    // 4. Mutate custom_* baseUrl and customApiFormat -> cache must invalidate immediately.
+    // 4. Mutate custom baseUrl and customApiFormat -> cache must invalidate immediately.
     activeConfig = {
       ...activeConfig,
       baseUrl: 'http://127.0.0.1:9000/v1',
