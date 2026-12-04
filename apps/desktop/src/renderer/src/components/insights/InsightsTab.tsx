@@ -164,12 +164,27 @@ export function InsightsBody({
           </motion.div>
         </div>
       )}
+    </div>
+  )
+}
 
-      {/* Voice Type Share Modal */}
+export function InsightsTab({ className = '' }: InsightsTabProps): JSX.Element {
+  const { isDarkMode } = useSystemTheme()
+  const [isVoiceTypeModalOpen, setIsVoiceTypeModalOpen] = useState(false)
+  const { data, isLoading } = useInsightsData()
+
+  return (
+    <div className={`w-full min-w-0 ${className}`}>
+      <div className="relative z-[80] mb-6 flex items-center justify-end gap-4">
+        <VoiceTypeButton isDarkMode={isDarkMode} onClick={() => setIsVoiceTypeModalOpen(true)} />
+      </div>
+
+      <InsightsBody data={data} isLoading={isLoading} isDarkMode={isDarkMode} />
+
       <VoiceTypeModal
         isOpen={isVoiceTypeModalOpen}
         onClose={() => setIsVoiceTypeModalOpen(false)}
-        data={displayedData}
+        data={data}
         isDarkMode={isDarkMode}
       />
     </div>
