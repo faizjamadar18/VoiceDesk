@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { isLanguageModelProviderId } from '../shared/types'
 import { DEFAULT_SETTINGS, SettingsStore } from './settings-store'
 
 const directories: string[] = []
@@ -247,9 +248,9 @@ describe('SettingsStore', () => {
       connected: false,
       model: 'openai/gpt-oss-20b',
       configs: {},
-      customApiEntries: [],
       learnedTextOnlyModels: {}
     })
+    expect('customApiEntries' in settings.languageModel).toBe(false)
   })
 
   it('does not share default speech or languageModel objects between loads', () => {
@@ -265,7 +266,6 @@ describe('SettingsStore', () => {
       connected: true,
       model: 'gpt-5.4-nano'
     }
-    first.languageModel.customApiEntries.push({ id: 'custom_123', name: 'Ollama' })
     first.languageModel.learnedTextOnlyModels['groq::openai/gpt-oss-20b'] = 12345
 
     const second = store.load()
@@ -273,7 +273,6 @@ describe('SettingsStore', () => {
     expect(second.speech.customServer.baseUrl).toBe('')
     expect(second.languageModel.connected).toBe(false)
     expect(second.languageModel.configs).toEqual({})
-    expect(second.languageModel.customApiEntries).toEqual([])
     expect(second.languageModel.learnedTextOnlyModels).toEqual({})
   })
 
@@ -318,7 +317,6 @@ describe('SettingsStore', () => {
           model: 'openai/gpt-oss-120b'
         }
       },
-      customApiEntries: [],
       learnedTextOnlyModels: {}
     })
     expect('visionModel' in loaded.languageModel).toBe(false)
@@ -338,7 +336,7 @@ describe('SettingsStore', () => {
         }
       },
       languageModel: {
-        provider: 'custom_1700000000000',
+        provider: 'custom',
         connected: true,
         model: 'llama3.2',
         baseUrl: '  http://localhost:11434/v1/  ',
@@ -350,8 +348,8 @@ describe('SettingsStore', () => {
             connected: true,
             model: 'openai/gpt-oss-120b'
           },
-          custom_1700000000000: {
-            provider: 'custom_1700000000000',
+          custom: {
+            provider: 'custom',
             connected: true,
             model: 'llama3.2',
             baseUrl: 'http://localhost:11434/v1/',
@@ -359,7 +357,6 @@ describe('SettingsStore', () => {
             acceptsImages: true
           }
         },
-        customApiEntries: [{ id: 'custom_1700000000000', name: '  Local Ollama  ' }],
         learnedTextOnlyModels: {
           'openai::gpt-5.4-nano': 1700000001000,
           'groq::cleared': 0
@@ -386,7 +383,7 @@ describe('SettingsStore', () => {
       }
     })
     expect(reloaded.languageModel).toEqual({
-      provider: 'custom_1700000000000',
+      provider: 'custom',
       connected: true,
       model: 'llama3.2',
       baseUrl: 'http://localhost:11434/v1',
@@ -398,8 +395,8 @@ describe('SettingsStore', () => {
           connected: true,
           model: 'openai/gpt-oss-120b'
         },
-        custom_1700000000000: {
-          provider: 'custom_1700000000000',
+        custom: {
+          provider: 'custom',
           connected: true,
           model: 'llama3.2',
           baseUrl: 'http://localhost:11434/v1',
@@ -407,7 +404,6 @@ describe('SettingsStore', () => {
           acceptsImages: true
         }
       },
-      customApiEntries: [{ id: 'custom_1700000000000', name: 'Local Ollama' }],
       learnedTextOnlyModels: {
         'openai::gpt-5.4-nano': 1700000001000
       }
@@ -424,7 +420,10 @@ describe('SettingsStore', () => {
     expect(readFileSync(file, 'utf8')).not.toContain('gsk_leak')
   })
 
-  it('normalizes invalid speech model ids and corrupt speech/languageModel blocks', () => {
+  it('normalizes invalid speech model ids, legacy custom_* providers/customApiEntries, and corrupt blocks', () => {
+    expect(isLanguageModelProviderId('custom')).toBe(true)
+    expect(isLanguageModelProviderId('custom_123')).toBe(false)
+
     const { file } = setup()
     writeFileSync(
       file,
@@ -434,19 +433,24 @@ describe('SettingsStore', () => {
           customServer: 'bad'
         },
         languageModel: {
-          provider: 'bedrock',
-          connected: 'yes',
-          model: '   ',
-          baseUrl: '   ',
-          customApiFormat: 'graphql',
-          acceptsImages: 'sure',
+          provider: 'custom_1700000000000',
+          connected: true,
+          model: 'llama3.2',
+          baseUrl: 'http://localhost:11434/v1',
+          customApiFormat: 'responses',
+          acceptsImages: true,
           configs: {
             bedrock: { provider: 'bedrock', connected: true, model: 'bad' },
+            custom_1700000000000: {
+              provider: 'custom_1700000000000',
+              connected: true,
+              model: 'llama3.2',
+              baseUrl: 'http://localhost:11434/v1'
+            },
             anthropic: { provider: 'anthropic', connected: true, model: '  claude-haiku-4-5  ' }
           },
           customApiEntries: [
-            { id: 'custom_', name: 'Empty suffix' },
-            { id: 'custom_1', name: '   ' },
+            { id: 'custom_1700000000000', name: 'Legacy Custom' },
             { id: 'custom_2', name: '  Valid Server  ' }
           ],
           learnedTextOnlyModels: {
@@ -471,11 +475,11 @@ describe('SettingsStore', () => {
           model: 'claude-haiku-4-5'
         }
       },
-      customApiEntries: [{ id: 'custom_2', name: 'Valid Server' }],
       learnedTextOnlyModels: {
         'groq::ok': 1700000000000
       }
     })
+    expect('customApiEntries' in settings.languageModel).toBe(false)
   })
 
   it('allows configured speech custom server without requiring a model name', async () => {

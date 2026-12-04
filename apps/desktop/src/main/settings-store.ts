@@ -4,11 +4,9 @@ import { DEFAULT_DICTATION_SETTINGS, normalizeDictationSettings } from '../share
 import {
   DEFAULT_DICTATION_HOTKEY,
   getDefaultLanguageModel,
-  isCustomLanguageProviderId,
   isLanguageModelProviderId,
   isSpeechModelId,
   type AsrMode,
-  type CustomApiEntry,
   type CustomApiFormat,
   type KestrelSettings,
   type LanguageModelProviderId,
@@ -35,7 +33,6 @@ export const DEFAULT_LANGUAGE_MODEL_SETTINGS: LanguageModelSettings = {
   connected: false,
   model: DEFAULT_GROQ_MODEL,
   configs: {},
-  customApiEntries: [],
   learnedTextOnlyModels: {}
 }
 
@@ -112,21 +109,6 @@ function normalizeSavedProviderConfig(
   }
 }
 
-function normalizeCustomApiEntries(raw: unknown): CustomApiEntry[] {
-  if (!Array.isArray(raw)) return []
-  const seen = new Set<string>()
-  const entries: CustomApiEntry[] = []
-  for (const item of raw) {
-    if (!isRecord(item) || !isCustomLanguageProviderId(item.id)) continue
-    if (typeof item.name !== 'string') continue
-    const name = item.name.trim()
-    if (!name || seen.has(item.id)) continue
-    seen.add(item.id)
-    entries.push({ id: item.id, name })
-  }
-  return entries
-}
-
 function normalizeLearnedTextOnlyModels(raw: unknown): Record<string, number> {
   if (!isRecord(raw)) return {}
   const result: Record<string, number> = {}
@@ -141,6 +123,29 @@ function normalizeLearnedTextOnlyModels(raw: unknown): Record<string, number> {
 
 function normalizeLanguageModelSettings(raw: unknown): LanguageModelSettings {
   const source = isRecord(raw) ? raw : {}
+  const configs: Record<string, SavedLanguageProviderConfig> = {}
+  if (isRecord(source.configs)) {
+    for (const [key, value] of Object.entries(source.configs)) {
+      if (!isLanguageModelProviderId(key) || !isRecord(value)) continue
+      configs[key] = normalizeSavedProviderConfig(key, value)
+    }
+  }
+
+  const learnedTextOnlyModels = normalizeLearnedTextOnlyModels(source.learnedTextOnlyModels)
+
+  // Unknown or removed legacy providers (e.g., custom_*) reset cleanly to Groq
+  // without leaking the discarded provider's model/baseUrl into Groq.
+  if (source.provider !== undefined && !isLanguageModelProviderId(source.provider)) {
+    const fallbackGroq = configs.groq
+    return {
+      provider: 'groq',
+      connected: fallbackGroq?.connected ?? false,
+      model: fallbackGroq?.model || getDefaultLanguageModel('groq'),
+      configs,
+      learnedTextOnlyModels
+    }
+  }
+
   const provider: LanguageModelProviderId = isLanguageModelProviderId(source.provider)
     ? source.provider
     : 'groq'
@@ -150,14 +155,6 @@ function normalizeLanguageModelSettings(raw: unknown): LanguageModelSettings {
   const baseUrl = normalizeOptionalBaseUrl(source.baseUrl)
   const customApiFormat = normalizeCustomApiFormat(source.customApiFormat)
   const acceptsImages = typeof source.acceptsImages === 'boolean' ? source.acceptsImages : undefined
-
-  const configs: Record<string, SavedLanguageProviderConfig> = {}
-  if (isRecord(source.configs)) {
-    for (const [key, value] of Object.entries(source.configs)) {
-      if (!isLanguageModelProviderId(key) || !isRecord(value)) continue
-      configs[key] = normalizeSavedProviderConfig(key, value)
-    }
-  }
 
   // Migrate legacy single-provider settings (or top-level active state) into configs[provider].
   const hasExplicitActiveState =
@@ -185,8 +182,7 @@ function normalizeLanguageModelSettings(raw: unknown): LanguageModelSettings {
     ...(customApiFormat !== undefined ? { customApiFormat } : {}),
     ...(acceptsImages !== undefined ? { acceptsImages } : {}),
     configs,
-    customApiEntries: normalizeCustomApiEntries(source.customApiEntries),
-    learnedTextOnlyModels: normalizeLearnedTextOnlyModels(source.learnedTextOnlyModels)
+    learnedTextOnlyModels
   }
 }
 
