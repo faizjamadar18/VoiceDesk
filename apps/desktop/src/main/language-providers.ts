@@ -854,6 +854,8 @@ async function executeProviderRequest(
       return executeDeepSeek(config.apiKey, model, req, fetchImpl)
     case 'openrouter':
       return executeOpenRouter(config, model, req, fetchImpl)
+    case 'sarvam':
+      return executeSarvam(config.apiKey, model, req, fetchImpl)
     case 'mistral':
       return executeMistral(config.apiKey, model, req, fetchImpl)
     case 'custom':
@@ -1358,6 +1360,93 @@ async function executeOpenRouter(
   })
 }
 
+const SARVAM_OUTPUT_CAPS: Record<string, { output: number; window: number }> = {
+  'sarvam-105b': { output: 128_000, window: 128_000 },
+  'sarvam-105b-conversations': { output: 8_192, window: 32_000 }
+}
+
+/** Fit Sarvam output token budget inside the model window, or null to fall back to default. */
+export function sarvamOutputFit(model: string, promptChars: number): number | null {
+  const cap = SARVAM_OUTPUT_CAPS[model.toLowerCase()]
+  if (!cap) return null
+  const estTokens = Math.ceil(promptChars / 3)
+  const avail = Math.min(cap.output, cap.window - estTokens - 2048)
+  return avail > 4096 ? avail : null
+}
+
+/** Flatten array content blocks with newlines and guard empty tool messages for Sarvam. */
+export function normalizeSarvamMessages<T extends { role?: unknown; content?: unknown }>(
+  messages: readonly T[]
+): Array<Omit<T, 'content'> & { content: unknown }> {
+  return messages.map((msg) => {
+    let content = msg.content
+    if (Array.isArray(content)) {
+      content = content
+        .filter(
+          (part): part is { type: string; text: string } =>
+            isRecord(part) && part.type === 'text' && typeof part.text === 'string'
+        )
+        .map((part) => part.text)
+        .join('\n')
+    }
+    if (msg.role === 'tool' && (typeof content !== 'string' || !content.trim())) {
+      content = '(empty result)'
+    }
+    return { ...msg, content }
+  })
+}
+
+async function executeSarvam(
+  apiKey: string,
+  model: string,
+  req: UnifiedRequestParams,
+  fetchImpl: FetchLike
+): Promise<ProviderToolChoiceResult> {
+  return executeWithReasoningEffortLatch('sarvam', model, async (includeReasoningEffort) => {
+    const { openAiTools, nameMap, knownNames } = prepareOpenAITools(req.tools)
+    const messages = normalizeSarvamMessages(buildOpenAIMessages(req, false))
+    const promptChars = messages.reduce(
+      (sum, msg) => sum + (typeof msg.content === 'string' ? msg.content.length : 0),
+      0
+    )
+    const fitMaxTokens = req.unboundedOutput ? sarvamOutputFit(model, promptChars) : null
+    const body: Record<string, unknown> = {
+      model,
+      messages,
+      max_tokens: fitMaxTokens ?? req.maxTokens ?? 4096,
+      temperature: req.temperature ?? 0.7,
+      ...(openAiTools.length === 0 && includeReasoningEffort
+        ? reasoningEffortParams('sarvam', model)
+        : {})
+    }
+    if (openAiTools.length > 0) {
+      body.tools = openAiTools
+      body.tool_choice = 'auto'
+    }
+
+    const data = await postJson(
+      fetchImpl,
+      'https://api.sarvam.ai/v1/chat/completions',
+      {
+        ...buildBearerHeaders(apiKey),
+        'api-subscription-key': apiKey
+      },
+      body,
+      req.timeoutMs,
+      req.signal
+    )
+
+    return parseOpenAICompatibleResponse('Sarvam', model, data, {
+      nameMap,
+      knownNames,
+      hasTools: openAiTools.length > 0,
+      unboundedOutput: req.unboundedOutput,
+      requireNonEmptyText: true,
+      includeReasoningInEmptyError: true
+    })
+  })
+}
+
 async function executeMistral(
   apiKey: string,
   model: string,
@@ -1484,7 +1573,7 @@ async function executeCustomProviderRequest(
 }
 
 async function executeWithReasoningEffortLatch(
-  provider: 'groq' | 'mistral',
+  provider: 'groq' | 'mistral' | 'sarvam',
   model: string,
   fn: (includeReasoningEffort: boolean) => Promise<ProviderToolChoiceResult>
 ): Promise<ProviderToolChoiceResult> {
@@ -1500,9 +1589,9 @@ async function executeWithReasoningEffortLatch(
 }
 
 function reasoningEffortParams(
-  provider: 'groq' | 'mistral',
+  provider: 'groq' | 'mistral' | 'sarvam',
   model: string
-): Record<string, string> {
+): Record<string, string | null> {
   if (!model) return {}
   const key = `${provider}:${model}`
   if (REASONING_EFFORT_UNSUPPORTED.has(key)) return {}
@@ -1511,6 +1600,9 @@ function reasoningEffortParams(
     if (lower.includes('gpt-oss')) return { reasoning_effort: 'low' }
     if (/qwen3/.test(lower)) return { reasoning_effort: 'none' }
     return {}
+  }
+  if (provider === 'sarvam') {
+    return { reasoning_effort: null }
   }
   if (/^(mistral-(small|medium|large)|magistral)/.test(lower)) {
     return { reasoning_effort: 'none' }

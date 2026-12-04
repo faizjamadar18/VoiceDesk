@@ -94,6 +94,7 @@ export const BUILT_IN_LANGUAGE_PROVIDER_IDS = [
   'gemini',
   'deepseek',
   'openrouter',
+  'sarvam',
   'mistral',
   'custom'
 ] as const
@@ -102,7 +103,7 @@ export type BuiltInLanguageProviderId = (typeof BUILT_IN_LANGUAGE_PROVIDER_IDS)[
 export type LanguageModelProviderId = BuiltInLanguageProviderId
 export type CustomApiFormat = 'completions' | 'responses'
 
-/** True when `value` is one of the 8 built-in language model providers. */
+/** True when `value` is one of the 9 built-in language model providers. */
 export function isBuiltInLanguageProviderId(value: unknown): value is BuiltInLanguageProviderId {
   return (
     typeof value === 'string' &&
@@ -239,6 +240,10 @@ export const LANGUAGE_MODEL_CATALOGS: Record<
     { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' }
   ],
   openrouter: OPENROUTER_FALLBACK_MODELS,
+  sarvam: [
+    { id: 'sarvam-105b', label: 'Sarvam 105B (Recommended)' },
+    { id: 'sarvam-105b-conversations', label: 'Sarvam 105B Conversations' }
+  ],
   mistral: [
     { id: 'mistral-small-latest', label: 'Mistral Small (Recommended)' },
     { id: 'mistral-medium-latest', label: 'Mistral Medium' },
@@ -303,6 +308,14 @@ export const LANGUAGE_MODEL_PROVIDERS: readonly LanguageProviderMeta[] = [
     apiUrl: 'https://openrouter.ai/api/v1/chat/completions'
   },
   {
+    id: 'sarvam',
+    name: 'Sarvam',
+    sublabel: '105B',
+    apiKeyUrl: 'https://dashboard.sarvam.ai',
+    defaultModel: 'sarvam-105b',
+    apiUrl: 'https://api.sarvam.ai/v1/chat/completions'
+  },
+  {
     id: 'mistral',
     name: 'Mistral',
     sublabel: 'Small & Medium',
@@ -323,16 +336,9 @@ export const LANGUAGE_MODEL_PROVIDERS: readonly LanguageProviderMeta[] = [
 export const LANGUAGE_MODEL_PROVIDER_META: Record<
   BuiltInLanguageProviderId,
   LanguageProviderMeta
-> = {
-  openai: LANGUAGE_MODEL_PROVIDERS[0],
-  anthropic: LANGUAGE_MODEL_PROVIDERS[1],
-  groq: LANGUAGE_MODEL_PROVIDERS[2],
-  gemini: LANGUAGE_MODEL_PROVIDERS[3],
-  deepseek: LANGUAGE_MODEL_PROVIDERS[4],
-  openrouter: LANGUAGE_MODEL_PROVIDERS[5],
-  mistral: LANGUAGE_MODEL_PROVIDERS[6],
-  custom: LANGUAGE_MODEL_PROVIDERS[7]
-}
+> = Object.fromEntries(
+  LANGUAGE_MODEL_PROVIDERS.map((meta) => [meta.id, meta])
+) as Record<BuiltInLanguageProviderId, LanguageProviderMeta>
 
 /** Return Vowen's default model ID (`Vs`) for a provider. */
 export function getDefaultLanguageModel(provider: LanguageModelProviderId | string): string {
@@ -406,6 +412,8 @@ export function providerRuleAcceptsImages(provider: string, model: string): bool
       return true
     case 'groq':
       return GROQ_VISION_REGEX.test(lower)
+    case 'sarvam':
+      return false
     case 'mistral':
       return !/(codestral|devstral|mistral-code|voxtral)/.test(lower)
     default:
