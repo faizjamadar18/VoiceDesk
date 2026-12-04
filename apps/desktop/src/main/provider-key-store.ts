@@ -92,6 +92,7 @@ export class ProviderKeyStore {
 
   /** Lazily read and decrypt the key stored for `slot`, or `null` if unavailable. */
   getKey(slot: ProviderKeySlot): string | null {
+    if (!isProviderKeySlot(slot)) return null
     const slots = this.readRawSlots()
     const encoded = slots[slot]
     if (typeof encoded !== 'string') return null
@@ -110,6 +111,9 @@ export class ProviderKeyStore {
 
   /** Encrypt and store `key` under `slot`, leaving other slots untouched. */
   setKey(slot: ProviderKeySlot, key: string): void {
+    if (!isProviderKeySlot(slot)) {
+      throw new Error(`Invalid provider key slot: ${String(slot)}`)
+    }
     const trimmed = typeof key === 'string' ? key.trim() : ''
     if (!trimmed) {
       throw new Error('Enter an API key.')
@@ -122,6 +126,7 @@ export class ProviderKeyStore {
 
   /** Remove the key stored for `slot`; deletes the file once no slots remain. */
   clearKey(slot: ProviderKeySlot): void {
+    if (!isProviderKeySlot(slot)) return
     if (!existsSync(this.filePath)) return
     const slots = this.readRawSlots()
     if (!(slot in slots)) return
