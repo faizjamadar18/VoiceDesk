@@ -1133,9 +1133,9 @@ describe('ProviderLlmClient & multi-provider resilientForConfig', () => {
       }
     },
     {
-      label: 'custom_* responses without API key',
+      label: 'custom responses without API key',
       config: {
-        provider: 'custom_1700000000002' as const,
+        provider: 'custom' as const,
         apiKey: '',
         model: 'local-agent',
         baseUrl: 'http://127.0.0.1:8080/v1',

@@ -757,7 +757,6 @@ export interface ResilientConfigInput {
   apiKey: string
   model?: string
   baseUrl?: string
-  customName?: string
   customApiFormat?: CustomApiFormat
   acceptsImages?: boolean
   openRouterSupportsTemperature?: boolean
@@ -779,7 +778,6 @@ export function resilientForConfig(
         apiKey: config.apiKey,
         model: resolvedModel,
         ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}),
-        ...(config.customName ? { customName: config.customName } : {}),
         ...(config.customApiFormat ? { customApiFormat: config.customApiFormat } : {}),
         ...(typeof config.acceptsImages === 'boolean'
           ? { acceptsImages: config.acceptsImages }
