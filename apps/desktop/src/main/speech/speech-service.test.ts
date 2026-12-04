@@ -935,3 +935,439 @@ describe('SpeechService local Whisper models lifecycle, download, and transcript
     expect(stopWhisperSpy).toHaveBeenCalledTimes(3)
   })
 })
+
+describe('SpeechService Deepgram keys, transcription, disconnection, and IPC', () => {
+  it('stores manual Deepgram keys in separate model slots and supports reuseSavedDeepgramKey', async () => {
+    const fetchMock = vi.fn<SpeechFetchLike>(async (url) => {
+      if (url.endsWith('/v1/projects')) {
+        return jsonResponse({ projects: [{ project_id: 'p1' }] })
+      }
+      return jsonResponse({
+        results: { channels: [{ alternatives: [{ transcript: 'deepgram transcript' }] }] }
+      })
+    })
+    const h = makeHarness({ fetch: fetchMock })
+    h.setDaemonRunning(true)
+
+    const statuses: SpeechProviderStatus[] = []
+    h.service.onStatusChange((status) => statuses.push(status))
+
+    expect(
+      await h.service.saveDeepgramKey({ modelId: 'nova-2-deepgram', apiKey: '   ' })
+    ).toMatchObject({ ok: false, error: 'Deepgram API key is required.' })
+
+    h.keyStore.setKey('speech:custom-server', 'custom_secret')
+    expect(
+      await h.service.saveDeepgramKey({
+        modelId: 'nova-2-deepgram',
+        reuseSavedDeepgramKey: true
+      })
+    ).toMatchObject({ ok: false, error: 'No saved Deepgram API key found.' })
+
+    const saveNova2 = await h.service.saveDeepgramKey({
+      modelId: 'nova-2-deepgram',
+      apiKey: '  dg_nova2_11112222  '
+    })
+    expect(saveNova2.ok).toBe(true)
+    expect(h.keyStore.getKey('speech:nova-2-deepgram')).toBe('dg_nova2_11112222')
+    expect(h.keyStore.getKey('speech:nova-3-deepgram')).toBeNull()
+    expect(h.service.getActiveModelId()).toBe('nova-2-deepgram')
+    expect(h.service.isReady()).toBe(true)
+    expect(h.stopDaemonSpy).toHaveBeenCalledTimes(1)
+    expect(saveNova2.status.deepgramNova2).toEqual({
+      configured: true,
+      maskedKey: 'dg_n••••2222'
+    })
+    expect(saveNova2.status.deepgramNova3).toEqual({
+      configured: false,
+      maskedKey: null
+    })
+    expect(saveNova2.status.hasReusableDeepgramKey).toBe(true)
+
+    const reuseNova3 = await h.service.saveDeepgramKey({
+      modelId: 'nova-3-deepgram',
+      reuseSavedDeepgramKey: true,
+      activate: false
+    })
+    expect(reuseNova3.ok).toBe(true)
+    expect(h.keyStore.getKey('speech:nova-3-deepgram')).toBe('dg_nova2_11112222')
+    expect(h.service.getActiveModelId()).toBe('nova-2-deepgram')
+    expect(statuses.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('does not save Deepgram key or change activeModelId when verification fails', async () => {
+    const fetchMock = vi.fn<SpeechFetchLike>()
+    const h = makeHarness({ fetch: fetchMock })
+    installFakeParakeetModel(h.downloader)
+    await h.service.selectModel('parakeet-tdt-0.6b-v2')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ err_msg: 'Invalid credentials.' }, 401))
+    const invalidRes = await h.service.saveDeepgramKey({
+      modelId: 'nova-3-deepgram',
+      apiKey: 'dg_bad_401'
+    })
+    expect(invalidRes.ok).toBe(false)
+    expect(invalidRes.error).toMatch(/Invalid Deepgram API key/i)
+    expect(h.keyStore.getKey('speech:nova-3-deepgram')).toBeNull()
+    expect(h.service.getActiveModelId()).toBe('parakeet-tdt-0.6b-v2')
+  })
+
+  it('transcribes via Deepgram with spellingEntries vocabulary and disconnects cleanly', async () => {
+    let seenUrl = ''
+    const fetchMock = vi.fn<SpeechFetchLike>(async (url) => {
+      if (url.endsWith('/v1/projects')) {
+        return jsonResponse({ projects: [] })
+      }
+      seenUrl = url
+      return jsonResponse({
+        results: { channels: [{ alternatives: [{ transcript: 'Hello Kestrel' }] }] }
+      })
+    })
+    const h = makeHarness({ fetch: fetchMock })
+    h.settingsStore.save({
+      dictation: normalizeDictationSettings({
+        spellingEntries: [{ id: '1', text: 'Kestrel' }]
+      })
+    })
+
+    await h.service.saveDeepgramKey({
+      modelId: 'nova-3-deepgram',
+      apiKey: 'dg_live_transcribe'
+    })
+
+    const transcriber = h.service.createLiveTranscriber()
+    const tone = new Float32Array(16_000)
+    for (let i = 0; i < tone.length; i += 1) {
+      tone[i] = i % 2 === 0 ? 0.25 : -0.25
+    }
+    const turn = transcriber.startTurn()
+    turn.push(tone, 16_000)
+    await expect(turn.finish()).resolves.toMatchObject({
+      text: 'Hello Kestrel',
+      provider: 'nova-3-deepgram'
+    })
+
+    const parsed = new URL(seenUrl)
+    expect(parsed.searchParams.get('model')).toBe('nova-3')
+    expect(parsed.searchParams.get('language')).toBe('en')
+    expect(parsed.searchParams.getAll('keyterm')).toEqual(['Kestrel'])
+
+    const disconnected = await h.service.disconnectProvider({ modelId: 'nova-3-deepgram' })
+    expect(disconnected.ok).toBe(true)
+    expect(h.keyStore.getKey('speech:nova-3-deepgram')).toBeNull()
+    expect(h.service.getActiveModelId()).toBeNull()
+    expect(disconnected.status.deepgramNova3.configured).toBe(false)
+  })
+
+  it('validates payloads and modelIds for speechSaveDeepgramKey IPC', async () => {
+    const h = makeHarness()
+    const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+    const ipcMain = {
+      handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => {
+        handlers.set(channel, listener)
+      }
+    }
+
+    const unsubscribe = registerSpeechIpc(ipcMain, h.service, () => [])
+    const saveDeepgramHandler = handlers.get(IPC.speechSaveDeepgramKey)!
+    expect(saveDeepgramHandler).toBeTypeOf('function')
+
+    expect(await saveDeepgramHandler(null, null)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/invalid|model/i)
+    })
+    expect(
+      await saveDeepgramHandler(null, { modelId: 'whisper-large-v3-groq', apiKey: 'dg_wrong' })
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/unsupported|invalid|model/i)
+    })
+
+    unsubscribe()
+  })
+})
+
+describe('SpeechService unified cloud BYOK providers (Sarvam, OpenAI, Gemini, OpenRouter)', () => {
+  it('populates getStatus().cloud for all 8 cloud models, supports saveCloudKey + reuseSavedKey + disconnect', async () => {
+    const fetchMock = vi.fn<SpeechFetchLike>(async (url) => {
+      if (url === 'https://api.sarvam.ai/v1/chat/completions') {
+        return jsonResponse({ choices: [{ message: { content: 'OK' } }] })
+      }
+      if (url === 'https://api.openai.com/v1/models') {
+        return jsonResponse({ data: [{ id: 'gpt-transcribe' }] })
+      }
+      if (url === 'https://generativelanguage.googleapis.com/v1beta/models') {
+        return jsonResponse({ models: [] })
+      }
+      if (url === 'https://openrouter.ai/api/v1/key') {
+        return jsonResponse({ data: { label: 'key' } })
+      }
+      if (url.startsWith('https://openrouter.ai/api/v1/models')) {
+        return jsonResponse({
+          data: [
+            { id: 'microsoft/mai-transcribe-2', name: 'MicrosoftAI: MAI-Transcribe 2' },
+            { id: 'openai/whisper-large-v3', name: 'OpenAI: Whisper Large V3' }
+          ]
+        })
+      }
+      return jsonResponse({ text: '' })
+    })
+    const h = makeHarness({ fetch: fetchMock })
+
+    // Initial cloud map has all 8 models unconfigured and hasReusableKey false
+    const initial = h.service.getStatus()
+    expect(Object.keys(initial.cloud).sort()).toEqual([
+      'gemini-transcribe',
+      'nova-2-deepgram',
+      'nova-3-deepgram',
+      'openai-transcribe',
+      'openrouter-transcribe',
+      'saaras-v3-sarvam',
+      'whisper-large-v3-groq',
+      'whisper-large-v3-turbo-groq'
+    ])
+    expect(initial.cloud['openrouter-transcribe']).toEqual({
+      configured: false,
+      maskedKey: null,
+      hasReusableKey: false,
+      model: 'microsoft/mai-transcribe-2'
+    })
+
+    // Seed language:sarvam key -> status reports hasReusableKey=true for saaras-v3-sarvam
+    h.keyStore.setKey('language:sarvam', 'sarvam_from_llm_1234')
+    expect(h.service.getStatus().cloud['saaras-v3-sarvam'].hasReusableKey).toBe(true)
+
+    const reuseSarvam = await h.service.saveCloudKey({
+      modelId: 'saaras-v3-sarvam',
+      reuseSavedKey: true
+    })
+    expect(reuseSarvam.ok).toBe(true)
+    expect(h.keyStore.getKey('speech:saaras-v3-sarvam')).toBe('sarvam_from_llm_1234')
+    expect(h.service.getActiveModelId()).toBe('saaras-v3-sarvam')
+    expect(h.service.isReady()).toBe(true)
+    expect(reuseSarvam.status.cloud['saaras-v3-sarvam']).toMatchObject({
+      configured: true,
+      maskedKey: 'sarv••••1234',
+      model: 'saaras:v4'
+    })
+
+    // Save OpenAI, Gemini, and OpenRouter (with custom model override)
+    const saveOpenAi = await h.service.saveCloudKey({
+      modelId: 'openai-transcribe',
+      apiKey: 'sk-openai-test-5678',
+      activate: false
+    })
+    expect(saveOpenAi.ok).toBe(true)
+    expect(h.service.getActiveModelId()).toBe('saaras-v3-sarvam')
+
+    const saveGemini = await h.service.saveCloudKey({
+      modelId: 'gemini-transcribe',
+      apiKey: 'AIzaGeminiTest9999',
+      activate: false
+    })
+    expect(saveGemini.ok).toBe(true)
+
+    const saveOpenRouter = await h.service.saveCloudKey({
+      modelId: 'openrouter-transcribe',
+      apiKey: 'sk-or-test-0001',
+      model: 'openai/whisper-large-v3',
+      activate: true
+    })
+    expect(saveOpenRouter.ok).toBe(true)
+    expect(h.service.getActiveModelId()).toBe('openrouter-transcribe')
+    expect(saveOpenRouter.status.cloud['openrouter-transcribe']).toMatchObject({
+      configured: true,
+      maskedKey: 'sk-o••••0001',
+      model: 'openai/whisper-large-v3'
+    })
+    expect(h.settingsStore.load().speech.cloud?.['openrouter-transcribe']?.model).toBe(
+      'openai/whisper-large-v3'
+    )
+
+    // Changing OpenRouter model while already configured keeps existing key without re-entry
+    const updateOpenRouterModel = await h.service.saveCloudKey({
+      modelId: 'openrouter-transcribe',
+      model: 'microsoft/mai-transcribe-2',
+      activate: true
+    })
+    expect(updateOpenRouterModel.ok).toBe(true)
+    expect(h.keyStore.getKey('speech:openrouter-transcribe')).toBe('sk-or-test-0001')
+    expect(updateOpenRouterModel.status.cloud['openrouter-transcribe']).toMatchObject({
+      configured: true,
+      maskedKey: 'sk-o••••0001',
+      model: 'microsoft/mai-transcribe-2'
+    })
+    expect(h.settingsStore.load().speech.cloud?.['openrouter-transcribe']?.model).toBe(
+      'microsoft/mai-transcribe-2'
+    )
+
+    // Disconnect OpenRouter with fallback to Sarvam
+    const disc = await h.service.disconnectProvider({
+      modelId: 'openrouter-transcribe',
+      fallbackModelId: 'saaras-v3-sarvam'
+    })
+    expect(disc.ok).toBe(true)
+    expect(h.keyStore.getKey('speech:openrouter-transcribe')).toBeNull()
+    expect(h.service.getActiveModelId()).toBe('saaras-v3-sarvam')
+    expect(disc.status.cloud['openrouter-transcribe'].configured).toBe(false)
+    expect(disc.status.cloud['openrouter-transcribe'].model).toBe('microsoft/mai-transcribe-2')
+  })
+
+  it('routes live audio turns to Sarvam, OpenAI, Gemini, and OpenRouter with spelling vocabulary', async () => {
+    const requests: Array<{ url: string; body: unknown }> = []
+    const fetchMock = vi.fn<SpeechFetchLike>(async (url, init) => {
+      if (url === 'https://api.sarvam.ai/v1/chat/completions') {
+        return jsonResponse({ choices: [{ message: { content: 'OK' } }] })
+      }
+      if (url === 'https://api.openai.com/v1/models') {
+        return jsonResponse({ data: [] })
+      }
+      if (url === 'https://generativelanguage.googleapis.com/v1beta/models') {
+        return jsonResponse({ models: [] })
+      }
+      if (url === 'https://openrouter.ai/api/v1/key') {
+        return jsonResponse({ data: {} })
+      }
+      if (url.startsWith('https://openrouter.ai/api/v1/models')) {
+        return jsonResponse({
+          data: [{ id: 'microsoft/mai-transcribe-2', name: 'MicrosoftAI: MAI-Transcribe 2' }]
+        })
+      }
+      if (url === 'https://api.sarvam.ai/speech-to-text') {
+        requests.push({ url, body: (init?.body as FormData).get('keyterms') })
+        return jsonResponse({ transcript: 'sarvam hello' })
+      }
+      if (url === 'https://api.openai.com/v1/audio/transcriptions') {
+        requests.push({ url, body: (init?.body as FormData).getAll('keywords[]') })
+        return jsonResponse({ text: 'openai hello' })
+      }
+      if (url === 'https://generativelanguage.googleapis.com/v1beta/interactions') {
+        requests.push({ url, body: JSON.parse(String(init?.body ?? '{}')) })
+        return jsonResponse({ steps: [{ content: [{ text: 'gemini hello' }] }] })
+      }
+      if (url === 'https://openrouter.ai/api/v1/audio/transcriptions') {
+        requests.push({ url, body: JSON.parse(String(init?.body ?? '{}')) })
+        return jsonResponse({ text: 'openrouter hello' })
+      }
+      return jsonResponse({})
+    })
+
+    const h = makeHarness({ fetch: fetchMock })
+    h.settingsStore.save({
+      dictation: normalizeDictationSettings({
+        spellingEntries: [{ id: '1', text: 'Kestrel' }]
+      })
+    })
+
+    const tone = new Float32Array(16_000)
+    for (let i = 0; i < tone.length; i += 1) {
+      tone[i] = i % 2 === 0 ? 0.25 : -0.25
+    }
+    const transcriber = h.service.createLiveTranscriber()
+
+    await h.service.saveCloudKey({ modelId: 'saaras-v3-sarvam', apiKey: 'sarvam_k' })
+    const tSarvam = transcriber.startTurn()
+    tSarvam.push(tone, 16_000)
+    await expect(tSarvam.finish()).resolves.toMatchObject({
+      text: 'sarvam hello',
+      provider: 'saaras-v3-sarvam'
+    })
+
+    await h.service.saveCloudKey({ modelId: 'openai-transcribe', apiKey: 'openai_k' })
+    const tOpenai = transcriber.startTurn()
+    tOpenai.push(tone, 16_000)
+    await expect(tOpenai.finish()).resolves.toMatchObject({
+      text: 'openai hello',
+      provider: 'openai-transcribe'
+    })
+
+    await h.service.saveCloudKey({ modelId: 'gemini-transcribe', apiKey: 'gemini_k' })
+    const tGemini = transcriber.startTurn()
+    tGemini.push(tone, 16_000)
+    await expect(tGemini.finish()).resolves.toMatchObject({
+      text: 'gemini hello',
+      provider: 'gemini-transcribe'
+    })
+
+    await h.service.saveCloudKey({
+      modelId: 'openrouter-transcribe',
+      apiKey: 'openrouter_k',
+      model: 'microsoft/mai-transcribe-2'
+    })
+    const tOpenRouter = transcriber.startTurn()
+    tOpenRouter.push(tone, 16_000)
+    await expect(tOpenRouter.finish()).resolves.toMatchObject({
+      text: 'openrouter hello',
+      provider: 'openrouter-transcribe'
+    })
+
+    expect(requests.map((r) => r.url)).toEqual([
+      'https://api.sarvam.ai/speech-to-text',
+      'https://api.openai.com/v1/audio/transcriptions',
+      'https://generativelanguage.googleapis.com/v1beta/interactions',
+      'https://openrouter.ai/api/v1/audio/transcriptions'
+    ])
+    expect(requests[0].body).toBe(JSON.stringify(['Kestrel']))
+    expect(requests[1].body).toEqual(['Kestrel'])
+    expect(
+      (requests[2].body as { generation_config: { transcription_config: { custom_vocabulary: string[] } } })
+        .generation_config.transcription_config.custom_vocabulary
+    ).toEqual(['Kestrel'])
+    expect(
+      (requests[3].body as { provider: { options: { azure: { phraseList: { phrases: string[] } } } } })
+        .provider.options.azure.phraseList.phrases
+    ).toEqual(['Kestrel'])
+  })
+
+  it('registers speechSaveCloudKey and speechFetchOpenRouterModels IPC handlers', async () => {
+    const fetchMock = vi.fn<SpeechFetchLike>(async (url) => {
+      if (url.startsWith('https://openrouter.ai/api/v1/models')) {
+        return jsonResponse({
+          data: [{ id: 'microsoft/mai-transcribe-2', name: 'MicrosoftAI: MAI-Transcribe 2' }]
+        })
+      }
+      if (url === 'https://api.openai.com/v1/models') {
+        return jsonResponse({ data: [] })
+      }
+      return jsonResponse({})
+    })
+    const h = makeHarness({ fetch: fetchMock })
+    const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+    const ipcMain = {
+      handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => {
+        handlers.set(channel, listener)
+      }
+    }
+
+    const unsubscribe = registerSpeechIpc(ipcMain, h.service, () => [])
+    const saveCloudHandler = handlers.get(IPC.speechSaveCloudKey)!
+    const fetchOrModelsHandler = handlers.get(IPC.speechFetchOpenRouterModels)!
+    expect(saveCloudHandler).toBeTypeOf('function')
+    expect(fetchOrModelsHandler).toBeTypeOf('function')
+
+    expect(await saveCloudHandler(null, null)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/invalid|model/i)
+    })
+    expect(
+      await saveCloudHandler(null, { modelId: 'custom-server', apiKey: 'bad' })
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/unsupported|invalid|model/i)
+    })
+
+    const saved = await saveCloudHandler(null, {
+      modelId: 'openai-transcribe',
+      apiKey: 'sk-ipc-openai-1234'
+    })
+    expect(saved).toMatchObject({ ok: true })
+    expect(h.keyStore.getKey('speech:openai-transcribe')).toBe('sk-ipc-openai-1234')
+
+    const models = await fetchOrModelsHandler(null, true)
+    expect(models).toEqual([
+      { value: 'microsoft/mai-transcribe-2', label: 'MicrosoftAI: MAI-Transcribe 2' }
+    ])
+
+    unsubscribe()
+  })
+})
