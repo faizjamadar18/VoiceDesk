@@ -50,6 +50,27 @@ export function isLocalSpeechModelId(value: unknown): value is LocalSpeechModelI
   )
 }
 
+export const CLOUD_BYOK_SPEECH_MODEL_IDS = [
+  'whisper-large-v3-turbo-groq',
+  'whisper-large-v3-groq',
+  'nova-2-deepgram',
+  'nova-3-deepgram',
+  'saaras-v3-sarvam',
+  'openai-transcribe',
+  'gemini-transcribe',
+  'openrouter-transcribe'
+] as const
+
+export type CloudByokSpeechModelId = (typeof CLOUD_BYOK_SPEECH_MODEL_IDS)[number]
+
+/** True when `value` is one of the supported BYOK cloud speech model ids. */
+export function isCloudByokSpeechModelId(value: unknown): value is CloudByokSpeechModelId {
+  return (
+    typeof value === 'string' &&
+    (CLOUD_BYOK_SPEECH_MODEL_IDS as readonly string[]).includes(value)
+  )
+}
+
 export const SPEECH_MODEL_IDS = [
   'parakeet-tdt-0.6b-v2',
   'nemotron-streaming-en',
@@ -57,8 +78,7 @@ export const SPEECH_MODEL_IDS = [
   'small.en',
   'base.en',
   'tiny.en',
-  'whisper-large-v3-turbo-groq',
-  'whisper-large-v3-groq',
+  ...CLOUD_BYOK_SPEECH_MODEL_IDS,
   'custom-server'
 ] as const
 
@@ -76,15 +96,226 @@ export type GroqSpeechModelId =
   | 'whisper-large-v3-turbo-groq'
   | 'whisper-large-v3-groq'
 
+export type DeepgramSpeechModelId = 'nova-2-deepgram' | 'nova-3-deepgram'
+
+export type CloudSpeechReusableGroup =
+  | 'groq'
+  | 'deepgram'
+  | 'sarvam'
+  | 'openai'
+  | 'gemini'
+  | 'openrouter'
+
+export interface CloudSpeechProviderDetail {
+  label: string
+  value: string
+}
+
+export interface CloudSpeechProviderMeta {
+  id: CloudByokSpeechModelId
+  provider: string
+  subtitle: string
+  modalTitle: string
+  description: string
+  languages: 'English-only'
+  logoProvider: string
+  apiKeyUrl: string
+  helpLinkLabel: string
+  reusableGroup: CloudSpeechReusableGroup
+  inputIdPrefix: string
+  keyPlaceholder: string
+  disconnectTitle: string
+  disconnectMessage: string
+  details: readonly CloudSpeechProviderDetail[]
+  defaultModel?: string
+  allowModelSelection?: boolean
+}
+
+export const CLOUD_SPEECH_PROVIDER_CATALOG: Record<
+  CloudByokSpeechModelId,
+  CloudSpeechProviderMeta
+> = {
+  'whisper-large-v3-turbo-groq': {
+    id: 'whisper-large-v3-turbo-groq',
+    provider: 'Groq',
+    subtitle: 'Whisper Large v3 Turbo',
+    modalTitle: 'Groq — Whisper Large v3 Turbo',
+    description: "Whisper Large v3 Turbo model with Groq's lightning-speed inference",
+    languages: 'English-only',
+    logoProvider: 'groq',
+    apiKeyUrl: 'https://console.groq.com/keys',
+    helpLinkLabel: 'Get your Groq API key',
+    reusableGroup: 'groq',
+    inputIdPrefix: 'groq-speech-key-',
+    keyPlaceholder: 'Enter your Groq API key',
+    disconnectTitle: 'Disconnect Groq',
+    disconnectMessage: 'Your Groq API key will be cleared. Are you sure you want to proceed?',
+    details: [{ label: 'Languages', value: 'English-only' }]
+  },
+  'whisper-large-v3-groq': {
+    id: 'whisper-large-v3-groq',
+    provider: 'Groq',
+    subtitle: 'Whisper Large v3',
+    modalTitle: 'Groq — Whisper Large v3',
+    description: 'Full Whisper Large v3 model on Groq — higher accuracy',
+    languages: 'English-only',
+    logoProvider: 'groq',
+    apiKeyUrl: 'https://console.groq.com/keys',
+    helpLinkLabel: 'Get your Groq API key',
+    reusableGroup: 'groq',
+    inputIdPrefix: 'groq-speech-key-',
+    keyPlaceholder: 'Enter your Groq API key',
+    disconnectTitle: 'Disconnect Groq',
+    disconnectMessage: 'Your Groq API key will be cleared. Are you sure you want to proceed?',
+    details: [{ label: 'Languages', value: 'English-only' }]
+  },
+  'nova-2-deepgram': {
+    id: 'nova-2-deepgram',
+    provider: 'Deepgram',
+    subtitle: 'Nova 2',
+    modalTitle: 'Nova 2 (Deepgram)',
+    description: "Deepgram's Nova 2 model for fast, accurate, and cost-effective transcription",
+    languages: 'English-only',
+    logoProvider: 'deepgram',
+    apiKeyUrl: 'https://console.deepgram.com/project',
+    helpLinkLabel: 'Get your Deepgram API key here',
+    reusableGroup: 'deepgram',
+    inputIdPrefix: 'api-key-',
+    keyPlaceholder: 'Enter your API key',
+    disconnectTitle: 'Disconnect Deepgram',
+    disconnectMessage: 'Your Deepgram API key will be cleared. Are you sure you want to proceed?',
+    details: [
+      { label: 'Languages', value: 'English-only' },
+      { label: 'Provider', value: 'Deepgram' },
+      { label: 'Model', value: 'Nova 2' }
+    ]
+  },
+  'nova-3-deepgram': {
+    id: 'nova-3-deepgram',
+    provider: 'Deepgram',
+    subtitle: 'Nova 3',
+    modalTitle: 'Nova 3 (Deepgram)',
+    description: "Deepgram's most advanced Nova 3 model with enhanced accuracy and performance",
+    languages: 'English-only',
+    logoProvider: 'deepgram',
+    apiKeyUrl: 'https://console.deepgram.com/project',
+    helpLinkLabel: 'Get your Deepgram API key here',
+    reusableGroup: 'deepgram',
+    inputIdPrefix: 'api-key-',
+    keyPlaceholder: 'Enter your API key',
+    disconnectTitle: 'Disconnect Deepgram',
+    disconnectMessage: 'Your Deepgram API key will be cleared. Are you sure you want to proceed?',
+    details: [
+      { label: 'Languages', value: 'English-only' },
+      { label: 'Provider', value: 'Deepgram' },
+      { label: 'Model', value: 'Nova 3' }
+    ]
+  },
+  'saaras-v3-sarvam': {
+    id: 'saaras-v3-sarvam',
+    provider: 'Sarvam AI',
+    subtitle: 'Saaras v4',
+    modalTitle: 'Saaras v4 (Sarvam AI)',
+    description: "Sarvam AI's Saaras v4 model for fast, accurate English transcription",
+    languages: 'English-only',
+    logoProvider: 'sarvam',
+    apiKeyUrl: 'https://dashboard.sarvam.ai',
+    helpLinkLabel: 'Get your Sarvam AI API key here',
+    reusableGroup: 'sarvam',
+    inputIdPrefix: 'api-key-',
+    keyPlaceholder: 'Enter your API key',
+    disconnectTitle: 'Disconnect Sarvam AI',
+    disconnectMessage: 'Your Sarvam AI API key will be cleared. Are you sure you want to proceed?',
+    defaultModel: 'saaras:v4',
+    details: [
+      { label: 'Languages', value: 'English-only' },
+      { label: 'Provider', value: 'Sarvam AI' },
+      { label: 'Model', value: 'Saaras v4' }
+    ]
+  },
+  'openai-transcribe': {
+    id: 'openai-transcribe',
+    provider: 'OpenAI',
+    subtitle: 'OpenAI',
+    modalTitle: 'OpenAI (gpt-transcribe)',
+    description: 'OpenAI transcription using gpt-transcribe.',
+    languages: 'English-only',
+    logoProvider: 'openai',
+    apiKeyUrl: 'https://platform.openai.com/api-keys',
+    helpLinkLabel: 'Get your OpenAI API key here',
+    reusableGroup: 'openai',
+    inputIdPrefix: 'api-key-',
+    keyPlaceholder: 'Enter your API key',
+    disconnectTitle: 'Disconnect OpenAI',
+    disconnectMessage: 'Your OpenAI API key will be cleared. Are you sure you want to proceed?',
+    defaultModel: 'gpt-transcribe',
+    details: [
+      { label: 'Languages', value: 'English-only' },
+      { label: 'Provider', value: 'OpenAI' },
+      { label: 'Model', value: 'gpt-transcribe' }
+    ]
+  },
+  'gemini-transcribe': {
+    id: 'gemini-transcribe',
+    provider: 'Google',
+    subtitle: 'Gemini',
+    modalTitle: 'Gemini (gemini-3.5-transcribe)',
+    description: 'Google Gemini transcription using gemini-3.5-transcribe.',
+    languages: 'English-only',
+    logoProvider: 'google',
+    apiKeyUrl: 'https://aistudio.google.com/app/apikey',
+    helpLinkLabel: 'Get your Google Gemini API key here',
+    reusableGroup: 'gemini',
+    inputIdPrefix: 'api-key-',
+    keyPlaceholder: 'Enter your API key',
+    disconnectTitle: 'Disconnect Google Gemini',
+    disconnectMessage: 'Your Google Gemini API key will be cleared. Are you sure you want to proceed?',
+    defaultModel: 'gemini-3.5-transcribe',
+    details: [
+      { label: 'Languages', value: 'English-only' },
+      { label: 'Provider', value: 'Google' },
+      { label: 'Model', value: 'gemini-3.5-transcribe' }
+    ]
+  },
+  'openrouter-transcribe': {
+    id: 'openrouter-transcribe',
+    provider: 'OpenRouter',
+    subtitle: 'OpenRouter',
+    modalTitle: 'OpenRouter',
+    description:
+      'Any OpenRouter speech-to-text model through one API key — defaults to Microsoft MAI-Transcribe 2.',
+    languages: 'English-only',
+    logoProvider: 'openrouter',
+    apiKeyUrl: 'https://openrouter.ai/keys',
+    helpLinkLabel: 'Get your OpenRouter API key here',
+    reusableGroup: 'openrouter',
+    inputIdPrefix: 'api-key-',
+    keyPlaceholder: 'Enter your API key',
+    disconnectTitle: 'Disconnect OpenRouter',
+    disconnectMessage: 'Your OpenRouter API key will be cleared. Are you sure you want to proceed?',
+    defaultModel: 'microsoft/mai-transcribe-2',
+    allowModelSelection: true,
+    details: [
+      { label: 'Languages', value: 'English-only' },
+      { label: 'Provider', value: 'OpenRouter' }
+    ]
+  }
+}
+
 export interface CustomSpeechServerConfig {
   baseUrl: string
   model: string
   configured: boolean
 }
 
+export interface CloudSpeechModelConfig {
+  model?: string
+}
+
 export interface SpeechSettings {
   activeModelId: SpeechModelId | null
   customServer: CustomSpeechServerConfig
+  cloud?: Partial<Record<CloudByokSpeechModelId, CloudSpeechModelConfig>>
 }
 
 export const BUILT_IN_LANGUAGE_PROVIDER_IDS = [
@@ -572,7 +803,10 @@ export const IPC = {
   slackFetchMessages: 'kestrel:slack-fetch-messages',
   slackListChannels: 'kestrel:slack-list-channels',
   speechGetStatus: 'kestrel:speech-get-status',
+  speechSaveCloudKey: 'kestrel:speech-save-cloud-key',
+  speechFetchOpenRouterModels: 'kestrel:speech-fetch-openrouter-models',
   speechSaveGroqKey: 'kestrel:speech-save-groq-key',
+  speechSaveDeepgramKey: 'kestrel:speech-save-deepgram-key',
   speechTestAndSaveCustomServer: 'kestrel:speech-test-and-save-custom-server',
   speechSelectModel: 'kestrel:speech-select-model',
   speechDisconnectProvider: 'kestrel:speech-disconnect-provider',
@@ -1164,6 +1398,15 @@ export interface GroqSpeechProviderStatus {
   maskedKey: string | null
 }
 
+export interface DeepgramSpeechProviderStatus {
+  configured: boolean
+  maskedKey: string | null
+}
+
+export interface CustomSpeechServerConfigStatus {
+  configured: boolean
+}
+
 export interface CustomSpeechServerStatus {
   configured: boolean
   baseUrl: string
@@ -1172,21 +1415,52 @@ export interface CustomSpeechServerStatus {
   maskedKey: string | null
 }
 
+export interface CloudSpeechProviderStatusEntry {
+  configured: boolean
+  maskedKey: string | null
+  hasReusableKey: boolean
+  model?: string
+}
+
 export interface SpeechProviderStatus {
   activeModelId: SpeechModelId | null
   parakeet: LocalSpeechModelStatus
   nemotron: LocalSpeechModelStatus
   whisper: Record<WhisperLocalSpeechModelId, LocalSpeechModelStatus>
+  cloud: Record<CloudByokSpeechModelId, CloudSpeechProviderStatusEntry>
   groqTurbo: GroqSpeechProviderStatus
   groqV3: GroqSpeechProviderStatus
+  deepgramNova2: DeepgramSpeechProviderStatus
+  deepgramNova3: DeepgramSpeechProviderStatus
   customServer: CustomSpeechServerStatus
   hasReusableGroqKey: boolean
+  hasReusableDeepgramKey: boolean
+}
+
+export interface SaveCloudSpeechKeyInput {
+  modelId: CloudByokSpeechModelId
+  apiKey?: string
+  reuseSavedKey?: boolean
+  model?: string
+  activate?: boolean
+}
+
+export interface OpenRouterSttModelOption {
+  value: string
+  label: string
 }
 
 export interface SaveGroqSpeechKeyInput {
   modelId: GroqSpeechModelId
   apiKey?: string
   reuseSavedGroqKey?: boolean
+  activate?: boolean
+}
+
+export interface SaveDeepgramSpeechKeyInput {
+  modelId: DeepgramSpeechModelId
+  apiKey?: string
+  reuseSavedDeepgramKey?: boolean
   activate?: boolean
 }
 
@@ -1375,7 +1649,10 @@ export interface KestrelApi {
   }>
   slackListChannels: () => Promise<{ success: boolean; targets: NotchSlackTargetItem[] }>
   getSpeechStatus?: () => Promise<SpeechProviderStatus>
+  saveCloudSpeechKey?: (input: SaveCloudSpeechKeyInput) => Promise<SpeechActionResult>
+  fetchOpenRouterSpeechModels?: (forceRefresh?: boolean) => Promise<OpenRouterSttModelOption[]>
   saveGroqSpeechKey?: (input: SaveGroqSpeechKeyInput) => Promise<SpeechActionResult>
+  saveDeepgramSpeechKey?: (input: SaveDeepgramSpeechKeyInput) => Promise<SpeechActionResult>
   testAndSaveCustomSpeechServer?: (
     input: SaveCustomSpeechServerInput
   ) => Promise<SpeechActionResult>
