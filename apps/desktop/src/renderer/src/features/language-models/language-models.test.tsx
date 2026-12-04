@@ -293,7 +293,6 @@ function cloneLanguageStatus(overrides: Partial<LanguageModelStatus> = {}): Lang
         maskedKey,
         hasSavedKey: Boolean(maskedKey),
         ...(overrides.baseUrl ? { baseUrl: overrides.baseUrl } : {}),
-        ...(overrides.customName ? { customName: overrides.customName } : {}),
         ...(typeof overrides.acceptsImages === 'boolean'
           ? { acceptsImages: overrides.acceptsImages }
           : {})
@@ -303,7 +302,6 @@ function cloneLanguageStatus(overrides: Partial<LanguageModelStatus> = {}): Lang
   return {
     ...DEFAULT_LANGUAGE_MODEL_STATUS,
     availableModels: GROQ_LANGUAGE_MODELS.map((m) => ({ ...m })),
-    customApiEntries: [],
     learnedTextOnlyModels: {},
     ...overrides,
     providers
@@ -320,7 +318,8 @@ function assertPageShellWithoutTabsOrStatusBanner(rootNode: MockDomNode): void {
   expect(text).toContain('AI Providers')
   expect(text).toContain('Providers')
   expect(text).toContain('Groq')
-  expect(text).toContain('Add Custom API')
+  expect(text).not.toContain('Add Custom API')
+  expect(findNode(rootNode, (n) => hasClass(n, 'cu-create-card'))).toBeNull()
 
   // No tabs / Memory panel
   expect(findNode(rootNode, (n) => getAttr(n, 'role') === 'tablist')).toBeNull()
@@ -391,7 +390,7 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
     delete (globalThis.window as unknown as { kestrel?: unknown }).kestrel
   })
 
-  it('renders all 8 built-in providers and unlocked Add Custom API without tabs or status banner', async () => {
+  it('renders all 8 built-in providers without Add Custom API, tabs, or status banner', async () => {
     await act(async () => {
       root.render(
         createElement(LanguageModelsPage, {
@@ -415,10 +414,8 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
       expect(getNodeText(card)).toContain('Setup')
     }
 
-    const addCustomCard = findProviderCard(container, 'Add Custom API')
-    expect(getNodeText(addCustomCard)).toContain('OpenAI-compatible')
-    expect(findNode(addCustomCard, (n) => hasClass(n, 'vx-pro-tag'))).toBeNull()
-    expect(getNodeText(addCustomCard)).not.toContain('Pro')
+    expect(text).not.toContain('Add Custom API')
+    expect(findNode(container, (n) => hasClass(n, 'cu-create-card'))).toBeNull()
   })
 
   it('opens each built-in provider modal with exact catalog, key help URL, __custom_model_id__, and Text only pill', async () => {
@@ -587,24 +584,18 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
     expect(fallbackValues).toContain(OPENROUTER_FALLBACK_MODELS[0].id)
   })
 
-  it('supports Custom API and unlocked Add Custom API (custom_*) with Base URL, optional API key, and Accepts images toggle', async () => {
+  it('supports built-in Custom API with Base URL, optional API key, and Accepts images toggle', async () => {
     const connectLanguageModel = vi.fn(
       async (input: ConnectLanguageModelInput): Promise<LanguageModelActionResult> => {
-        const entryName = input.customName || 'Custom API'
-        const isDyn = input.provider.startsWith('custom_')
         return {
           ok: true,
-          message: `Successfully connected to "${entryName} - ${input.model}"`,
+          message: `Successfully connected to "Custom API - ${input.model}"`,
           status: cloneLanguageStatus({
             provider: input.provider,
             connected: true,
             model: input.model,
             baseUrl: input.baseUrl,
-            customName: input.customName,
             acceptsImages: input.acceptsImages,
-            customApiEntries: isDyn
-              ? [{ id: input.provider as `custom_${string}`, name: entryName }]
-              : [],
             providers: buildDefaultProvidersMap({
               [input.provider]: {
                 provider: input.provider,
@@ -613,7 +604,6 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
                 maskedKey: input.apiKey ? 'sk-c••••99' : null,
                 hasSavedKey: Boolean(input.apiKey),
                 baseUrl: input.baseUrl,
-                customName: input.customName,
                 acceptsImages: input.acceptsImages
               }
             })
@@ -637,9 +627,10 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
 
     // Built-in Custom API card
     await clickNode(findProviderCard(container, 'Custom API'))
-    let dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
     expect(getNodeText(dialog)).toContain('API Key (optional)')
     expect(getNodeText(dialog)).toContain('Base URL')
+    expect(getNodeText(dialog)).toContain('Default model')
     expect(getNodeText(dialog)).toContain('Accepts images')
     expect(getNodeText(dialog)).toContain('Text only')
 
@@ -657,21 +648,6 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
     expect(getAttr(visionSwitch, 'aria-checked')).toBe('true')
     expect(getNodeText(dialog)).not.toContain('Text only')
 
-    await clickNode(findButtonByText(dialog, 'Cancel'))
-
-    // Unlocked Add Custom API flow (custom_*)
-    await clickNode(findProviderCard(container, 'Add Custom API'))
-    dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
-    expect(getNodeText(dialog)).toContain('New Custom API (OpenAI-compatible)')
-    expect(getNodeText(dialog)).toContain('Configure your custom API connection')
-
-    await submitForm(dialog)
-    expect(getNodeText(dialog)).toContain('Name is required for custom API')
-
-    const nameInput = findNode(
-      dialog,
-      (n) => isTag(n, 'input') && getAttr(n, 'placeholder') === 'e.g., My Ollama, Local LLM'
-    )!
     const baseUrlInput = findNode(
       dialog,
       (n) =>
@@ -683,34 +659,27 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
       (n) => isTag(n, 'input') && getAttr(n, 'placeholder') === 'e.g., llama3.2, mistral:7b-instruct'
     )!
 
-    await changeControl(nameInput, 'My Ollama')
-    expect(getNodeText(dialog)).toContain('My Ollama (OpenAI-compatible)')
-
     await changeControl(baseUrlInput, 'http://localhost:11434/v1')
     await changeControl(modelInput, 'llama3.2')
     await submitForm(dialog)
 
-    expect(connectLanguageModel).toHaveBeenCalledWith(
-      expect.objectContaining({
-        model: 'llama3.2',
-        baseUrl: 'http://localhost:11434/v1',
-        customName: 'My Ollama',
-        acceptsImages: false
-      })
-    )
-    const sentProvider = connectLanguageModel.mock.calls[0]?.[0]?.provider
-    expect(sentProvider).toMatch(/^custom_/)
+    expect(connectLanguageModel).toHaveBeenCalledWith({
+      provider: 'custom',
+      apiKey: undefined,
+      model: 'llama3.2',
+      baseUrl: 'http://localhost:11434/v1',
+      acceptsImages: true
+    })
 
-    // New dynamic entry card appears with Active check and OpenAI-compatible sublabel
-    const ollamaCard = findProviderCard(container, 'My Ollama')
-    expect(getNodeText(ollamaCard)).toContain('OpenAI-compatible')
-    expect(findNode(ollamaCard, (n) => getAttr(n, 'aria-label') === 'Active')).not.toBeNull()
+    const customCard = findProviderCard(container, 'Custom API')
+    expect(getNodeText(customCard)).toContain('OpenAI-compatible')
+    expect(findNode(customCard, (n) => getAttr(n, 'aria-label') === 'Active')).not.toBeNull()
 
     const toast = findNode(
       container,
       (n) => getAttr(n, 'role') === 'status' && hasClass(n, 'models-toast-banner')
     )
-    expect(getNodeText(toast)).toContain('Successfully connected to "My Ollama - llama3.2"')
+    expect(getNodeText(toast)).toContain('Successfully connected to "Custom API - llama3.2"')
   })
 
   it('switches between connected providers with one click and executes live Groq connect, error dismiss, and disconnect', async () => {
@@ -943,24 +912,20 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
     })
   })
 
-  it('handles disconnect with no fallback and Remove confirmation for custom_* entries', async () => {
-    const customId = 'custom_1710000000000' as const
+  it('handles disconnect with no fallback for built-in custom provider', async () => {
     const statusWithCustomOnly = cloneLanguageStatus({
-      provider: customId,
+      provider: 'custom',
       connected: true,
       model: 'llama3.2',
       baseUrl: 'http://localhost:11434/v1',
-      customName: 'Local Ollama',
-      customApiEntries: [{ id: customId, name: 'Local Ollama' }],
       providers: buildDefaultProvidersMap({
-        [customId]: {
-          provider: customId,
+        custom: {
+          provider: 'custom',
           connected: true,
           model: 'llama3.2',
           maskedKey: null,
           hasSavedKey: false,
-          baseUrl: 'http://localhost:11434/v1',
-          customName: 'Local Ollama'
+          baseUrl: 'http://localhost:11434/v1'
         }
       })
     })
@@ -989,7 +954,7 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
       container,
       (n) =>
         isTag(n, 'button') &&
-        getAttr(n, 'aria-label') === 'Configure Local Ollama language model settings'
+        getAttr(n, 'aria-label') === 'Configure Custom API language model settings'
     )!
     await clickNode(gear)
 
@@ -997,17 +962,17 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
     await clickNode(findButtonByText(dialog, 'Disconnect'))
 
     const confirmPanel = findNode(dialog, (n) => hasClass(n, 'disconnect-modal-panel'))!
-    expect(getNodeText(confirmPanel)).toContain('Remove Local Ollama')
+    expect(getNodeText(confirmPanel)).toContain('Disconnect Custom API')
     expect(getNodeText(confirmPanel)).toContain(
-      'This custom API Local Ollama will be removed. Are you sure?'
+      'Your Custom API API key will be cleared. Are you sure you want to proceed?'
     )
     expect(getNodeText(confirmPanel)).toContain(
       'No other providers are configured. You can set one up after disconnecting.'
     )
 
-    await clickNode(findButtonByText(confirmPanel, 'Remove'))
+    await clickNode(findButtonByText(confirmPanel, 'Disconnect'))
     expect(disconnectLanguageModel).toHaveBeenCalledWith({
-      provider: customId,
+      provider: 'custom',
       fallbackProvider: null
     })
   })
