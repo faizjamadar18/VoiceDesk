@@ -25,6 +25,7 @@ export const PROVIDER_KEY_SLOTS = [
   'language:gemini',
   'language:deepseek',
   'language:openrouter',
+  'language:sarvam',
   'language:mistral',
   'language:custom'
 ] as const
