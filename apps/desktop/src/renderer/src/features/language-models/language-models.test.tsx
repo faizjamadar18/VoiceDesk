@@ -390,7 +390,7 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
     delete (globalThis.window as unknown as { kestrel?: unknown }).kestrel
   })
 
-  it('renders all 8 built-in providers without Add Custom API, tabs, or status banner', async () => {
+  it('renders all 9 built-in providers including Sarvam without Add Custom API, tabs, or status banner', async () => {
     await act(async () => {
       root.render(
         createElement(LanguageModelsPage, {
@@ -408,14 +408,60 @@ describe('LanguageModelsPage interactive flows and navigation', () => {
       'Connect your own API key to power AI polishing, Screen Q&A, and Agent Mode.'
     )
 
+    expect(LANGUAGE_MODEL_PROVIDERS).toHaveLength(9)
     for (const meta of LANGUAGE_MODEL_PROVIDERS) {
       const card = findProviderCard(container, meta.name)
       expect(getNodeText(card)).toContain(meta.sublabel)
       expect(getNodeText(card)).toContain('Setup')
     }
 
+    const sarvamCard = findProviderCard(container, 'Sarvam')
+    expect(getNodeText(sarvamCard)).toContain('105B')
+
     expect(text).not.toContain('Add Custom API')
     expect(findNode(container, (n) => hasClass(n, 'cu-create-card'))).toBeNull()
+  })
+
+  it('opens Sarvam modal with dashboard.sarvam.ai, Text only badge, and Sarvam 105B options', async () => {
+    const openSpy = vi.fn()
+    ;(globalThis.window as unknown as { open: unknown }).open = openSpy
+
+    await act(async () => {
+      root.render(
+        createElement(LanguageModelsPage, {
+          initialStatus: cloneLanguageStatus({ connected: false }),
+          isDarkMode: true,
+          portal: false
+        })
+      )
+    })
+
+    await clickNode(findProviderCard(container, 'Sarvam'))
+    const dialog = findNode(container, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(dialog).not.toBeNull()
+
+    const dialogText = getNodeText(dialog)
+    expect(dialogText).toContain('Sarvam (105B)')
+    expect(dialogText).toContain('Text only')
+
+    const helpLink = findNode(dialog, (n) => isTag(n, 'a') && getNodeText(n) === 'here')!
+    await clickNode(helpLink)
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://dashboard.sarvam.ai',
+      '_blank',
+      'noopener,noreferrer'
+    )
+
+    const select = findNode(
+      dialog,
+      (n) => isTag(n, 'select') && getAttr(n, 'id') === 'ai-model-sarvam'
+    )!
+    const options = findAllNodes(select, (n) => isTag(n, 'option'))
+    expect(options.map((o) => ({ value: getAttr(o, 'value'), label: getNodeText(o) }))).toEqual([
+      { value: 'sarvam-105b', label: 'Sarvam 105B (Recommended)' },
+      { value: 'sarvam-105b-conversations', label: 'Sarvam 105B Conversations' },
+      { value: '__custom_model_id__', label: 'Custom model ID…' }
+    ])
   })
 
   it('opens each built-in provider modal with exact catalog, key help URL, __custom_model_id__, and Text only pill', async () => {
