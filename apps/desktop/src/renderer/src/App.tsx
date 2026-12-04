@@ -366,36 +366,6 @@ export function DashboardApp(): JSX.Element {
                 alt="VoiceDesk"
                 className="h-[22px] object-contain"
               />
-              <div
-                className="flex items-center ml-1.5"
-                style={{
-                  paddingLeft: '7px',
-                  paddingRight: '7px',
-                  paddingTop: '4px',
-                  paddingBottom: '4px',
-                  borderRadius: '9px',
-                  transform: 'translateY(4px)',
-                  backdropFilter: 'blur(2px)',
-                  WebkitBackdropFilter: 'blur(2px)',
-                  background: isDarkMode
-                    ? 'linear-gradient(-75deg, rgba(140, 150, 170, 0.05), rgba(255, 255, 255, 0.08), rgba(140, 150, 170, 0.05))'
-                    : 'linear-gradient(-75deg, rgba(230, 245, 255, 0.08), rgba(255, 255, 255, 0.2), rgba(230, 245, 255, 0.08))',
-                  boxShadow: isDarkMode
-                    ? 'rgba(0, 0, 0, 0.6) 0px 1px 2px 0px inset, rgba(255, 255, 255, 0.3) 0px -1px 0.5px 0px inset, rgba(0, 0, 0, 0.2) 0px 2px 2px -1px, rgba(255, 255, 255, 0.15) 0px 1px 1.5px 1px inset'
-                    : 'rgba(0, 0, 0, 0.04) 0px 1px 1px 0px inset, rgba(255, 255, 255, 0.5) 0px -1px 1px 0px inset, rgba(30, 30, 30, 0.1) 0px 2px 2px -1px, rgba(210, 235, 255, 0.2) 0px 0px 1px 2px inset'
-                }}
-              >
-                <span
-                  className="font-semibold leading-none"
-                  style={{
-                    color: isDarkMode ? 'rgba(255, 255, 255, 0.55)' : 'rgba(0, 0, 0, 0.45)',
-                    fontSize: '9px',
-                    letterSpacing: '0.04em'
-                  }}
-                >
-                  PRO
-                </span>
-              </div>
             </div>
           </div>
         </div>
