@@ -30,7 +30,7 @@ export interface HelpCenterItem {
   id: string
   title: string
   description: string
-  actionType: 'live_chat' | 'discord' | 'twitter' | 'email'
+  actionType: 'linkedin' | 'twitter' | 'email'
   badgeBg?: string
   badgeColor?: string
   url?: string

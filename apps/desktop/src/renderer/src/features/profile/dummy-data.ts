@@ -70,31 +70,25 @@ export const SHORTCUTS_DATA: ShortcutCardData[] = [
 
 export const HELP_CENTER_ITEMS: HelpCenterItem[] = [
   {
-    id: 'live-chat',
-    title: 'Live Chat',
-    description: 'Chat with our support team',
-    actionType: 'live_chat'
-  },
-  {
-    id: 'discord',
-    title: 'Discord Community',
-    description: 'Join our community for help and updates',
-    actionType: 'discord',
-    url: 'https://discord.gg/voicedesk'
+    id: 'linkedin',
+    title: 'Connect on LinkedIn',
+    description: 'Product updates and insights',
+    actionType: 'linkedin',
+    url: 'https://www.linkedin.com/in/faizjamadar/'
   },
   {
     id: 'twitter',
     title: 'Follow on X',
-    description: 'Get the latest news from the founder',
+    description: 'Short updates and announcements',
     actionType: 'twitter',
-    url: 'https://x.com/kai_brokering'
+    url: 'https://x.com/faizjamadar18'
   },
   {
     id: 'email',
     title: 'Email Support',
-    description: 'support@voicedesk.app',
+    description: 'faizjamadar18@gmail.com',
     actionType: 'email',
-    email: 'support@voicedesk.app'
+    email: 'faizjamadar18@gmail.com'
   }
 ]
 
