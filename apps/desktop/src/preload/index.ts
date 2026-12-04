@@ -21,10 +21,13 @@ import {
   type NotchOpenResult,
   type NotchStartPayload,
   type NotchStatePayload,
+  type OpenRouterSttModelOption,
   type ParakeetDownloadCompletePayload,
   type ParakeetDownloadErrorPayload,
   type ParakeetDownloadProgressPayload,
+  type SaveCloudSpeechKeyInput,
   type SaveCustomSpeechServerInput,
+  type SaveDeepgramSpeechKeyInput,
   type SaveGroqSpeechKeyInput,
   type SaveSettingsResult,
   type SettingsNavigationTab,
@@ -169,8 +172,17 @@ const api: KestrelApi = {
     }>,
   getSpeechStatus: () =>
     ipcRenderer.invoke(IPC.speechGetStatus) as Promise<SpeechProviderStatus>,
+  saveCloudSpeechKey: (input: SaveCloudSpeechKeyInput) =>
+    ipcRenderer.invoke(IPC.speechSaveCloudKey, input) as Promise<SpeechActionResult>,
+  fetchOpenRouterSpeechModels: (forceRefresh?: boolean) =>
+    ipcRenderer.invoke(
+      IPC.speechFetchOpenRouterModels,
+      forceRefresh
+    ) as Promise<OpenRouterSttModelOption[]>,
   saveGroqSpeechKey: (input: SaveGroqSpeechKeyInput) =>
     ipcRenderer.invoke(IPC.speechSaveGroqKey, input) as Promise<SpeechActionResult>,
+  saveDeepgramSpeechKey: (input: SaveDeepgramSpeechKeyInput) =>
+    ipcRenderer.invoke(IPC.speechSaveDeepgramKey, input) as Promise<SpeechActionResult>,
   testAndSaveCustomSpeechServer: (input: SaveCustomSpeechServerInput) =>
     ipcRenderer.invoke(
       IPC.speechTestAndSaveCustomServer,
