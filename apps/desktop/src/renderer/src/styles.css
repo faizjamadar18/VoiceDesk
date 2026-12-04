@@ -862,6 +862,16 @@ kbd {
   margin: 0 auto;
 }
 
+.dashboard-home-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 14px;
+  margin-bottom: 24px;
+}
+
 .greeting {
   display: flex;
   align-items: center;
@@ -869,6 +879,12 @@ kbd {
   gap: 16px;
   margin-bottom: 35px;
   -webkit-app-region: drag;
+}
+
+.dashboard-home-header .greeting {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin-bottom: 0;
 }
 
 .greeting h1 {
