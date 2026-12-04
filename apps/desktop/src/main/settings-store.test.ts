@@ -510,4 +510,36 @@ describe('SettingsStore', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('preserves and normalizes speech.cloud model overrides while stripping unknown models or stray keys', () => {
+    const { file } = setup()
+    const store = new SettingsStore(file)
+
+    store.save({
+      speech: {
+        activeModelId: 'openrouter-transcribe',
+        customServer: { baseUrl: '', model: '', configured: false },
+        cloud: {
+          'openrouter-transcribe': { model: '  openai/whisper-large-v3  ' }
+        }
+      }
+    })
+
+    const onDisk = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    const speechOnDisk = onDisk.speech as Record<string, unknown>
+    const cloudOnDisk = speechOnDisk.cloud as Record<string, Record<string, unknown>>
+    cloudOnDisk['openrouter-transcribe'].apiKey = 'sk-or-should-strip'
+    cloudOnDisk['unknown-cloud-id'] = { model: 'bad' }
+    cloudOnDisk['gemini-transcribe'] = { model: '   ' }
+    writeFileSync(file, JSON.stringify(onDisk), 'utf8')
+
+    const reloaded = new SettingsStore(file).load()
+    expect(reloaded.speech.activeModelId).toBe('openrouter-transcribe')
+    expect(reloaded.speech.cloud).toEqual({
+      'openrouter-transcribe': { model: 'openai/whisper-large-v3' }
+    })
+
+    store.save({ hotkey: 'Alt+F9' })
+    expect(readFileSync(file, 'utf8')).not.toContain('sk-or-should-strip')
+  })
 })
