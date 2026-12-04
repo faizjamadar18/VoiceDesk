@@ -126,6 +126,17 @@ function getAttr(node: MockDomNode, attr: string): string | undefined {
   return undefined
 }
 
+function hasClass(node: MockDomNode, className: string): boolean {
+  const propClass = typeof node.className === 'string' ? node.className : ''
+  const attrClass = getAttr(node, 'class') ?? ''
+  const reactClass = getAttr(node, 'className') ?? ''
+  return [propClass, attrClass, reactClass]
+    .join(' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .includes(className)
+}
+
 function findNode(
   node: MockDomNode,
   predicate: (n: MockDomNode) => boolean
@@ -338,7 +349,22 @@ function createSpeechMock(initial: SpeechProviderStatus): SpeechMockRig {
     async (input: DisconnectSpeechProviderInput): Promise<SpeechActionResult> => {
       latestStatus = cloneStatus({
         ...latestStatus,
-        activeModelId: input.fallbackModelId ?? null
+        activeModelId:
+          latestStatus.activeModelId === input.modelId || input.fallbackModelId !== undefined
+            ? (input.fallbackModelId ?? null)
+            : latestStatus.activeModelId,
+        groqTurbo:
+          input.modelId === 'whisper-large-v3-turbo-groq'
+            ? { configured: false, maskedKey: null }
+            : latestStatus.groqTurbo,
+        groqV3:
+          input.modelId === 'whisper-large-v3-groq'
+            ? { configured: false, maskedKey: null }
+            : latestStatus.groqV3,
+        customServer:
+          input.modelId === 'custom-server'
+            ? { ...DEFAULT_SPEECH_STATUS.customServer }
+            : latestStatus.customServer
       })
       return { ok: true, status: latestStatus }
     }
