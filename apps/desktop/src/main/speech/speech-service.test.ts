@@ -514,6 +514,7 @@ describe('SpeechService createLiveTranscriber', () => {
       provider: 'custom-server'
     })
     expect(seenUrls).toEqual([
+      'https://api.groq.com/openai/v1/models',
       'https://api.groq.com/openai/v1/audio/transcriptions',
       'http://127.0.0.1:52625/v1/models',
       'http://127.0.0.1:52625/v1/audio/transcriptions'
@@ -528,76 +529,6 @@ describe('SpeechService createLiveTranscriber', () => {
     cancelledTurn.cancel()
     await expect(cancelledTurn.finish()).resolves.toMatchObject({ text: '' })
   })
-})
-
-describe('SpeechService Nemotron EN lifecycle, download, and transcription', () => {
-  it('downloads Nemotron EN, manages NemoServer across model switches, routes live turns, and supports delete', async () => {
-    const h = makeHarness()
-    const { NemotronDownloader } = await import('./nemotron-downloader')
-    const nemotronDownloader = new NemotronDownloader({
-      home: h.dir,
-      env: {}
-    })
-
-    let nemoRunning = false
-    const startNemoSpy = vi.fn(async () => {
-      nemoRunning = true
-      return 'http://127.0.0.1:41234'
-    })
-    const stopNemoSpy = vi.fn(async () => {
-      nemoRunning = false
-    })
-    const mockNemoServer = {
-      get baseUrl() {
-        return nemoRunning ? 'http://127.0.0.1:41234' : null
-      },
-      get running() {
-        return nemoRunning
-      },
-      start: startNemoSpy,
-      stop: stopNemoSpy
-    }
-
-    const createNemoTranscriber = vi.fn((baseUrl: string) => ({
-      startTurn: (handlers?: { onPartial?: (text: string) => void }) => ({
-        push: (samples: Float32Array, sampleRate: number) => {
-          expect(baseUrl).toBe('http://127.0.0.1:41234')
-          expect(samples.length).toBeGreaterThan(0)
-          expect(sampleRate).toBe(48_000)
-          handlers?.onPartial?.('hello nemotron')
-        },
-        finish: async () => ({
-          text: 'Hello Nemotron.',
-          latencyMs: 12,
-          provider: 'nemo-speech'
-        }),
-        cancel: () => {}
-      })
-    }))
-
-    const svc = new SpeechService({
-      'https://api.groq.com/openai/v1/models',
-      settingsStore: h.settingsStore,
-      keyStore: h.keyStore,
-      downloader: h.downloader,
-      parakeetRunner: h.runner,
-      nemotronDownloader,
-      nemoServer: mockNemoServer as never,
-      createNemoTranscriber
-    })
-
-    const progressEvents: Array<{ modelId: string; progress: number }> = []
-    const completeEvents: Array<{ modelId: string; downloaded: boolean }> = []
-    svc.onLocalDownloadProgress((p) =>
-      progressEvents.push({ modelId: p.modelId, progress: p.progress })
-    )
-    svc.onLocalDownloadComplete((p) =>
-      completeEvents.push({ modelId: p.modelId, downloaded: p.status.nemotron.downloaded })
-    )
-
-    vi.spyOn(nemotronDownloader, 'download').mockImplementation(async (onProgress) => {
-      onProgress?.({
-        modelId: 'nemotron-streaming-en',
 
   it('passes dictation spellingEntries as Whisper prompt to Groq and cancels in-flight turns cleanly', async () => {
     let seenPrompt: FormDataEntryValue | null = null
@@ -714,6 +645,75 @@ describe('registerSpeechIpc payload validation', () => {
 
     unsubscribe()
   })
+})
+
+describe('SpeechService Nemotron EN lifecycle, download, and transcription', () => {
+  it('downloads Nemotron EN, manages NemoServer across model switches, routes live turns, and supports delete', async () => {
+    const h = makeHarness()
+    const { NemotronDownloader } = await import('./nemotron-downloader')
+    const nemotronDownloader = new NemotronDownloader({
+      home: h.dir,
+      env: {}
+    })
+
+    let nemoRunning = false
+    const startNemoSpy = vi.fn(async () => {
+      nemoRunning = true
+      return 'http://127.0.0.1:41234'
+    })
+    const stopNemoSpy = vi.fn(async () => {
+      nemoRunning = false
+    })
+    const mockNemoServer = {
+      get baseUrl() {
+        return nemoRunning ? 'http://127.0.0.1:41234' : null
+      },
+      get running() {
+        return nemoRunning
+      },
+      start: startNemoSpy,
+      stop: stopNemoSpy
+    }
+
+    const createNemoTranscriber = vi.fn((baseUrl: string) => ({
+      startTurn: (handlers?: { onPartial?: (text: string) => void }) => ({
+        push: (samples: Float32Array, sampleRate: number) => {
+          expect(baseUrl).toBe('http://127.0.0.1:41234')
+          expect(samples.length).toBeGreaterThan(0)
+          expect(sampleRate).toBe(48_000)
+          handlers?.onPartial?.('hello nemotron')
+        },
+        finish: async () => ({
+          text: 'Hello Nemotron.',
+          latencyMs: 12,
+          provider: 'nemo-speech'
+        }),
+        cancel: () => {}
+      })
+    }))
+
+    const svc = new SpeechService({
+      settingsStore: h.settingsStore,
+      keyStore: h.keyStore,
+      downloader: h.downloader,
+      parakeetRunner: h.runner,
+      nemotronDownloader,
+      nemoServer: mockNemoServer as never,
+      createNemoTranscriber
+    })
+
+    const progressEvents: Array<{ modelId: string; progress: number }> = []
+    const completeEvents: Array<{ modelId: string; downloaded: boolean }> = []
+    svc.onLocalDownloadProgress((p) =>
+      progressEvents.push({ modelId: p.modelId, progress: p.progress })
+    )
+    svc.onLocalDownloadComplete((p) =>
+      completeEvents.push({ modelId: p.modelId, downloaded: p.status.nemotron.downloaded })
+    )
+
+    vi.spyOn(nemotronDownloader, 'download').mockImplementation(async (onProgress) => {
+      onProgress?.({
+        modelId: 'nemotron-streaming-en',
         downloaded: 500,
         total: 1000,
         progress: 50,
