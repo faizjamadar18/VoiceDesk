@@ -178,6 +178,39 @@ function stubInsights(getInsights: () => Promise<InsightsPayload>): void {
   }
 }
 
+function stubDashboardKestrel(getInsights?: () => Promise<InsightsPayload>): void {
+  ;(globalThis as unknown as { window: { kestrel: Record<string, unknown> } }).window.kestrel = {
+    getAuthState: () =>
+      Promise.resolve({
+        status: 'authenticated',
+        user: { id: 'u1', email: 'faiz@voicedesk.app', name: 'Faiz' },
+        tokens: { accessToken: 'tok' }
+      }),
+    onAuthStateChanged: () => () => {},
+    listHistory: () => Promise.resolve([]),
+    onHistoryChanged: () => () => {},
+    onNavigateTab: () => () => {},
+    ...(getInsights ? { getInsights } : {})
+  }
+}
+
+function findButtonByText(node: Node | null, label: string): Node | null {
+  if (!node) return null
+  const propsKey = Object.keys(node).find((k) => k.startsWith('__reactProps$'))
+  const props = propsKey
+    ? (node as unknown as Record<string, { onClick?: () => void }>)[propsKey]
+    : undefined
+  if (typeof props?.onClick === 'function' && textOf(node).includes(label)) {
+    return node
+  }
+  const children: Node[] = node.childNodes ? Array.from(node.childNodes) : []
+  for (const child of children) {
+    const found = findButtonByText(child, label)
+    if (found) return found
+  }
+  return null
+}
+
 function textOf(node: Node | null): string {
   if (!node) return ''
   const children: Node[] = node.childNodes ? Array.from(node.childNodes) : []
@@ -188,19 +221,35 @@ function textOf(node: Node | null): string {
   return [ownText, ...children.map(textOf)].join(' ')
 }
 
-async function renderTab(): Promise<{ text: string; unmount: () => void }> {
+const cleanups: Array<() => void> = []
+
+function mountNode(): {
+  container: HTMLDivElement
+  root: ReturnType<typeof createRoot>
+  unmount: () => void
+} {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
+  let unmounted = false
+  const unmount = () => {
+    if (unmounted) return
+    unmounted = true
+    act(() => root.unmount())
+    container.parentNode?.removeChild(container)
+  }
+  cleanups.push(unmount)
+  return { container, root, unmount }
+}
+
+async function renderTab(): Promise<{ text: string; unmount: () => void }> {
+  const { container, root, unmount } = mountNode()
   await act(async () => {
     root.render(createElement(InsightsTab))
   })
   return {
     text: textOf(container),
-    unmount: () => {
-      act(() => root.unmount())
-      container.parentNode?.removeChild(container)
-    }
+    unmount
   }
 }
 
@@ -208,6 +257,12 @@ describe('Insights Components Suite', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     stubInsights(() => Promise.resolve(emptyPayload()))
+  })
+
+  afterEach(() => {
+    while (cleanups.length > 0) {
+      cleanups.pop()?.()
+    }
   })
 
   describe('1. InsightsTab data loading', () => {
@@ -265,28 +320,11 @@ describe('Insights Components Suite', () => {
     it('clicking the button opens VoiceTypeModal', async () => {
       stubInsights(() => Promise.resolve(realPayload()))
 
-      const container = document.createElement('div')
-      document.body.appendChild(container)
-      const root = createRoot(container)
-
-      await act(async () => {
-        root.render(createElement(InsightsTab))
-      })
-
-      const findVoiceTypeButton = (node: Node | null): Node | null => {
-        if (!node) return null
-        const propsKey = Object.keys(node).find((k) => k.startsWith('__reactProps$'))
-        const props = propsKey ? (node as unknown as Record<string, { onClick?: () => void }>)[propsKey] : undefined
-        if (typeof props?.onClick === 'function' && textOf(node).includes('Voice Type')) {
-          return node
-        }
-        const children: Node[] = node.childNodes ? Array.from(node.childNodes) : []
-        for (const child of children) {
-          const found = findVoiceTypeButton(child)
-          if (found) return found
-        }
-        return null
-      }
+      const { container, root, unmount } = mountNode()
+      try {
+        await act(async () => {
+          root.render(createElement(InsightsTab))
+        })
 
       const button = findVoiceTypeButton(container)
       expect(button).not.toBeNull()
