@@ -1136,19 +1136,63 @@ export function registerSpeechIpc(
     }
   }
 
+  const invalidPayload = (error: string): Promise<SpeechActionResult> =>
+    Promise.resolve({
+      ok: false,
+      status: service.getStatus(),
+      error
+    })
+
   ipcMain.handle(IPC.speechGetStatus, () => service.getStatus())
-  ipcMain.handle(IPC.speechSaveGroqKey, (_event, input) =>
-    service.saveGroqKey(input as SaveGroqSpeechKeyInput)
-  )
-  ipcMain.handle(IPC.speechTestAndSaveCustomServer, (_event, input) =>
-    service.testAndSaveCustomServer(input as SaveCustomSpeechServerInput)
-  )
-  ipcMain.handle(IPC.speechSelectModel, (_event, modelId) =>
-    service.selectModel(modelId as SpeechModelId)
-  )
-  ipcMain.handle(IPC.speechDisconnectProvider, (_event, input) =>
-    service.disconnectProvider(input as DisconnectSpeechProviderInput)
-  )
+  ipcMain.handle(IPC.speechSaveGroqKey, (_event, input) => {
+    if (!isPlainRecord(input)) {
+      return invalidPayload('Invalid Groq speech key payload.')
+    }
+    if (!isGroqSpeechModelId(input.modelId)) {
+      return invalidPayload(`Unsupported Groq speech model: ${String(input.modelId)}`)
+    }
+    return service.saveGroqKey({
+      modelId: input.modelId,
+      apiKey: typeof input.apiKey === 'string' ? input.apiKey : undefined,
+      reuseSavedGroqKey: input.reuseSavedGroqKey === true,
+      activate: input.activate !== false
+    })
+  })
+  ipcMain.handle(IPC.speechTestAndSaveCustomServer, (_event, input) => {
+    if (!isPlainRecord(input)) {
+      return invalidPayload('Invalid custom speech server payload.')
+    }
+    return service.testAndSaveCustomServer({
+      baseUrl: typeof input.baseUrl === 'string' ? input.baseUrl : '',
+      model: typeof input.model === 'string' ? input.model : '',
+      apiKey: typeof input.apiKey === 'string' ? input.apiKey : undefined,
+      activate: input.activate !== false
+    })
+  })
+  ipcMain.handle(IPC.speechSelectModel, (_event, modelId) => {
+    if (!isSpeechModelId(modelId)) {
+      return invalidPayload(`Unsupported speech model: ${String(modelId)}`)
+    }
+    return service.selectModel(modelId)
+  })
+  ipcMain.handle(IPC.speechDisconnectProvider, (_event, input) => {
+    if (!isPlainRecord(input)) {
+      return invalidPayload('Invalid disconnect speech provider payload.')
+    }
+    if (!isSpeechModelId(input.modelId)) {
+      return invalidPayload(`Unsupported speech model: ${String(input.modelId)}`)
+    }
+    const fallbackModelId =
+      input.fallbackModelId === null
+        ? null
+        : isSpeechModelId(input.fallbackModelId)
+          ? input.fallbackModelId
+          : undefined
+    return service.disconnectProvider({
+      modelId: input.modelId,
+      fallbackModelId
+    })
+  })
   ipcMain.handle(IPC.parakeetStartDownload, () => service.startParakeetDownload())
   ipcMain.handle(IPC.parakeetCancelDownload, () => service.cancelParakeetDownload())
   ipcMain.handle(IPC.parakeetDeleteModel, () => service.deleteParakeetModel())
