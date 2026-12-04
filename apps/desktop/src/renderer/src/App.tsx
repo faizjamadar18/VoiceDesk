@@ -208,6 +208,8 @@ export function DashboardApp(): JSX.Element {
   const greeting = getGreeting(new Date().getHours())
   const [activeTab, setActiveTab] = useState<TabId>('dashboard')
   const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([])
+  const { data: insightsData, isLoading: isInsightsLoading } = useInsightsData()
+  const [isVoiceTypeModalOpen, setIsVoiceTypeModalOpen] = useState(false)
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
