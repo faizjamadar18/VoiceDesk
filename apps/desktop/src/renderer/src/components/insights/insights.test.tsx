@@ -271,7 +271,7 @@ describe('Insights Components Suite', () => {
 
       const { text, unmount } = await renderTab()
 
-      expect(text).toContain('Insights')
+      expect(text).not.toContain('Insights')
       expect(text).toContain('Nothing yet')
       expect(text).not.toContain('Peak hours')
       expect(text).not.toContain('day streak')
@@ -285,7 +285,7 @@ describe('Insights Components Suite', () => {
       const { text, unmount } = await renderTab()
       const normalized = text.replace(/\s+/g, ' ')
 
-      expect(normalized).toContain('Insights')
+      expect(normalized).not.toContain('Insights')
       expect(normalized).toContain('2,717')
       expect(normalized).toContain('151')
       expect(normalized).toContain('Top 25%')
@@ -326,25 +326,23 @@ describe('Insights Components Suite', () => {
           root.render(createElement(InsightsTab))
         })
 
-      const button = findVoiceTypeButton(container)
-      expect(button).not.toBeNull()
+        const button = findButtonByText(container, 'Voice Type')
+        expect(button).not.toBeNull()
 
-      const propsKey = Object.keys(button as object).find((k) => k.startsWith('__reactProps$'))!
-      const onClick = (button as unknown as Record<string, { onClick: () => void }>)[propsKey]
-        .onClick
-      act(() => {
-        onClick()
-      })
+        const propsKey = Object.keys(button as object).find((k) => k.startsWith('__reactProps$'))!
+        const onClick = (button as unknown as Record<string, { onClick: () => void }>)[propsKey]
+          .onClick
+        act(() => {
+          onClick()
+        })
 
-      const bodyText =
-        (globalThis.document?.body as unknown as { toString?: () => string })?.toString?.() ?? ''
-      expect(bodyText).toContain('Top 25%')
-      expect(bodyText).toContain('Copy image')
-
-      act(() => {
-        root.unmount()
-      })
-      container.parentNode?.removeChild(container)
+        const bodyText =
+          (globalThis.document?.body as unknown as { toString?: () => string })?.toString?.() ?? ''
+        expect(bodyText).toContain('Top 25%')
+        expect(bodyText).toContain('Copy image')
+      } finally {
+        unmount()
+      }
     })
   })
 
