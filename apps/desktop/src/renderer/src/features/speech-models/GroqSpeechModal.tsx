@@ -264,10 +264,6 @@ export function GroqSpeechModal({
           {error && (
             <div role="alert" className="ai-error-container">
               <span className="test-result error">{error}</span>
-            </div>
-          )}
-
-          {confirmingDisconnect && configured && (
               <button
                 type="button"
                 onClick={() => setError(null)}
@@ -277,6 +273,10 @@ export function GroqSpeechModal({
               >
                 <CloseXIcon size={14} />
               </button>
+            </div>
+          )}
+
+          {confirmingDisconnect && configured && (
             <SpeechDisconnectConfirm
               providerLabel={SPEECH_MODEL_LABELS[modelId]}
               isActive={isActive}
@@ -290,34 +290,40 @@ export function GroqSpeechModal({
             />
           )}
 
-          <div className="mgr-expand-config-actions">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onClose}
-              className="vx-btn vx-btn--secondary vx-btn--small"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="vx-btn vx-btn--primary vx-btn--small"
-            >
-              {isSubmitting ? 'Saving...' : 'Save'}
-            </button>
-            {configured && !confirmingDisconnect && (
+          {!(confirmingDisconnect && configured) && (
+            <div className="mgr-expand-config-actions">
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => setConfirmingDisconnect(true)}
+                onClick={onClose}
                 className="vx-btn vx-btn--secondary vx-btn--small"
-                style={{ marginLeft: 'auto' }}
               >
-                Disconnect
+                Cancel
               </button>
-            )}
-          </div>
+              <button
+                type="submit"
+                disabled={busy}
+                className="vx-btn vx-btn--primary vx-btn--small"
+              >
+                {isSubmitting ? 'Connecting...' : 'Save'}
+              </button>
+              {configured && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setSelectedFallback(fallbackOptions[0]?.id ?? '')
+                    setConfirmingDisconnect(true)
+                    setError(null)
+                  }}
+                  className="vx-btn vx-btn--secondary vx-btn--small"
+                  style={{ marginLeft: 'auto' }}
+                >
+                  Disconnect
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </form>
     </ModelModalShell>
