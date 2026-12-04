@@ -57,7 +57,6 @@ const ICON_LEFT_OFFSET = (BUTTON_CONTENT_WIDTH - ICON_SIZE) / 2
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <HomeIcon /> },
-  { id: 'insights', label: 'Insights', icon: <InsightsIcon /> },
   { id: 'history', label: 'History', icon: <HistoryIcon /> },
   { id: 'dictation', label: 'Dictation', icon: <MicIcon /> },
   { id: 'agent', label: 'Agent', icon: <AISparkleIcon /> },
@@ -452,22 +451,14 @@ export function DashboardApp(): JSX.Element {
           style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         >
           {NAV_ITEMS.map(({ id, label, icon }) => (
-            <Fragment key={id}>
-              {id === 'speech-models' && (
-                <div
-                  role="separator"
-                  aria-hidden="true"
-                  className={`my-2 mx-2 h-px ${isDarkMode ? 'bg-white/10' : 'bg-black/10'}`}
-                />
-              )}
-              <SidebarNavItem
-                icon={icon}
-                label={label}
-                isActive={activeTab === id}
-                isCollapsed={isSidebarCollapsed}
-                onClick={() => setActiveTab(id)}
-              />
-            </Fragment>
+            <SidebarNavItem
+              key={id}
+              icon={icon}
+              label={label}
+              isActive={activeTab === id}
+              isCollapsed={isSidebarCollapsed}
+              onClick={() => setActiveTab(id)}
+            />
           ))}
         </nav>
 
