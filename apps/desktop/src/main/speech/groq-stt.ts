@@ -645,6 +645,10 @@ export class GroqSpeechClient {
     const apiModel = groqApiModelForId(options.modelId)
 
     const sendOnce = async (): Promise<GroqVerboseResponse> => {
+      if (options.signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError')
+      }
+
       const form = new FormData()
       form.append(
         'file',
@@ -681,6 +685,9 @@ export class GroqSpeechClient {
         if (options.signal?.aborted) {
           throw error instanceof Error ? error : new Error('Aborted')
         }
+        if (timeoutSignal.aborted && error instanceof Error && error.name === 'AbortError') {
+          throw mapGroqSpeechError(new DOMException('Request timed out', 'TimeoutError'))
+        }
         throw mapGroqSpeechError(error)
       }
 
@@ -711,7 +718,7 @@ export class GroqSpeechClient {
 
     let payload = await sendOnce()
 
-    if (checkCoverage) {
+    if (checkCoverage && !options.signal?.aborted) {
       const first = groqCoverage(payload, durationSec)
       if (first.short) {
         console.warn(
@@ -729,6 +736,17 @@ export class GroqSpeechClient {
       }
     }
 
-    return typeof payload.text === 'string' ? payload.text : ''
+    let text = sanitizeGroqText(payload.text)
+    if (text && isRepetitiveGroqTranscript(text) && !options.signal?.aborted) {
+      console.warn('[groq-stt] detected repetitive transcript; retrying once')
+      try {
+        const retryPayload = await sendOnce()
+        text = sanitizeGroqText(retryPayload.text)
+      } catch (error) {
+        if (options.signal?.aborted) throw error
+      }
+    }
+
+    return text
   }
 }
