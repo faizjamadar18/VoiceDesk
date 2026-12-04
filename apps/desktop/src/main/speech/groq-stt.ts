@@ -1,11 +1,37 @@
+import type { SpellingEntry } from '../../shared/dictation'
 import type { GroqSpeechModelId } from '../../shared/types'
 import { encodeWav } from '../pcm'
 import type { ProviderKeySlot, ProviderKeyStore } from '../provider-key-store'
 
 export const GROQ_AUDIO_TRANSCRIPTIONS_ENDPOINT =
   'https://api.groq.com/openai/v1/audio/transcriptions'
+export const GROQ_MODELS_ENDPOINT = 'https://api.groq.com/openai/v1/models'
 export const GROQ_MAX_UPLOAD_BYTES = 24 * 1024 * 1024 // 24 MiB (< 25 MB Groq limit)
+const GROQ_VERIFY_TIMEOUT_MS = 15_000
 const MIN_CHUNK_BYTES = 10 * 1024 // 10 KB minimum chunk threshold
+const WHISPER_PROMPT_TOKEN_BUDGET = 180
+
+const CJK_SCRIPT_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x1100, 0x11ff],
+  [0x3040, 0x30ff],
+  [0x3400, 0x4dbf],
+  [0x4e00, 0x9fff],
+  [0xac00, 0xd7af],
+  [0xf900, 0xfaff],
+  [0x20000, 0x2ebef]
+]
+
+const MID_DENSITY_SCRIPT_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x370, 0x3ff],
+  [0x400, 0x52f],
+  [0x530, 0x58f],
+  [0x590, 0x5ff],
+  [0x600, 0x6ff],
+  [0x700, 0x74f],
+  [0x900, 0xdff],
+  [0xe00, 0xe7f],
+  [0x10a0, 0x10ff]
+]
 
 export type SpeechFetchLike = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -26,6 +52,25 @@ export interface GroqTranscribeOptions {
   skipSilence?: boolean
 }
 
+export interface VerifyGroqKeyResult {
+  ok: boolean
+  error?: string
+}
+
+export interface TrimTrailingSilenceOptions {
+  leadOutMs?: number
+  minTrimMs?: number
+}
+
+export type WhisperPromptEntry =
+  | string
+  | (Partial<SpellingEntry> & { text: string; createdAt?: number })
+
+export interface BuildWhisperPromptOptions {
+  userPrompt?: string
+  maxTokens?: number
+}
+
 interface GroqVerboseResponse {
   text?: unknown
   segments?: Array<{ start?: unknown; end?: unknown; text?: unknown }>
@@ -42,6 +87,10 @@ interface WavLayout {
 
 export function groqSlotForModelId(modelId: GroqSpeechModelId): ProviderKeySlot {
   return `speech:${modelId}`
+export function isGroqSpeechModelId(value: unknown): value is GroqSpeechModelId {
+  return value === 'whisper-large-v3-turbo-groq' || value === 'whisper-large-v3-groq'
+}
+
 }
 
 export function groqApiModelForId(modelId: GroqSpeechModelId): string {
