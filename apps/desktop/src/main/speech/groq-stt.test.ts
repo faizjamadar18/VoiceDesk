@@ -4,7 +4,17 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { encodePcm16, encodeWav } from '../pcm'
 import { ProviderKeyStore } from '../provider-key-store'
-import { GroqSpeechClient, getWavDurationSec, isWavAudioSilent } from './groq-stt'
+import {
+  GROQ_MODELS_ENDPOINT,
+  GroqSpeechClient,
+  buildWhisperPrompt,
+  getWavDurationSec,
+  isRepetitiveGroqTranscript,
+  isWavAudioSilent,
+  timeoutMsForBytes,
+  trimTrailingSilence,
+  verifyGroqSpeechApiKey
+} from './groq-stt'
 
 const tempDirs: string[] = []
 
