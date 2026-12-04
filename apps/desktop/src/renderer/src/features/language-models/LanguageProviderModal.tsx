@@ -3,7 +3,6 @@ import {
   getCatalogModelsForProvider,
   getDefaultLanguageModel,
   isBuiltInLanguageProviderId,
-  isCustomLanguageProviderId,
   LANGUAGE_MODEL_PROVIDER_META,
   LANGUAGE_MODEL_PROVIDERS,
   modelAcceptsImages,
@@ -78,7 +77,6 @@ function getProviderEntry(
       maskedKey: status.maskedKey,
       hasSavedKey: Boolean(status.maskedKey),
       baseUrl: status.baseUrl,
-      customName: status.customName,
       customApiFormat: status.customApiFormat,
       acceptsImages: status.acceptsImages
     }
@@ -96,25 +94,13 @@ function getFallbackProviderOptions(
   status: LanguageModelStatus,
   excludedProviderId: LanguageModelProviderId
 ): FallbackProviderOption[] {
-  const builtIns: FallbackProviderOption[] = LANGUAGE_MODEL_PROVIDERS.filter(
+  return LANGUAGE_MODEL_PROVIDERS.filter(
     (meta) => meta.id !== excludedProviderId && isLanguageProviderConnected(status, meta.id)
   ).map((meta) => ({
     id: meta.id,
     name: meta.name,
     logoProvider: meta.id === 'gemini' ? 'google' : meta.id
   }))
-
-  const customs: FallbackProviderOption[] = (status.customApiEntries ?? [])
-    .filter(
-      (entry) => entry.id !== excludedProviderId && isLanguageProviderConnected(status, entry.id)
-    )
-    .map((entry) => ({
-      id: entry.id,
-      name: entry.name || 'Custom API',
-      logoProvider: 'custom'
-    }))
-
-  return [...builtIns, ...customs]
 }
 
 export interface LanguageProviderModalProps {
@@ -152,7 +138,6 @@ export function LanguageProviderModal({
   const [model, setModel] = useState('')
   const [customModelMode, setCustomModelMode] = useState<boolean | null>(null)
   const [baseUrl, setBaseUrl] = useState('')
-  const [customName, setCustomName] = useState('')
   const [acceptsImages, setAcceptsImages] = useState(false)
   const [isConnecting, setIsConnecting] = useState(false)
   const [isDisconnecting, setIsDisconnecting] = useState(false)
@@ -164,10 +149,6 @@ export function LanguageProviderModal({
     if (!isOpen || !providerId) return
 
     const entry = getProviderEntry(status, providerId)
-    const isDynamic = isCustomLanguageProviderId(providerId)
-    const savedEntryName = isDynamic
-      ? status.customApiEntries?.find((item) => item.id === providerId)?.name
-      : undefined
     const defaultModel = getDefaultLanguageModel(providerId)
     const initialModel = entry?.model?.trim() || defaultModel
 
@@ -177,7 +158,6 @@ export function LanguageProviderModal({
     setModel(initialModel)
     setCustomModelMode(null)
     setBaseUrl(entry?.baseUrl ?? '')
-    setCustomName(entry?.customName ?? savedEntryName ?? '')
     setAcceptsImages(typeof entry?.acceptsImages === 'boolean' ? entry.acceptsImages : false)
     setIsConnecting(false)
     setIsDisconnecting(false)
@@ -191,38 +171,24 @@ export function LanguageProviderModal({
 
   if (!isOpen || !providerId) return null
 
-  const isDynamicCustom = isCustomLanguageProviderId(providerId)
-  const isCustom = providerId === 'custom' || isDynamicCustom
+  const isCustom = providerId === 'custom'
   const builtInMeta = isBuiltInLanguageProviderId(providerId)
     ? LANGUAGE_MODEL_PROVIDER_META[providerId]
     : null
 
-  if (!isDynamicCustom && !builtInMeta) return null
+  if (!builtInMeta) return null
 
   const entry = getProviderEntry(status, providerId)
   const isProviderConnected = isLanguageProviderConnected(status, providerId)
   const isActiveProvider = Boolean(status.connected && status.provider === providerId)
   const hasSavedKey = Boolean(entry?.hasSavedKey || entry?.maskedKey)
-  const savedEntryName = isDynamicCustom
-    ? status.customApiEntries?.find((item) => item.id === providerId)?.name
-    : undefined
 
-  const displayName = isDynamicCustom
-    ? customName.trim() || savedEntryName || 'Custom API'
-    : builtInMeta!.name
-  const modalTitle = isDynamicCustom
-    ? `${customName.trim() || savedEntryName || 'New Custom API'} (OpenAI-compatible)`
-    : builtInMeta!.sublabel
-      ? `${builtInMeta!.name} (${builtInMeta!.sublabel})`
-      : builtInMeta!.name
-  const modalSubtitle = isDynamicCustom
-    ? 'Configure your custom API connection'
-    : `Configure your ${builtInMeta!.name} API connection`
-  const logoProvider = isDynamicCustom
-    ? 'custom'
-    : providerId === 'gemini'
-      ? 'google'
-      : providerId
+  const displayName = builtInMeta.name
+  const modalTitle = builtInMeta.sublabel
+    ? `${builtInMeta.name} (${builtInMeta.sublabel})`
+    : builtInMeta.name
+  const modalSubtitle = `Configure your ${builtInMeta.name} API connection`
+  const logoProvider = providerId === 'gemini' ? 'google' : providerId
 
   const catalog = getCatalogModelsForProvider(providerId, openRouterModels)
   const defaultModel = getDefaultLanguageModel(providerId)
@@ -274,10 +240,6 @@ export function LanguageProviderModal({
       setError('Enter a model ID')
       return
     }
-    if (isDynamicCustom && !customName.trim()) {
-      setError('Name is required for custom API')
-      return
-    }
     if (isCustom && !baseUrl.trim()) {
       setError('Base URL is required for custom API')
       return
@@ -298,7 +260,6 @@ export function LanguageProviderModal({
       apiKey: trimmedKey || undefined,
       model: targetModel,
       ...(isCustom ? { baseUrl: baseUrl.trim(), acceptsImages } : {}),
-      ...(isDynamicCustom ? { customName: customName.trim() } : {}),
       ...(isCustom && clearSavedApiKey && !trimmedKey ? { removeApiKey: true } : {}),
       ...(providerId === 'groq' && reuseSavedKey ? { reuseSavedGroqKey: true } : {})
     }
@@ -376,32 +337,7 @@ export function LanguageProviderModal({
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="mgr-expand-config">
         <div className="mgr-expand-config-form">
-          {isDynamicCustom && (
-            <>
-              <label htmlFor={`custom-name-${providerId}`} className="mgr-expand-config-label">
-                Name
-              </label>
-              <input
-                id={`custom-name-${providerId}`}
-                type="text"
-                autoComplete="off"
-                spellCheck={false}
-                disabled={busy}
-                value={customName}
-                onChange={(e) => {
-                  setCustomName(e.target.value)
-                  if (error) setError(null)
-                }}
-                placeholder="e.g., My Ollama, Local LLM"
-                className="mgr-expand-config-input"
-              />
-            </>
-          )}
-
-          <div
-            className="flex items-center justify-between gap-2"
-            style={isDynamicCustom ? { marginTop: 12 } : undefined}
-          >
+          <div className="flex items-center justify-between gap-2">
             <label htmlFor={`ai-key-${providerId}`} className="mgr-expand-config-label">
               {isCustom ? 'API Key (optional)' : 'API Key'}
             </label>
@@ -688,13 +624,9 @@ export function LanguageProviderModal({
 
           {confirmingDisconnect && isProviderConnected && (
             <div className="disconnect-modal-panel">
-              <p className="disconnect-modal-title">
-                {isDynamicCustom ? `Remove ${displayName}` : `Disconnect ${displayName}`}
-              </p>
+              <p className="disconnect-modal-title">{`Disconnect ${displayName}`}</p>
               <p className="disconnect-modal-message">
-                {isDynamicCustom
-                  ? `This custom API ${displayName} will be removed. Are you sure?`
-                  : `Your ${displayName} API key will be cleared. Are you sure you want to proceed?`}
+                {`Your ${displayName} API key will be cleared. Are you sure you want to proceed?`}
               </p>
 
               {isActiveProvider && (
@@ -748,13 +680,7 @@ export function LanguageProviderModal({
                   onClick={() => void handleConfirmDisconnect()}
                   className="vx-btn vx-btn--danger vx-btn--small"
                 >
-                  {isDisconnecting
-                    ? isDynamicCustom
-                      ? 'Removing...'
-                      : 'Disconnecting...'
-                    : isDynamicCustom
-                      ? 'Remove'
-                      : 'Disconnect'}
+                  {isDisconnecting ? 'Disconnecting...' : 'Disconnect'}
                 </button>
               </div>
             </div>
