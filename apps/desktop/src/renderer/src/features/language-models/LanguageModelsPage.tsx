@@ -9,7 +9,7 @@ import {
   type LanguageModelStatus,
   type LanguageProviderStatusEntry
 } from '../../../../shared/types'
-import { ActiveCheckTag, CloseXIcon, GearIcon, PlusBoxIcon, ProviderLogo } from '../models/ProviderLogos'
+import { ActiveCheckTag, CloseXIcon, GearIcon, ProviderLogo } from '../models/ProviderLogos'
 import { isLanguageProviderConnected, LanguageProviderModal } from './LanguageProviderModal'
 
 function buildDefaultProviders(): Record<string, LanguageProviderStatusEntry> {
@@ -34,7 +34,6 @@ export const DEFAULT_LANGUAGE_MODEL_STATUS: LanguageModelStatus = {
   maskedKey: null,
   hasReusableSpeechGroqKey: false,
   providers: buildDefaultProviders(),
-  customApiEntries: [],
   learnedTextOnlyModels: {}
 }
 
@@ -239,20 +238,12 @@ export function LanguageModelsPage({
     }
   }, [])
 
-  const providerCards: ProviderCardDescriptor[] = [
-    ...LANGUAGE_MODEL_PROVIDERS.map((meta) => ({
-      id: meta.id as LanguageModelProviderId,
-      name: meta.name,
-      sublabel: meta.sublabel,
-      logoProvider: meta.id === 'gemini' ? 'google' : meta.id
-    })),
-    ...(status.customApiEntries ?? []).map((entry) => ({
-      id: entry.id as LanguageModelProviderId,
-      name: entry.name || 'Custom API',
-      sublabel: 'OpenAI-compatible',
-      logoProvider: 'custom'
-    }))
-  ]
+  const providerCards: ProviderCardDescriptor[] = LANGUAGE_MODEL_PROVIDERS.map((meta) => ({
+    id: meta.id as LanguageModelProviderId,
+    name: meta.name,
+    sublabel: meta.sublabel,
+    logoProvider: meta.id === 'gemini' ? 'google' : meta.id
+  }))
 
   const handleSwitchProvider = async (
     provider: LanguageModelProviderId,
@@ -274,15 +265,6 @@ export function LanguageModelsPage({
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : `Failed to switch to ${displayName}.`)
     }
-  }
-
-  const handleAddCustomApi = (): void => {
-    const existingIds = new Set((status.customApiEntries ?? []).map((entry) => entry.id))
-    let suffix = Date.now()
-    while (existingIds.has(`custom_${suffix}`)) {
-      suffix += 1
-    }
-    setModalProviderId(`custom_${suffix}`)
   }
 
   return (
@@ -362,27 +344,6 @@ export function LanguageModelsPage({
                   />
                 )
               })}
-
-              <div className="mgr-list-card-wrapper">
-                <div
-                  role="button"
-                  tabIndex={0}
-                  aria-label="Add Custom API"
-                  onClick={handleAddCustomApi}
-                  onKeyDown={(e) => handleActivateKeyDown(e, handleAddCustomApi)}
-                  className="mgr-list-card cu-create-card"
-                >
-                  <div className="app-row-left">
-                    <div className="cu-create-tile" aria-hidden="true">
-                      <PlusBoxIcon size={16} />
-                    </div>
-                    <div className="mgr-list-card-content">
-                      <div className="mgr-list-card-name">Add Custom API</div>
-                      <div className="mgr-list-card-desc">OpenAI-compatible</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
             </div>
           </section>
         </div>
