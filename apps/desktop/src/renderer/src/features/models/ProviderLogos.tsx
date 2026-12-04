@@ -63,6 +63,7 @@ export interface ProviderLogoMeta {
   filename: string
   darkInvert?: boolean
   darkInvertHue?: boolean
+  fullBleed?: boolean
 }
 
 const OPENAI_META: ProviderLogoMeta = {
@@ -85,7 +86,8 @@ const GROQ_META: ProviderLogoMeta = {
   key: 'groq',
   label: 'Groq',
   src: groqLogo,
-  filename: 'groq.svg'
+  filename: 'groq.svg',
+  fullBleed: true
 }
 
 const GOOGLE_META: ProviderLogoMeta = {
@@ -106,7 +108,8 @@ const OPENROUTER_META: ProviderLogoMeta = {
   key: 'openrouter',
   label: 'OpenRouter',
   src: openrouterLogo,
-  filename: 'openrouter.svg'
+  filename: 'openrouter.svg',
+  fullBleed: true
 }
 
 const AZURE_META: ProviderLogoMeta = {
@@ -120,7 +123,8 @@ const CEREBRAS_META: ProviderLogoMeta = {
   key: 'cerebras',
   label: 'Cerebras',
   src: cerebrasLogo,
-  filename: 'cerebras.svg'
+  filename: 'cerebras.svg',
+  fullBleed: true
 }
 
 const SARVAM_META: ProviderLogoMeta = {
@@ -182,14 +186,16 @@ const XAI_META: ProviderLogoMeta = {
   label: 'xAI',
   src: xaiLogo,
   filename: 'xai.svg',
-  darkInvert: true
+  darkInvert: true,
+  fullBleed: true
 }
 
 const CARTESIA_META: ProviderLogoMeta = {
   key: 'cartesia',
   label: 'Cartesia',
   src: cartesiaLogo,
-  filename: 'cartesia.svg'
+  filename: 'cartesia.svg',
+  fullBleed: true
 }
 
 const SONIOX_META: ProviderLogoMeta = {
@@ -203,7 +209,8 @@ const SPEECHMATICS_META: ProviderLogoMeta = {
   key: 'speechmatics',
   label: 'Speechmatics',
   src: speechmaticsLogo,
-  filename: 'speechmatics.svg'
+  filename: 'speechmatics.svg',
+  fullBleed: true
 }
 
 const NVIDIA_META: ProviderLogoMeta = {
@@ -394,6 +401,7 @@ export function ProviderLogo({
 
   const mergedClassName = [
     baseClass,
+    variant === 'card' && meta.fullBleed ? 'vx-logo-full-bleed' : '',
     variant === 'card' && inactive ? 'mgr-list-card-logo-inactive' : '',
     filterClass,
     className

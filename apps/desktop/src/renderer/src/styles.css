@@ -8262,6 +8262,7 @@ html:not(.dark) .app-action-pill--inactive:hover,
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   flex-shrink: 0;
   border-radius: 8px;
   background: #f3f4f6;
@@ -8285,10 +8286,17 @@ html:not(.dark) .app-action-pill--inactive:hover,
 }
 
 .kestrel-models-scope .mgr-list-card-logo {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   object-fit: contain;
   opacity: 1;
+}
+
+.kestrel-models-scope .mgr-list-card-logo.vx-logo-full-bleed {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .kestrel-models-scope .mgr-list-card-logo-inactive {
