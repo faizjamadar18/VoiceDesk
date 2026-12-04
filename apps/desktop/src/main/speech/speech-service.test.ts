@@ -162,16 +162,19 @@ describe('SpeechService Groq keys, model selection, and disconnection', () => {
     h.service.onStatusChange((status) => statuses.push(status))
 
     expect(
-      h.service.saveGroqKey({ modelId: 'whisper-large-v3-turbo-groq', apiKey: '   ' })
+      await h.service.saveGroqKey({ modelId: 'whisper-large-v3-turbo-groq', apiKey: '   ' })
     ).toMatchObject({ ok: false, error: 'Groq API key is required.' })
 
     // Missing reusable key fails cleanly and ignores custom-server key
     h.keyStore.setKey('speech:custom-server', 'custom_secret')
     expect(
-      h.service.saveGroqKey({ modelId: 'whisper-large-v3-turbo-groq', reuseSavedGroqKey: true })
+      await h.service.saveGroqKey({
+        modelId: 'whisper-large-v3-turbo-groq',
+        reuseSavedGroqKey: true
+      })
     ).toMatchObject({ ok: false, error: 'No saved Groq API key found.' })
 
-    const saveTurbo = h.service.saveGroqKey({
+    const saveTurbo = await h.service.saveGroqKey({
       modelId: 'whisper-large-v3-turbo-groq',
       apiKey: '  gsk_turbo_11112222  '
     })
@@ -182,7 +185,7 @@ describe('SpeechService Groq keys, model selection, and disconnection', () => {
     expect(h.stopDaemonSpy).toHaveBeenCalledTimes(1)
 
     // Reuse saved key from Turbo slot into Whisper v3 slot without activating
-    const reuseV3 = h.service.saveGroqKey({
+    const reuseV3 = await h.service.saveGroqKey({
       modelId: 'whisper-large-v3-groq',
       reuseSavedGroqKey: true,
       activate: false
@@ -422,7 +425,10 @@ describe('SpeechService createLiveTranscriber', () => {
     expect(h.transcribeWavSpy).toHaveBeenCalledTimes(1)
 
     // 2. Groq route
-    h.service.saveGroqKey({ modelId: 'whisper-large-v3-turbo-groq', apiKey: 'gsk_live_key' })
+    await h.service.saveGroqKey({
+      modelId: 'whisper-large-v3-turbo-groq',
+      apiKey: 'gsk_live_key'
+    })
     const turn2 = transcriber.startTurn()
     const tone48k = new Float32Array(4_800)
     for (let i = 0; i < tone48k.length; i += 1) {
@@ -508,6 +514,7 @@ describe('SpeechService Nemotron EN lifecycle, download, and transcription', () 
     }))
 
     const svc = new SpeechService({
+      'https://api.groq.com/openai/v1/models',
       settingsStore: h.settingsStore,
       keyStore: h.keyStore,
       downloader: h.downloader,
