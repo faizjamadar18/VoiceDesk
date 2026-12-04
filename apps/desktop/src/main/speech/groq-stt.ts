@@ -77,6 +77,8 @@ interface GroqVerboseResponse {
 }
 
 interface WavLayout {
+  audioFormat: number
+  bitsPerSample: number
   sampleRate: number
   channels: number
   blockAlign: number
@@ -112,6 +114,8 @@ function parseWavLayout(wav: Uint8Array): WavLayout | null {
   if (asciiAt(wav, 0, 4) !== 'RIFF' || asciiAt(wav, 8, 4) !== 'WAVE') return null
 
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength)
+  let audioFormat = 1
+  let bitsPerSample = 16
   let sampleRate = 16_000
   let channels = 1
   let blockAlign = 2
@@ -123,10 +127,12 @@ function parseWavLayout(wav: Uint8Array): WavLayout | null {
     const chunkSize = view.getUint32(offset + 4, true)
     if (chunkId === 'fmt ') {
       if (offset + 24 <= wav.byteLength) {
+        audioFormat = view.getUint16(offset + 8, true)
         channels = view.getUint16(offset + 10, true) || 1
         sampleRate = view.getUint32(offset + 12, true) || 16_000
         byteRate = view.getUint32(offset + 16, true)
         blockAlign = view.getUint16(offset + 20, true) || channels * 2
+        bitsPerSample = view.getUint16(offset + 22, true) || 16
       }
     } else if (chunkId === 'data') {
       const available = wav.byteLength - (offset + 8)
@@ -135,6 +141,8 @@ function parseWavLayout(wav: Uint8Array): WavLayout | null {
           ? available
           : chunkSize
       return {
+        audioFormat,
+        bitsPerSample,
         sampleRate,
         channels,
         blockAlign,
