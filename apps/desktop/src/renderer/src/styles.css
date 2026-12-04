@@ -5367,43 +5367,6 @@ html:not(.dark) .apps-section-icon,
   color: #4b5563;
 }
 
-html:not(.dark) .apps-header-btn,
-.light .apps-header-btn {
-  color: #374151;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  background: linear-gradient(to bottom, #ffffff, rgba(0, 0, 0, 0.02));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-}
-
-html:not(.dark) .apps-header-btn:hover,
-.light .apps-header-btn:hover {
-  border-color: rgba(0, 0, 0, 0.14);
-  color: #111827;
-  background: #f9fafb;
-}
-
-html:not(.dark) .apps-segmented-group,
-.light .apps-segmented-group {
-  background: rgba(0, 0, 0, 0.045);
-}
-
-html:not(.dark) .apps-segmented-btn,
-.light .apps-segmented-btn {
-  color: #6b7280;
-}
-
-html:not(.dark) .apps-segmented-btn:hover,
-.light .apps-segmented-btn:hover {
-  color: #111827;
-}
-
-html:not(.dark) .apps-segmented-btn--selected,
-.light .apps-segmented-btn--selected {
-  background: #ffffff;
-  color: #111827;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
-
 html:not(.dark) .apps-section-title,
 .light .apps-section-title {
   color: #111827;
@@ -5439,21 +5402,6 @@ html:not(.dark) .app-beta-chip,
 
 html:not(.dark) .app-description,
 .light .app-description {
-  color: #6b7280;
-}
-
-html:not(.dark) .apps-custom-empty-icon,
-.light .apps-custom-empty-icon {
-  color: #9ca3af;
-}
-
-html:not(.dark) .apps-custom-empty-title,
-.light .apps-custom-empty-title {
-  color: #111827;
-}
-
-html:not(.dark) .apps-custom-empty-desc,
-.light .apps-custom-empty-desc {
   color: #6b7280;
 }
 
