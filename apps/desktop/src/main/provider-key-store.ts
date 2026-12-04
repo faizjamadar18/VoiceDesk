@@ -18,6 +18,12 @@ import {
 export const PROVIDER_KEY_SLOTS = [
   'speech:whisper-large-v3-turbo-groq',
   'speech:whisper-large-v3-groq',
+  'speech:nova-2-deepgram',
+  'speech:nova-3-deepgram',
+  'speech:saaras-v3-sarvam',
+  'speech:openai-transcribe',
+  'speech:gemini-transcribe',
+  'speech:openrouter-transcribe',
   'speech:custom-server',
   'language:openai',
   'language:anthropic',
@@ -39,11 +45,21 @@ export const ENCRYPTED_VALUE_PREFIX = 'enc:'
 const PLAIN_VALUE_PREFIX = 'plain:'
 const FILE_VERSION = 1
 
-const GROQ_SLOTS: readonly ProviderKeySlot[] = [
-  'speech:whisper-large-v3-turbo-groq',
-  'speech:whisper-large-v3-groq',
-  'language:groq'
-]
+export const REUSABLE_KEY_GROUPS = {
+  groq: [
+    'speech:whisper-large-v3-turbo-groq',
+    'speech:whisper-large-v3-groq',
+    'language:groq'
+  ],
+  deepgram: ['speech:nova-2-deepgram', 'speech:nova-3-deepgram'],
+  sarvam: ['speech:saaras-v3-sarvam', 'language:sarvam'],
+  openai: ['speech:openai-transcribe', 'language:openai'],
+  gemini: ['speech:gemini-transcribe', 'language:gemini'],
+  openrouter: ['speech:openrouter-transcribe', 'language:openrouter']
+} as const satisfies Record<string, readonly ProviderKeySlot[]>
+
+const GROQ_SLOTS = REUSABLE_KEY_GROUPS.groq
+const DEEPGRAM_SLOTS = REUSABLE_KEY_GROUPS.deepgram
 
 export interface ProviderKeyStoreOptions {
   /** Injectable encrypter/decrypter so unit tests never load Electron. */
@@ -146,13 +162,14 @@ export class ProviderKeyStore {
   }
 
   /**
-   * Return an already-saved Groq key from another Groq slot (checking speech
-   * Groq slots and the language Groq slot, never custom-server).
+   * Return an already-saved key from another slot sharing the same provider group
+   * (`REUSABLE_KEY_GROUPS`), excluding `targetSlot` itself.
    */
-  findReusableGroqKey(targetSlot: ProviderKeySlot): string | null {
-    if (!isGroqSlot(targetSlot)) return null
+  findReusableKeyForSlot(targetSlot: ProviderKeySlot): string | null {
+    const group = reusableGroupForSlot(targetSlot)
+    if (!group) return null
 
-    for (const candidate of GROQ_SLOTS) {
+    for (const candidate of group) {
       if (candidate === targetSlot) continue
       const key = this.getKey(candidate)
       if (key !== null) return key
@@ -160,9 +177,45 @@ export class ProviderKeyStore {
     return null
   }
 
+  /** True when another slot in the same provider group holds a readable saved key. */
+  hasReusableKeyForSlot(targetSlot: ProviderKeySlot): boolean {
+    return this.findReusableKeyForSlot(targetSlot) !== null
+  }
+
+  /**
+   * Return an already-saved Groq key from another Groq slot (checking speech
+   * Groq slots and the language Groq slot, never custom-server).
+   */
+  findReusableGroqKey(targetSlot: ProviderKeySlot): string | null {
+    if (!isGroqSlot(targetSlot)) return null
+    return this.findReusableKeyForSlot(targetSlot)
+  }
+
   /** True when another Groq slot has a readable saved key to reuse. */
   hasReusableGroqKey(targetSlot: ProviderKeySlot): boolean {
     return this.findReusableGroqKey(targetSlot) !== null
+  }
+
+  /**
+   * Return an already-saved Deepgram key from another Deepgram speech slot
+   * (or from any Deepgram slot when `preferredSlot` is omitted).
+   */
+  findReusableDeepgramKey(preferredSlot?: ProviderKeySlot): string | null {
+    if (preferredSlot !== undefined) {
+      if (!isDeepgramSlot(preferredSlot)) return null
+      return this.findReusableKeyForSlot(preferredSlot)
+    }
+
+    for (const candidate of DEEPGRAM_SLOTS) {
+      const key = this.getKey(candidate)
+      if (key !== null) return key
+    }
+    return null
+  }
+
+  /** True when a Deepgram speech slot has a readable saved key to reuse. */
+  hasReusableDeepgramKey(preferredSlot?: ProviderKeySlot): boolean {
+    return this.findReusableDeepgramKey(preferredSlot) !== null
   }
 
   private encodeValue(plain: string): string {
@@ -234,8 +287,21 @@ export class ProviderKeyStore {
   }
 }
 
+function reusableGroupForSlot(slot: ProviderKeySlot): readonly ProviderKeySlot[] | null {
+  for (const group of Object.values(REUSABLE_KEY_GROUPS)) {
+    if ((group as readonly string[]).includes(slot)) {
+      return group
+    }
+  }
+  return null
+}
+
 function isGroqSlot(slot: ProviderKeySlot): boolean {
   return (GROQ_SLOTS as readonly string[]).includes(slot)
+}
+
+function isDeepgramSlot(slot: ProviderKeySlot): boolean {
+  return (DEEPGRAM_SLOTS as readonly string[]).includes(slot)
 }
 
 function nonEmpty(value: unknown): string | null {
