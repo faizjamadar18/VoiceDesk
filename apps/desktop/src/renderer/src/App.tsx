@@ -593,11 +593,20 @@ export function DashboardApp(): JSX.Element {
               <div className="dashboard-content @container w-full min-w-0">
                 {activeTab === 'dashboard' && (
                   <div className="dashboard-home-view @container w-full min-w-0">
-                    <div className="greeting flex min-w-0 items-center gap-4 mb-6">
-                      <div className="orb" role="img" aria-label="Incredible orb">
-                        <AgentThinkingOrb size={30} />
+                    <div className="dashboard-home-header relative z-[80] flex flex-wrap items-center justify-between gap-4 mb-6">
+                      <div className="greeting flex min-w-0 flex-1 items-center gap-4">
+                        <div className="orb" role="img" aria-label="Incredible orb">
+                          <AgentThinkingOrb size={30} />
+                        </div>
+                        <h1 className="min-w-0 break-words text-[1.7rem] @max-[480px]:text-[1.4rem] font-semibold">
+                          {greeting}, {userName}
+                        </h1>
                       </div>
-                      <h1 className="min-w-0 break-words text-[1.7rem] @max-[480px]:text-[1.4rem] font-semibold">{greeting}, {userName}</h1>
+
+                      <VoiceTypeButton
+                        isDarkMode={isDarkMode}
+                        onClick={() => setIsVoiceTypeModalOpen(true)}
+                      />
                     </div>
 
                     <div className="quick-start-grid mb-6 grid gap-4 grid-cols-1 @[600px]:grid-cols-2">
