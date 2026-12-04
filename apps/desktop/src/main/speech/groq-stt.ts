@@ -165,6 +165,77 @@ export function getWavDurationSec(wav: Uint8Array): number {
 }
 
 /**
+ * Trim trailing silence from 16-bit PCM WAV buffers using 20 ms RMS frames
+ * with an adaptive noise floor (`min(max(120, 1.5 * p10), 0.05 * peak)`),
+ * matching Vowen 0.6.4 (`leadOutMs=250`, `minTrimMs=200`).
+ */
+export function trimTrailingSilence(
+  wavBuffer: Uint8Array,
+  options: TrimTrailingSilenceOptions = {}
+): Uint8Array {
+  const leadOutMs = options.leadOutMs ?? 250
+  const minTrimMs = options.minTrimMs ?? 200
+  const layout = parseWavLayout(wavBuffer)
+  if (!layout || layout.audioFormat !== 1 || layout.bitsPerSample !== 16) {
+    return wavBuffer
+  }
+
+  const totalFrames = Math.floor(layout.dataLength / layout.blockAlign)
+  if (totalFrames === 0) return wavBuffer
+
+  const frameStep = Math.max(1, Math.floor((layout.sampleRate * 20) / 1000))
+  const view = new DataView(wavBuffer.buffer, wavBuffer.byteOffset, wavBuffer.byteLength)
+  const frameRms: number[] = []
+  let peak = 0
+
+  for (let start = 0; start < totalFrames; start += frameStep) {
+    const end = Math.min(start + frameStep, totalFrames)
+    let sumSquares = 0
+    let counted = 0
+    for (let frame = start; frame < end; frame += 1) {
+      for (let ch = 0; ch < layout.channels; ch += 1) {
+        const sample = view.getInt16(
+          layout.dataOffset + frame * layout.blockAlign + ch * 2,
+          true
+        )
+        sumSquares += sample * sample
+        counted += 1
+      }
+    }
+    const rms = counted > 0 ? Math.sqrt(sumSquares / counted) : 0
+    frameRms.push(rms)
+    if (rms > peak) peak = rms
+  }
+
+  if (peak < 120) return wavBuffer
+
+  const sorted = [...frameRms].sort((a, b) => a - b)
+  const p10 = sorted[Math.floor(0.1 * (sorted.length - 1))]
+  const threshold = Math.min(Math.max(120, 1.5 * p10), 0.05 * peak)
+
+  let lastVoiceFrame = -1
+  for (let i = frameRms.length - 1; i >= 0; i -= 1) {
+    if (frameRms[i] >= threshold) {
+      lastVoiceFrame = i
+      break
+    }
+  }
+  if (lastVoiceFrame < 0) return wavBuffer
+
+  const leadOutFrames = Math.floor((layout.sampleRate * leadOutMs) / 1000)
+  const keepFrames = Math.min(totalFrames, (lastVoiceFrame + 1) * frameStep + leadOutFrames)
+  if (((totalFrames - keepFrames) / layout.sampleRate) * 1000 < minTrimMs) {
+    return wavBuffer
+  }
+
+  const keptPcm = wavBuffer.subarray(
+    layout.dataOffset,
+    layout.dataOffset + keepFrames * layout.blockAlign
+  )
+  return encodeWav(keptPcm, layout.sampleRate, layout.channels)
+}
+
+/**
  * Check 16-bit PCM WAV RMS energy to skip silent recordings cleanly before
  * making a cloud API request.
  */
