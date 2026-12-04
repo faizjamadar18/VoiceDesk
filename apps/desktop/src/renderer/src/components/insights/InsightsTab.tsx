@@ -110,54 +110,33 @@ export function VoiceTypeButton({
   )
 }
 
+const sectionAnimation = (index: number) => ({
+  initial: { opacity: 0, y: 14 },
+  animate: { opacity: 1, y: 0 },
+  transition: {
+    duration: 0.45,
+    delay: index * 0.07,
+    ease: [0.22, 1, 0.36, 1] as [number, number, number, number]
+  }
+})
+
+export function InsightsBody({
+  data,
+  isLoading,
+  isDarkMode,
+  className = ''
+}: InsightsBodyProps): JSX.Element {
   const neutralTextClass = `text-[13px] leading-relaxed transition-colors duration-200 ${
     isDarkMode ? 'text-gray-500' : 'text-gray-400'
   }`
 
-  const sectionAnimation = (index: number) => ({
-    initial: { opacity: 0, y: 14 },
-    animate: { opacity: 1, y: 0 },
-    transition: {
-      duration: 0.45,
-      delay: index * 0.07,
-      ease: [0.22, 1, 0.36, 1] as [number, number, number, number]
-    }
-  })
-
   return (
     <div className={`insights-page @container w-full min-w-0 transition-colors duration-200 ${className}`}>
-      {/* Header */}
-      <div className="relative z-[80] mb-6 flex items-center justify-between gap-4">
-        <h1
-          className="text-xl font-bold"
-          style={{
-            color: isDarkMode ? 'rgba(255, 255, 255, 0.95)' : '#000000',
-            letterSpacing: '-0.02em'
-          }}
-        >
-          Insights
-        </h1>
-
-        <DashboardButton
-          type="button"
-          variant="secondary"
-          isDarkMode={isDarkMode}
-          onClick={() => setIsVoiceTypeModalOpen(true)}
-          className="relative z-[80] !rounded-full !px-3.5 !py-1.5 active:scale-[0.98] [&::before]:!rounded-full [&::after]:!rounded-full cursor-pointer select-none"
-          style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
-        >
-          <span className="inline-flex items-center gap-1.5 font-semibold tracking-[-0.01em]">
-            <ShareIcon className="w-3.5 h-3.5 -mt-px" />
-            <span>Voice Type</span>
-          </span>
-        </DashboardButton>
-      </div>
-
       {isLoading ? (
         <div className="space-y-4">
           <p className={neutralTextClass}>Loading insights…</p>
         </div>
-      ) : displayedData.totalSessions === 0 ? (
+      ) : data.totalSessions === 0 ? (
         <div className="space-y-4">
           <p className={neutralTextClass}>
             Nothing yet. Your insights will appear here once you start dictating.
@@ -168,20 +147,20 @@ export function VoiceTypeButton({
         <div className="space-y-4">
           {/* Row 1: Top 3 Hero Cards */}
           <motion.div {...sectionAnimation(0)} className="grid gap-4 grid-cols-1 @[700px]:grid-cols-3 lg:grid-cols-3">
-            <VoiceTypeCard data={displayedData} isDarkMode={isDarkMode} />
-            <WordsDictatedCard data={displayedData} isDarkMode={isDarkMode} />
-            <AgentPromptsCard data={displayedData} isDarkMode={isDarkMode} />
+            <VoiceTypeCard data={data} isDarkMode={isDarkMode} />
+            <WordsDictatedCard data={data} isDarkMode={isDarkMode} />
+            <AgentPromptsCard data={data} isDarkMode={isDarkMode} />
           </motion.div>
 
           {/* Row 2: Middle 2 Cards (App Usage & Streak) */}
           <motion.div {...sectionAnimation(1)} className="grid gap-4 grid-cols-1 @[600px]:grid-cols-2 lg:grid-cols-2 items-stretch">
-            <AppUsageCard data={displayedData} isDarkMode={isDarkMode} />
-            <StreakCard data={displayedData} isDarkMode={isDarkMode} />
+            <AppUsageCard data={data} isDarkMode={isDarkMode} />
+            <StreakCard data={data} isDarkMode={isDarkMode} />
           </motion.div>
 
           {/* Row 3: Bottom Full-Width Card (Peak Hours) */}
           <motion.div {...sectionAnimation(2)}>
-            <PeakHoursCard data={displayedData} isDarkMode={isDarkMode} />
+            <PeakHoursCard data={data} isDarkMode={isDarkMode} />
           </motion.div>
         </div>
       )}
