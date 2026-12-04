@@ -230,4 +230,25 @@ describe('ProviderKeyStore', () => {
     expect(isProviderKeySlot('language:custom_bad space')).toBe(false)
     expect(isProviderKeySlot('other:openai')).toBe(false)
   })
+
+  it('rejects invalid slots on setKey without writing them and safely ignores them on getKey/clearKey', () => {
+    const { file } = setup()
+    const keys = createStore(file)
+
+    expect(() => keys.setKey('speech:bogus' as ProviderKeySlot, 'secret')).toThrow(
+      /invalid provider key slot/i
+    )
+    expect(() => keys.setKey('language:custom_123' as ProviderKeySlot, 'secret')).toThrow(
+      /invalid provider key slot/i
+    )
+    expect(() => keys.setKey('__proto__' as ProviderKeySlot, 'secret')).toThrow(
+      /invalid provider key slot/i
+    )
+    expect(existsSync(file)).toBe(false)
+
+    keys.setKey('language:groq', 'gsk_valid')
+    expect(keys.getKey('speech:bogus' as ProviderKeySlot)).toBeNull()
+    expect(() => keys.clearKey('speech:bogus' as ProviderKeySlot)).not.toThrow()
+    expect(keys.getKey('language:groq')).toBe('gsk_valid')
+  })
 })
