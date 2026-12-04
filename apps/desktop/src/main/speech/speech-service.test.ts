@@ -2,18 +2,20 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type {
-  ParakeetDownloadCompletePayload,
-  ParakeetDownloadErrorPayload,
-  ParakeetDownloadProgressPayload,
-  SpeechProviderStatus
+import {
+  IPC,
+  type ParakeetDownloadCompletePayload,
+  type ParakeetDownloadErrorPayload,
+  type ParakeetDownloadProgressPayload,
+  type SpeechProviderStatus
 } from '../../shared/types'
+import { normalizeDictationSettings } from '../../shared/dictation'
 import { ProviderKeyStore } from '../provider-key-store'
 import { SettingsStore } from '../settings-store'
 import type { SpeechFetchLike } from './groq-stt'
 import { ParakeetOnnxRunner } from './parakeet-daemon'
 import { ParakeetDownloader } from './parakeet-downloader'
-import { resampleAudioTo16k, SpeechService } from './speech-service'
+import { registerSpeechIpc, resampleAudioTo16k, SpeechService } from './speech-service'
 
 const tempDirs: string[] = []
 
@@ -83,13 +85,21 @@ function makeHarness(options: { fetch?: SpeechFetchLike } = {}): SpeechHarness {
 
   const onNotReadyNotice = vi.fn<(message: string) => void>()
   const onRequireSpeechSetup = vi.fn<() => void>()
+  const defaultFetch: SpeechFetchLike = async (url) => {
+    if (url.endsWith('/models')) {
+      return jsonResponse({
+        data: [{ id: 'whisper-large-v3-turbo' }, { id: 'whisper-large-v3' }]
+      })
+    }
+    return jsonResponse({ text: '' })
+  }
 
   const service = new SpeechService({
     settingsStore,
     keyStore,
     downloader,
     parakeetRunner: runner,
-    fetch: options.fetch,
+    fetch: options.fetch ?? defaultFetch,
     onNotReadyNotice,
     onRequireSpeechSetup
   })
@@ -519,6 +529,122 @@ describe('SpeechService Nemotron EN lifecycle, download, and transcription', () 
     vi.spyOn(nemotronDownloader, 'download').mockImplementation(async (onProgress) => {
       onProgress?.({
         modelId: 'nemotron-streaming-en',
+
+  it('passes dictation spellingEntries as Whisper prompt to Groq and cancels in-flight turns cleanly', async () => {
+    let seenPrompt: FormDataEntryValue | null = null
+    let transcriptionCall = 0
+    let inFlightStarted = false
+    let abortObserved = false
+
+    const fetchMock: SpeechFetchLike = (url, init) => {
+      if (url.endsWith('/models')) {
+        return Promise.resolve(jsonResponse({ data: [{ id: 'whisper-large-v3-turbo' }] }))
+      }
+      transcriptionCall += 1
+      const form = init?.body as FormData
+      seenPrompt = form.get('prompt')
+      if (transcriptionCall === 1) {
+        return Promise.resolve(jsonResponse({ text: 'ok' }))
+      }
+      inFlightStarted = true
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          abortObserved = true
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      })
+    }
+
+    const h = makeHarness({ fetch: fetchMock })
+    h.settingsStore.save({
+      dictation: normalizeDictationSettings({
+        spellingEntries: [
+          { id: '1', text: 'Kestrel' },
+          { id: '2', text: 'Cal.com' }
+        ]
+      })
+    })
+    await h.service.saveGroqKey({
+      modelId: 'whisper-large-v3-turbo-groq',
+      apiKey: 'gsk_prompt_key'
+    })
+
+    const transcriber = h.service.createLiveTranscriber()
+    const tone = new Float32Array(1_600)
+    for (let i = 0; i < tone.length; i += 1) tone[i] = i % 2 === 0 ? 0.3 : -0.3
+
+    const t1 = transcriber.startTurn()
+    t1.push(tone, 16_000)
+    await expect(t1.finish()).resolves.toMatchObject({ text: 'ok' })
+    expect(seenPrompt).toBe('. Kestrel, Cal.com')
+
+    // Second turn cancelled while in flight
+    h.settingsStore.save({
+      dictation: normalizeDictationSettings({
+        spellingEntries: [{ id: '1', text: 'InFlight' }]
+      })
+    })
+    const t2 = transcriber.startTurn()
+    t2.push(tone, 16_000)
+    const pending = t2.finish()
+    await vi.waitFor(() => expect(inFlightStarted).toBe(true))
+    t2.cancel()
+    await expect(pending).resolves.toMatchObject({ text: '' })
+    expect(abortObserved).toBe(true)
+  })
+})
+
+describe('registerSpeechIpc payload validation', () => {
+  it('validates payloads and modelIds for speechSaveGroqKey, speechSelectModel, and speechDisconnectProvider', async () => {
+    const h = makeHarness()
+    const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+    const ipcMain = {
+      handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => {
+        handlers.set(channel, listener)
+      }
+    }
+
+    const unsubscribe = registerSpeechIpc(ipcMain, h.service, () => [])
+
+    const saveHandler = handlers.get(IPC.speechSaveGroqKey)!
+    const selectHandler = handlers.get(IPC.speechSelectModel)!
+    const disconnectHandler = handlers.get(IPC.speechDisconnectProvider)!
+
+    expect(await saveHandler(null, null)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/invalid|model/i)
+    })
+    expect(
+      await saveHandler(null, { modelId: 'parakeet-tdt-0.6b-v2', apiKey: 'gsk_wrong_model' })
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/unsupported|invalid|model/i)
+    })
+    expect(await saveHandler(null, ['whisper-large-v3-turbo-groq'])).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/invalid|model/i)
+    })
+
+    expect(await selectHandler(null, null)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/unsupported|invalid|not configured/i)
+    })
+    expect(await selectHandler(null, 'bogus-model')).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/unsupported|invalid|not configured/i)
+    })
+
+    expect(await disconnectHandler(null, null)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/invalid|model/i)
+    })
+    expect(await disconnectHandler(null, { modelId: 'bogus-model' })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/unsupported|invalid|model/i)
+    })
+
+    unsubscribe()
+  })
         downloaded: 500,
         total: 1000,
         progress: 50,
