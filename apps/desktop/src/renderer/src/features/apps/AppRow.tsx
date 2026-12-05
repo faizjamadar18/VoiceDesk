@@ -17,13 +17,19 @@ export function AppRow({
   disabled = false,
   showSeparator = true
 }: AppRowProps): JSX.Element {
+  const isSwitchDisabled = disabled || Boolean(app.soon)
+  const isRowInteractive = !app.soon
+
   return (
     <div
-      className="app-row-item cursor-pointer"
-      onClick={() => onSelect?.(app)}
-      role="button"
-      tabIndex={0}
+      className={`app-row-item ${isRowInteractive ? 'cursor-pointer' : 'cursor-default'}`}
+      onClick={() => {
+        if (isRowInteractive) onSelect?.(app)
+      }}
+      role={isRowInteractive ? 'button' : undefined}
+      tabIndex={isRowInteractive ? 0 : undefined}
       onKeyDown={(event) => {
+        if (!isRowInteractive) return
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
           onSelect?.(app)
@@ -38,7 +44,11 @@ export function AppRow({
         <div className="app-row-text">
           <div className="app-title-group">
             <h4 className="app-title">{app.name}</h4>
-            {app.beta && <span className="app-beta-chip">BETA</span>}
+            {app.soon ? (
+              <span className="app-soon-chip">SOON</span>
+            ) : (
+              app.beta && <span className="app-beta-chip">BETA</span>
+            )}
           </div>
           <p className="app-description" title={app.description}>
             {app.description}
@@ -46,13 +56,20 @@ export function AppRow({
         </div>
       </div>
 
-      <div onClick={(event) => event.stopPropagation()}>
+      <div
+        className={app.soon ? 'app-row-switch-wrap app-row-switch-wrap--soon' : undefined}
+        title={app.soon ? 'Coming soon' : undefined}
+        onClick={(event) => event.stopPropagation()}
+      >
         <AppleSwitch
-          checked={app.connected}
-          disabled={disabled}
+          checked={app.soon ? false : app.connected}
+          disabled={isSwitchDisabled}
           label={app.name}
           variant="green"
-          onToggle={() => onToggle(app.id, !app.connected)}
+          onToggle={() => {
+            if (isSwitchDisabled) return
+            onToggle(app.id, !app.connected)
+          }}
         />
       </div>
 
