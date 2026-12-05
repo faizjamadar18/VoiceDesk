@@ -1,5 +1,6 @@
 import { useEffect, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react'
 import { SpeechModelsIcon } from '../../components/dashboard-icons'
+import { useToast } from '../../components/Toast'
 import { useSystemTheme } from '../../context/ThemeContext'
 import {
   CLOUD_BYOK_SPEECH_MODEL_IDS,
@@ -16,10 +17,14 @@ import {
   type SpeechModelId,
   type SpeechProviderStatus
 } from '../../../../shared/types'
-import { getCloudSpeechProviderEntry, ModelModalShell } from '../models/ModelShared'
+import {
+  getCloudSpeechProviderEntry,
+  ModelModalShell,
+  SPEECH_MODEL_LABELS,
+  type SpeechUpdateToast
+} from '../models/ModelShared'
 import {
   ActiveCheckTag,
-  CloseXIcon,
   DownloadIcon,
   GearIcon,
   ProviderLogo,
@@ -633,6 +638,7 @@ export function SpeechModelsPage({
 }: SpeechModelsPageProps): JSX.Element {
   const { isDarkMode: contextIsDarkMode } = useSystemTheme()
   const isDarkMode = propIsDarkMode ?? contextIsDarkMode
+  const { showToast } = useToast()
 
   const [status, setStatus] = useState<SpeechProviderStatus>(
     initialStatus ?? DEFAULT_SPEECH_STATUS
@@ -643,7 +649,6 @@ export function SpeechModelsPage({
   const [confirmingDeleteModelId, setConfirmingDeleteModelId] =
     useState<LocalSpeechModelId | null>(null)
   const [deletingModelId, setDeletingModelId] = useState<LocalSpeechModelId | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -656,7 +661,11 @@ export function SpeechModelsPage({
         }
       } catch (err) {
         if (!cancelled) {
-          setActionError(err instanceof Error ? err.message : 'Failed to load speech models.')
+          showToast(
+            err instanceof Error ? err.message : 'Failed to load speech models.',
+            'error',
+            4000
+          )
         }
       }
     }
@@ -720,20 +729,21 @@ export function SpeechModelsPage({
       unsubComplete?.()
       unsubError?.()
     }
-  }, [initialStatus])
+  }, [initialStatus, showToast])
 
   const handleSelectModel = async (modelId: SpeechModelId): Promise<void> => {
-    setActionError(null)
     try {
       const result = await window.kestrel?.selectSpeechModel?.(modelId)
       if (!result) return
       if (!result.ok) {
-        setActionError(result.error ?? 'Failed to select speech model.')
+        showToast(result.error ?? 'Failed to select speech model.', 'error', 4000)
         return
       }
       setStatus(result.status)
+      const displayName = SPEECH_MODEL_LABELS[modelId] ?? modelId
+      showToast(result.message ?? `Switched to ${displayName}`, 'success', 2000)
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to select speech model.')
+      showToast(err instanceof Error ? err.message : 'Failed to select speech model.', 'error', 4000)
     }
   }
 
@@ -741,7 +751,6 @@ export function SpeechModelsPage({
     modelId: LocalSpeechModelId,
     displayName: string
   ): Promise<void> => {
-    setActionError(null)
     setConfirmingDeleteModelId(null)
     try {
       const result = await invokeLocalSpeechAction(
@@ -751,12 +760,16 @@ export function SpeechModelsPage({
       )
       if (!result) return
       if (!result.ok) {
-        setActionError(result.error ?? `Failed to start ${displayName} download.`)
+        showToast(result.error ?? `Failed to start ${displayName} download.`, 'error', 4000)
         return
       }
       setStatus(result.status)
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : `Failed to start ${displayName} download.`)
+      showToast(
+        err instanceof Error ? err.message : `Failed to start ${displayName} download.`,
+        'error',
+        4000
+      )
     }
   }
 
@@ -764,7 +777,6 @@ export function SpeechModelsPage({
     modelId: LocalSpeechModelId,
     displayName: string
   ): Promise<void> => {
-    setActionError(null)
     try {
       const result = await invokeLocalSpeechAction(
         modelId,
@@ -772,10 +784,16 @@ export function SpeechModelsPage({
         window.kestrel?.cancelParakeetDownload
       )
       if (!result) return
+      if (!result.ok) {
+        showToast(result.error ?? `Failed to cancel ${displayName} download.`, 'error', 4000)
+        return
+      }
       setStatus(result.status)
     } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : `Failed to cancel ${displayName} download.`
+      showToast(
+        err instanceof Error ? err.message : `Failed to cancel ${displayName} download.`,
+        'error',
+        4000
       )
     }
   }
@@ -784,7 +802,6 @@ export function SpeechModelsPage({
     modelId: LocalSpeechModelId,
     displayName: string
   ): Promise<void> => {
-    setActionError(null)
     setDeletingModelId(modelId)
     try {
       const result = await invokeLocalSpeechAction(
@@ -794,15 +811,27 @@ export function SpeechModelsPage({
       )
       if (!result) return
       if (!result.ok) {
-        setActionError(result.error ?? `Failed to delete ${displayName}.`)
+        showToast(result.error ?? `Failed to delete ${displayName}.`, 'error', 4000)
         return
       }
       setStatus(result.status)
       setConfirmingDeleteModelId(null)
+      showToast(`Deleted ${displayName}`, 'success', 2000)
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : `Failed to delete ${displayName}.`)
+      showToast(
+        err instanceof Error ? err.message : `Failed to delete ${displayName}.`,
+        'error',
+        4000
+      )
     } finally {
       setDeletingModelId(null)
+    }
+  }
+
+  const handleModalUpdated = (nextStatus: SpeechProviderStatus, toast?: SpeechUpdateToast): void => {
+    setStatus(nextStatus)
+    if (toast) {
+      showToast(toast.message, 'success', toast.duration ?? 3000)
     }
   }
 
@@ -827,44 +856,54 @@ export function SpeechModelsPage({
       : customServer.baseUrl
     : undefined
 
-  const renderLocalList = (models: LocalSpeechModelSpec[]): JSX.Element => (
-    <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
-      {models.map((spec, index) => {
-        if (!spec.wired || !isLocalSpeechModelId(spec.id)) return null
-        const showSeparator = index < models.length - 2
-        const modelId = spec.id
-        const localStatus = getLocalSpeechModelStatus(status, modelId)
-        const fallbackSizeMB = getLocalSpeechModelStatus(DEFAULT_SPEECH_STATUS, modelId).sizeMB
-        const sizeMB = localStatus.sizeMB || fallbackSizeMB
-        const active = localStatus.downloaded && activeModelId === modelId
+  const renderLocalList = (models: LocalSpeechModelSpec[]): JSX.Element => {
+    const visibleModels = models.filter(
+      (spec): spec is LocalSpeechModelSpec & { id: LocalSpeechModelId } =>
+        Boolean(spec.wired) && isLocalSpeechModelId(spec.id)
+    )
+    const lastRowStart = visibleModels.length - (visibleModels.length % 2 === 0 ? 2 : 1)
 
-        return (
-          <LocalSpeechCard
-            key={spec.id}
-            spec={spec}
-            sizeLabel={`${sizeMB} MB`}
-            downloaded={localStatus.downloaded}
-            downloading={localStatus.downloading}
-            active={active}
-            progress={localStatus.progress}
-            downloadedMB={localStatus.downloadedMB}
-            totalMB={localStatus.totalMB}
-            error={localStatus.error}
-            confirmingDelete={confirmingDeleteModelId === modelId}
-            isDeleting={deletingModelId === modelId}
-            isDarkMode={isDarkMode}
-            showSeparator={showSeparator}
-            onSelect={() => void handleSelectModel(modelId)}
-            onDownload={() => void handleStartLocalDownload(modelId, spec.name)}
-            onCancelDownload={() => void handleCancelLocalDownload(modelId, spec.name)}
-            onRequestDelete={() => setConfirmingDeleteModelId(modelId)}
-            onCancelDelete={() => setConfirmingDeleteModelId(null)}
-            onConfirmDelete={() => void handleDeleteLocalModel(modelId, spec.name)}
-          />
-        )
-      })}
-    </div>
-  )
+    return (
+      <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
+        {visibleModels.map((spec, index) => {
+          const showSeparator = index < lastRowStart
+          const modelId = spec.id
+          const localStatus = getLocalSpeechModelStatus(status, modelId)
+          const fallbackSizeMB = getLocalSpeechModelStatus(DEFAULT_SPEECH_STATUS, modelId).sizeMB
+          const sizeMB = localStatus.sizeMB || fallbackSizeMB
+          const active = localStatus.downloaded && activeModelId === modelId
+
+          return (
+            <LocalSpeechCard
+              key={spec.id}
+              spec={spec}
+              sizeLabel={`${sizeMB} MB`}
+              downloaded={localStatus.downloaded}
+              downloading={localStatus.downloading}
+              active={active}
+              progress={localStatus.progress}
+              downloadedMB={localStatus.downloadedMB}
+              totalMB={localStatus.totalMB}
+              error={localStatus.error}
+              confirmingDelete={confirmingDeleteModelId === modelId}
+              isDeleting={deletingModelId === modelId}
+              isDarkMode={isDarkMode}
+              showSeparator={showSeparator}
+              onSelect={() => void handleSelectModel(modelId)}
+              onDownload={() => void handleStartLocalDownload(modelId, spec.name)}
+              onCancelDownload={() => void handleCancelLocalDownload(modelId, spec.name)}
+              onRequestDelete={() => setConfirmingDeleteModelId(modelId)}
+              onCancelDelete={() => setConfirmingDeleteModelId(null)}
+              onConfirmDelete={() => void handleDeleteLocalModel(modelId, spec.name)}
+            />
+          )
+        })}
+      </div>
+    )
+  }
+
+  const cloudLastRowStart =
+    CLOUD_SPEECH_MODELS.length - (CLOUD_SPEECH_MODELS.length % 2 === 0 ? 2 : 1)
 
   return (
     <div
@@ -886,24 +925,6 @@ export function SpeechModelsPage({
           </div>
         </div>
 
-        {actionError && (
-          <div
-            role="alert"
-            className="ai-error-container"
-            style={{ marginTop: 0, marginBottom: 16 }}
-          >
-            <span className="test-result error">{actionError}</span>
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={() => setActionError(null)}
-              className="ai-error-dismiss-btn"
-            >
-              <CloseXIcon size={14} />
-            </button>
-          </div>
-        )}
-
         <div className="apps-sections-container">
           {/* Cloud Section */}
           <section className="apps-section mgr-section" aria-labelledby="speech-cloud-heading">
@@ -913,7 +934,7 @@ export function SpeechModelsPage({
 
             <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
               {CLOUD_SPEECH_MODELS.map((spec, index) => {
-                const showSeparator = index < CLOUD_SPEECH_MODELS.length - 1
+                const showSeparator = index < cloudLastRowStart
                 if (isCloudByokSpeechModelId(spec.id)) {
                   const modelId = spec.id
                   const entry = getCloudSpeechProviderEntry(status, modelId)
@@ -989,7 +1010,7 @@ export function SpeechModelsPage({
         modelId={activeCloudModal}
         status={status}
         onClose={() => setActiveCloudModal(null)}
-        onUpdated={setStatus}
+        onUpdated={handleModalUpdated}
         isDarkMode={isDarkMode}
         portal={portal}
       />
@@ -998,7 +1019,7 @@ export function SpeechModelsPage({
         isOpen={isCustomModalOpen}
         status={status}
         onClose={() => setIsCustomModalOpen(false)}
-        onUpdated={setStatus}
+        onUpdated={handleModalUpdated}
         isDarkMode={isDarkMode}
         portal={portal}
       />
