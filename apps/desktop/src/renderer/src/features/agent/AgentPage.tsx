@@ -1,10 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
+import {
+  getAgentVoiceOptionById,
+  getAgentVoiceSpeedPreset
+} from '../../../../shared/agent-voices'
+import {
+  normalizeAgentMemorySettings,
+  type AgentMemorySettings,
+  type KestrelSettings
+} from '../../../../shared/types'
 import { AboutYouSection } from './AboutYouSection'
 import { ActionDetailModal } from './ActionDetailModal'
 import { ActionsSection } from './ActionsSection'
 import { AgentVoiceSection } from './AgentVoiceSection'
-import { DEFAULT_AGENT_SETTINGS } from './dummy-data'
+import { AGENT_SPEED_OPTIONS, DEFAULT_AGENT_SETTINGS } from './dummy-data'
 import type {
   AgentActionId,
   AgentPageProps,
@@ -12,6 +21,27 @@ import type {
   AgentSpeedPreset,
   UserProfile
 } from './types'
+
+function mapAgentMemoryToState(
+  prev: AgentSettings,
+  memory: AgentMemorySettings,
+  options: { syncProfile?: boolean } = {}
+): AgentSettings {
+  const normalized = normalizeAgentMemorySettings(memory)
+  const syncProfile = options.syncProfile !== false
+  return {
+    ...prev,
+    preferencesMd: normalized.preferencesMd,
+    previousPreferencesMd: normalized.previousPreferencesMd,
+    userProfile: {
+      ...prev.userProfile,
+      firstName: syncProfile ? normalized.firstName : prev.userProfile.firstName,
+      lastName: syncProfile ? normalized.lastName : prev.userProfile.lastName,
+      preferencesMd: normalized.preferencesMd,
+      hasPreviousPreferences: normalized.previousPreferencesMd !== null
+    }
+  }
+}
 
 export function AgentPage({
   initialSettings,
@@ -27,27 +57,144 @@ export function AgentPage({
   onSelectSpeed,
   onToggleVoiceConfirmation
 }: AgentPageProps): JSX.Element {
+  const initialPreferencesMd =
+    initialSettings?.preferencesMd !== undefined
+      ? initialSettings.preferencesMd
+      : (initialSettings?.userProfile?.preferencesMd ??
+        DEFAULT_AGENT_SETTINGS.preferencesMd)
+  const initialPreviousPreferencesMd =
+    initialSettings?.previousPreferencesMd !== undefined
+      ? initialSettings.previousPreferencesMd
+      : DEFAULT_AGENT_SETTINGS.previousPreferencesMd
+  const initialHasPreviousPreferences =
+    initialSettings?.userProfile?.hasPreviousPreferences ??
+    initialPreviousPreferencesMd !== null
+
   const [settings, setSettings] = useState<AgentSettings>({
     ...DEFAULT_AGENT_SETTINGS,
     ...initialSettings,
     userProfile: {
       ...DEFAULT_AGENT_SETTINGS.userProfile,
-      ...initialSettings?.userProfile
+      ...initialSettings?.userProfile,
+      preferencesMd: initialPreferencesMd,
+      hasPreviousPreferences: initialHasPreviousPreferences
     },
-    preferencesMd:
-      initialSettings?.preferencesMd !== undefined
-        ? initialSettings.preferencesMd
-        : (initialSettings?.userProfile?.preferencesMd ??
-          DEFAULT_AGENT_SETTINGS.preferencesMd),
-    previousPreferencesMd:
-      initialSettings?.previousPreferencesMd !== undefined
-        ? initialSettings.previousPreferencesMd
-        : DEFAULT_AGENT_SETTINGS.previousPreferencesMd,
+    preferencesMd: initialPreferencesMd,
+    previousPreferencesMd: initialPreviousPreferencesMd,
     memories: initialSettings?.memories ?? DEFAULT_AGENT_SETTINGS.memories,
     actions: initialSettings?.actions ?? DEFAULT_AGENT_SETTINGS.actions
   })
 
   const [selectedActionId, setSelectedActionId] = useState<AgentActionId | null>(null)
+  const disposedRef = useRef(false)
+  const memoryMutationSeqRef = useRef(0)
+  const profileRequestSeqRef = useRef(0)
+  const pendingProfileCountRef = useRef(0)
+  const preferencesRequestSeqRef = useRef(0)
+
+  useEffect(() => {
+    disposedRef.current = false
+    return () => {
+      disposedRef.current = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (initialSettings !== undefined) return
+    let disposed = false
+    const hydrationSeq = memoryMutationSeqRef.current
+    const kestrel =
+      typeof window !== 'undefined' ? window.kestrel : undefined
+    const hasGetAgentMemory = typeof kestrel?.getAgentMemory === 'function'
+    let agentMemoryHydrated = false
+    let agentMemoryFailed = false
+    let fallbackMemory: AgentMemorySettings | null = null
+
+    const applyMainSettings = (
+      loaded: Partial<KestrelSettings> | null | undefined,
+      isLiveUpdate = false
+    ): void => {
+      if (!loaded || disposed) return
+      const memory = loaded.agentMemory
+      if (memory !== undefined) {
+        fallbackMemory = memory
+      }
+
+      setSettings((prev) => {
+        let next: AgentSettings = {
+          ...prev,
+          voiceId:
+            'agentVoiceId' in loaded
+              ? getAgentVoiceOptionById(loaded.agentVoiceId).id
+              : prev.voiceId,
+          voiceSpeed:
+            'agentVoiceSpeed' in loaded
+              ? getAgentVoiceSpeedPreset(loaded.agentVoiceSpeed).id
+              : prev.voiceSpeed,
+          voiceConfirmationEnabled:
+            'agentVoiceEnabled' in loaded
+              ? loaded.agentVoiceEnabled !== false
+              : prev.voiceConfirmationEnabled
+        }
+
+        if (isLiveUpdate && memory !== undefined) {
+          memoryMutationSeqRef.current += 1
+          next = mapAgentMemoryToState(next, memory, {
+            syncProfile: pendingProfileCountRef.current === 0
+          })
+        } else if (
+          !isLiveUpdate &&
+          memory !== undefined &&
+          (!hasGetAgentMemory || agentMemoryFailed) &&
+          !agentMemoryHydrated &&
+          memoryMutationSeqRef.current === hydrationSeq
+        ) {
+          agentMemoryHydrated = true
+          next = mapAgentMemoryToState(next, memory)
+        }
+
+        return next
+      })
+    }
+
+    if (typeof kestrel?.getSettings === 'function') {
+      void Promise.resolve(kestrel.getSettings())
+        .then((loaded) => applyMainSettings(loaded, false))
+        .catch(() => undefined)
+    }
+
+    if (hasGetAgentMemory) {
+      void Promise.resolve(kestrel.getAgentMemory())
+        .then((memory) => {
+          if (disposed || !memory) return
+          if (memoryMutationSeqRef.current !== hydrationSeq) return
+          agentMemoryHydrated = true
+          setSettings((prev) => mapAgentMemoryToState(prev, memory))
+        })
+        .catch(() => {
+          agentMemoryFailed = true
+          if (
+            disposed ||
+            agentMemoryHydrated ||
+            !fallbackMemory ||
+            memoryMutationSeqRef.current !== hydrationSeq
+          ) {
+            return
+          }
+          agentMemoryHydrated = true
+          setSettings((prev) => mapAgentMemoryToState(prev, fallbackMemory!))
+        })
+    }
+
+    const unsubscribe = kestrel?.onSettingsChanged?.((next) => {
+      applyMainSettings(next, true)
+    })
+
+    return () => {
+      disposed = true
+      unsubscribe?.()
+    }
+  }, [initialSettings])
 
   const selectedAction = selectedActionId
     ? settings.actions.find((a) => a.id === selectedActionId) ?? null
@@ -62,6 +209,38 @@ export function AgentPage({
   }
 
   const handleSavePreferences = async (preferencesMd: string): Promise<void> => {
+    const seq = ++preferencesRequestSeqRef.current
+    memoryMutationSeqRef.current += 1
+    const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
+
+    if (typeof kestrel?.saveAgentMemory === 'function') {
+      setSettings((prev) => ({
+        ...prev,
+        isSavingPreferences: true
+      }))
+      try {
+        const saved = await kestrel.saveAgentMemory(preferencesMd)
+        if (!disposedRef.current && seq === preferencesRequestSeqRef.current) {
+          updateSettings((prev) => ({
+            ...mapAgentMemoryToState(prev, saved, {
+              syncProfile: pendingProfileCountRef.current === 0
+            }),
+            isSavingPreferences: false
+          }))
+        } else if (!disposedRef.current) {
+          setSettings((prev) => ({ ...prev, isSavingPreferences: false }))
+        }
+        await onSavePreferences?.(preferencesMd)
+      } catch (err) {
+        if (!disposedRef.current && seq === preferencesRequestSeqRef.current) {
+          setSettings((prev) => ({ ...prev, isSavingPreferences: false }))
+        }
+        throw err
+      }
+      return
+    }
+
+    await onSavePreferences?.(preferencesMd)
     updateSettings((prev) => ({
       ...prev,
       previousPreferencesMd: prev.preferencesMd ?? '',
@@ -72,10 +251,41 @@ export function AgentPage({
         hasPreviousPreferences: true
       }
     }))
-    await onSavePreferences?.(preferencesMd)
   }
 
   const handleUndoPreferences = async (): Promise<void> => {
+    const seq = ++preferencesRequestSeqRef.current
+    memoryMutationSeqRef.current += 1
+    const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
+
+    if (typeof kestrel?.undoAgentMemory === 'function') {
+      setSettings((prev) => ({
+        ...prev,
+        isSavingPreferences: true
+      }))
+      try {
+        const restored = await kestrel.undoAgentMemory()
+        if (!disposedRef.current && seq === preferencesRequestSeqRef.current) {
+          updateSettings((prev) => ({
+            ...mapAgentMemoryToState(prev, restored, {
+              syncProfile: pendingProfileCountRef.current === 0
+            }),
+            isSavingPreferences: false
+          }))
+        } else if (!disposedRef.current) {
+          setSettings((prev) => ({ ...prev, isSavingPreferences: false }))
+        }
+        await onUndoPreferences?.()
+      } catch (err) {
+        if (!disposedRef.current && seq === preferencesRequestSeqRef.current) {
+          setSettings((prev) => ({ ...prev, isSavingPreferences: false }))
+        }
+        throw err
+      }
+      return
+    }
+
+    await onUndoPreferences?.()
     updateSettings((prev) => {
       const restored = prev.previousPreferencesMd ?? ''
       return {
@@ -89,22 +299,31 @@ export function AgentPage({
         }
       }
     })
-    await onUndoPreferences?.()
   }
 
   const handleSelectVoice = (voiceId: string): void => {
+    const normalizedVoiceId = getAgentVoiceOptionById(voiceId).id
     updateSettings((prev) => ({
       ...prev,
-      voiceId
+      voiceId: normalizedVoiceId
     }))
-    onSelectVoice?.(voiceId)
+    void Promise.resolve(
+      window.kestrel?.saveSettings?.({ agentVoiceId: normalizedVoiceId })
+    ).catch(() => undefined)
+    onSelectVoice?.(normalizedVoiceId)
   }
 
   const handleSelectSpeed = (voiceSpeed: AgentSpeedPreset): void => {
+    const speedOption = AGENT_SPEED_OPTIONS.find((opt) => opt.id === voiceSpeed)
     updateSettings((prev) => ({
       ...prev,
       voiceSpeed
     }))
+    if (speedOption) {
+      void Promise.resolve(
+        window.kestrel?.saveSettings?.({ agentVoiceSpeed: speedOption.speed })
+      ).catch(() => undefined)
+    }
     onSelectSpeed?.(voiceSpeed)
   }
 
@@ -113,15 +332,60 @@ export function AgentPage({
       ...prev,
       voiceConfirmationEnabled
     }))
+    void Promise.resolve(
+      window.kestrel?.saveSettings?.({ agentVoiceEnabled: voiceConfirmationEnabled })
+    ).catch(() => undefined)
     onToggleVoiceConfirmation?.(voiceConfirmationEnabled)
   }
 
   const handleUpdateProfile = (userProfile: UserProfile): void => {
+    const seq = ++profileRequestSeqRef.current
+    memoryMutationSeqRef.current += 1
+    const nextProfile: UserProfile = {
+      ...userProfile,
+      firstName: userProfile.firstName.trim(),
+      lastName: userProfile.lastName.trim()
+    }
+
     updateSettings((prev) => ({
       ...prev,
-      userProfile
+      userProfile: {
+        ...prev.userProfile,
+        ...nextProfile
+      }
     }))
-    onUpdateUserProfile?.(userProfile)
+    onUpdateUserProfile?.(nextProfile)
+
+    const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
+    if (typeof kestrel?.updateAgentProfile === 'function') {
+      pendingProfileCountRef.current += 1
+      void Promise.resolve(
+        kestrel.updateAgentProfile({
+          firstName: nextProfile.firstName,
+          lastName: nextProfile.lastName
+        })
+      )
+        .then((saved) => {
+          if (disposedRef.current || !saved) return
+          if (seq !== profileRequestSeqRef.current) return
+          const normalized = normalizeAgentMemorySettings(saved)
+          setSettings((prev) => ({
+            ...prev,
+            userProfile: {
+              ...prev.userProfile,
+              firstName: normalized.firstName,
+              lastName: normalized.lastName
+            }
+          }))
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          pendingProfileCountRef.current = Math.max(
+            0,
+            pendingProfileCountRef.current - 1
+          )
+        })
+    }
   }
 
   const handleAddMemory = (fact: string): void => {
