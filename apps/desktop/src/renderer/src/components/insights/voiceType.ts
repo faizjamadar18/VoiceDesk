@@ -1,31 +1,46 @@
-import { LADDER } from './insightsData'
-import type { InsightsData, PercentileBand, VoiceTypeCardModel } from './types'
+import { MILESTONE_LEVELS } from './insightsData'
+import type { InsightsData, MilestoneLevel, VoiceTypeCardModel } from './types'
 
-export interface VoiceTypeBand {
-  band: PercentileBand | null
+export interface MilestoneProgress {
+  level: MilestoneLevel | null
   index: number
-  nextBand: PercentileBand | null
-  toNextSessions: number | null
+  nextLevel: MilestoneLevel | null
+  toNextWords: number | null
 }
 
-export const UNRANKED_VOICE_TYPE = 'Not ranked yet'
+export const UNRANKED_VOICE_TYPE = 'Getting started'
 
-/** Highest ladder band the session total reaches, or null when still outside top 50%. */
-export function bandForTotalSessions(totalSessions: number): PercentileBand | null {
-  for (let index = LADDER.length - 1; index >= 0; index--) {
-    if (totalSessions >= LADDER[index].minSessions) {
-      return LADDER[index]
+/** Highest milestone the word total reaches, or null before the first one. */
+export function levelForWords(totalWords: number): MilestoneLevel | null {
+  for (let index = MILESTONE_LEVELS.length - 1; index >= 0; index--) {
+    if (totalWords >= MILESTONE_LEVELS[index].minWords) {
+      return MILESTONE_LEVELS[index]
     }
   }
   return null
 }
 
-export function voiceTypeBand(data: InsightsData): VoiceTypeBand {
-  const band = bandForTotalSessions(data.totalSessions)
-  const index = band ? LADDER.indexOf(band) : -1
-  const nextBand = LADDER[index + 1] ?? null
-  const toNextSessions = nextBand ? Math.max(1, nextBand.minSessions - data.totalSessions) : null
-  return { band, index, nextBand, toNextSessions }
+export function milestoneProgress(totalWords: number): MilestoneProgress {
+  const level = levelForWords(totalWords)
+  const index = level ? MILESTONE_LEVELS.indexOf(level) : -1
+  const nextLevel = MILESTONE_LEVELS[index + 1] ?? null
+  const toNextWords = nextLevel ? Math.max(1, nextLevel.minWords - totalWords) : null
+  return { level, index, nextLevel, toNextWords }
+}
+
+export function voiceTypeLevel(data: InsightsData): MilestoneProgress {
+  return milestoneProgress(data.totalWords)
+}
+
+function compactDecimal(value: number): string {
+  const rounded = Math.round(value * 10) / 10
+  return Number.isInteger(rounded) ? `${rounded}` : rounded.toFixed(1)
+}
+
+export function formatWordCount(words: number): string {
+  if (words >= 1_000_000) return `${compactDecimal(words / 1_000_000)}M`
+  if (words >= 1_000) return `${compactDecimal(words / 1_000)}k`
+  return words.toLocaleString()
 }
 
 /** Average sessions per active day, derived from the day map. */
@@ -41,9 +56,9 @@ export function dailyAverageSessions(data: InsightsData): number {
   return activeDays > 0 ? Math.round(sessions / activeDays) : 0
 }
 
-export function voiceTypeName(data: InsightsData): string {
-  const band = bandForTotalSessions(data.totalSessions)
-  return band ? `Top ${band.topPercent}%` : UNRANKED_VOICE_TYPE
+export function voiceTypeName(totalWords: number): string {
+  const level = levelForWords(totalWords)
+  return level ? `Level ${level.level}` : UNRANKED_VOICE_TYPE
 }
 
 function formatDuration(seconds: number): string {
@@ -56,8 +71,8 @@ function formatDuration(seconds: number): string {
 export function buildVoiceTypeModel(data: InsightsData): VoiceTypeCardModel {
   return {
     brand: 'VoiceDesk',
-    kicker: 'YOUR VOICE TYPE',
-    typeName: voiceTypeName(data),
+    kicker: 'YOUR MILESTONE',
+    typeName: voiceTypeName(data.totalWords),
     stats: [
       { label: 'Words dictated', value: data.totalWords.toLocaleString() },
       { label: 'Time saved', value: formatDuration(data.timeSavedSeconds) },
