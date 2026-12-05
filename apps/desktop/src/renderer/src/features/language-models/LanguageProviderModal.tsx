@@ -312,8 +312,10 @@ export function LanguageProviderModal({
         ? fallbackOptions.find((item) => item.id === selectedFallback)?.name
         : undefined
       const toastMsg =
-        result.message ??
-        (isActiveProvider && fallbackName ? `Switched to ${fallbackName}` : null)
+        result.message ||
+        (isActiveProvider && fallbackName
+          ? `Switched to ${fallbackName}`
+          : `Disconnected ${displayName}`)
       onDisconnected(result.status, toastMsg)
       onClose()
     } catch (err) {
