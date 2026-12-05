@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import type { FormEvent, JSX } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent, JSX, KeyboardEvent } from 'react'
 import { PlusIcon, TrashIcon } from '../../components/dashboard-icons'
 import { ChevronDownIcon, LockIcon, LockOpenIcon, UserRoundIcon } from './icons'
 import { PREFERENCES_STRINGS, PreferencesFileEditor } from './PreferencesFileEditor'
@@ -35,13 +35,110 @@ export function AboutYouSection({
   const [isMemoriesExpanded, setIsMemoriesExpanded] = useState(false)
   const [isAddingMemory, setIsAddingMemory] = useState(false)
   const [newMemoryFact, setNewMemoryFact] = useState('')
+  const [firstNameDraft, setFirstNameDraft] = useState(profile.firstName)
+  const [lastNameDraft, setLastNameDraft] = useState(profile.lastName)
+
+  const focusedFieldRef = useRef<'firstName' | 'lastName' | null>(null)
+  const focusStartFirstRef = useRef(profile.firstName)
+  const focusStartLastRef = useRef(profile.lastName)
+  const committedProfileRef = useRef({
+    firstName: profile.firstName,
+    lastName: profile.lastName
+  })
+
+  useEffect(() => {
+    committedProfileRef.current.firstName = profile.firstName
+    if (focusedFieldRef.current !== 'firstName') {
+      setFirstNameDraft(profile.firstName)
+      focusStartFirstRef.current = profile.firstName
+    }
+  }, [profile.firstName])
+
+  useEffect(() => {
+    committedProfileRef.current.lastName = profile.lastName
+    if (focusedFieldRef.current !== 'lastName') {
+      setLastNameDraft(profile.lastName)
+      focusStartLastRef.current = profile.lastName
+    }
+  }, [profile.lastName])
+
+  const commitProfile = (rawFirst: string, rawLast: string): void => {
+    const nextFirst = rawFirst.trim()
+    const nextLast = rawLast.trim()
+    setFirstNameDraft(nextFirst)
+    setLastNameDraft(nextLast)
+    focusStartFirstRef.current = nextFirst
+    focusStartLastRef.current = nextLast
+
+    if (
+      nextFirst === committedProfileRef.current.firstName &&
+      nextLast === committedProfileRef.current.lastName
+    ) {
+      return
+    }
+
+    committedProfileRef.current = {
+      firstName: nextFirst,
+      lastName: nextLast
+    }
+    onUpdateProfile({
+      ...profile,
+      firstName: nextFirst,
+      lastName: nextLast
+    })
+  }
+
+  const handleNameBlur = (field: 'firstName' | 'lastName'): void => {
+    if (focusedFieldRef.current === field) {
+      focusedFieldRef.current = null
+    }
+    if (field === 'firstName' && firstNameDraft === focusStartFirstRef.current) {
+      setFirstNameDraft(profile.firstName)
+      focusStartFirstRef.current = profile.firstName
+      commitProfile(profile.firstName, lastNameDraft)
+      return
+    }
+    if (field === 'lastName' && lastNameDraft === focusStartLastRef.current) {
+      setLastNameDraft(profile.lastName)
+      focusStartLastRef.current = profile.lastName
+      commitProfile(firstNameDraft, profile.lastName)
+      return
+    }
+    commitProfile(firstNameDraft, lastNameDraft)
+  }
+
+  const handleNameKeyDown = (
+    event: KeyboardEvent<HTMLInputElement>,
+    field: 'firstName' | 'lastName'
+  ): void => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (focusedFieldRef.current === field) {
+        focusedFieldRef.current = null
+      }
+      commitProfile(firstNameDraft, lastNameDraft)
+      event.currentTarget.blur?.()
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      if (focusedFieldRef.current === field) {
+        focusedFieldRef.current = null
+      }
+      setFirstNameDraft(profile.firstName)
+      setLastNameDraft(profile.lastName)
+      focusStartFirstRef.current = profile.firstName
+      focusStartLastRef.current = profile.lastName
+      event.currentTarget.blur?.()
+    }
+  }
 
   const resolvedPreferencesMd =
     preferencesMd !== undefined ? preferencesMd : (profile.preferencesMd ?? '')
   const hasPreferencesFile = resolvedPreferencesMd !== null
-  const hasPrevious = Boolean(
-    previousPreferencesMd || profile.hasPreviousPreferences
-  )
+  const hasPrevious =
+    (previousPreferencesMd !== undefined && previousPreferencesMd !== null) ||
+    Boolean(profile.hasPreviousPreferences)
 
   const handleSaveMemory = (e: FormEvent): void => {
     e.preventDefault()
@@ -76,10 +173,14 @@ export function AboutYouSection({
       <div className="agent-name-row">
         <input
           type="text"
-          value={profile.firstName}
-          onChange={(e) =>
-            onUpdateProfile({ ...profile, firstName: e.target.value })
-          }
+          value={firstNameDraft}
+          onFocus={() => {
+            focusedFieldRef.current = 'firstName'
+            focusStartFirstRef.current = firstNameDraft
+          }}
+          onChange={(e) => setFirstNameDraft(e.target.value)}
+          onBlur={() => handleNameBlur('firstName')}
+          onKeyDown={(e) => handleNameKeyDown(e, 'firstName')}
           placeholder="First name"
           aria-label="First name"
           className="agent-name-input"
@@ -87,10 +188,14 @@ export function AboutYouSection({
 
         <input
           type="text"
-          value={profile.lastName}
-          onChange={(e) =>
-            onUpdateProfile({ ...profile, lastName: e.target.value })
-          }
+          value={lastNameDraft}
+          onFocus={() => {
+            focusedFieldRef.current = 'lastName'
+            focusStartLastRef.current = lastNameDraft
+          }}
+          onChange={(e) => setLastNameDraft(e.target.value)}
+          onBlur={() => handleNameBlur('lastName')}
+          onKeyDown={(e) => handleNameKeyDown(e, 'lastName')}
           placeholder="Last name"
           aria-label="Last name"
           className="agent-name-input"
