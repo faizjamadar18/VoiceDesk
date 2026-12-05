@@ -12,11 +12,14 @@
  * HTTP layer, because that is where the raw body is available.
  */
 
+import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import {
   getDefaultLanguageModel,
   type ActionResponse,
+  type AgentContactEvidence,
+  type AgentMemoryContext,
   type HistoryRecord,
   type IntegrationConnectResult,
   type IntegrationDisconnectResult,
@@ -117,6 +120,13 @@ export class AssistantHttpError extends Error {
 
 export type TranscriberFactory = (provider: string) => Transcriber
 
+export interface AgentTurnCompletedEvent {
+  sessionId: string
+  transcript: string
+  responseText: string
+  contactEvidence?: AgentContactEvidence[]
+}
+
 export interface AssistantServiceOptions {
   transcriberFactory?: TranscriberFactory
   actionExecutor?: ActionExecutor
@@ -155,6 +165,10 @@ export interface AssistantServiceOptions {
   allowEnvFallback?: boolean
   /** Optional fetch implementation for dynamically created language/vision clients. */
   groqFetch?: FetchLike
+  /** Dynamic Agent Mode user identity & preferences markdown resolver. */
+  getMemoryContext?: () => AgentMemoryContext | null
+  /** Fire-and-forget callback invoked after an Agent Mode turn completes cleanly. */
+  onAgentTurnCompleted?: (turn: AgentTurnCompletedEvent) => void | Promise<void>
 }
 
 export interface HealthResponse {
@@ -297,6 +311,10 @@ export class AssistantService {
   private readonly recentContext: () => ChatTurn[]
   private readonly dynamicMode: boolean
   private cachedDynamic: { key: string; client: LlmClient; planner: Planner } | null = null
+  private readonly pendingTurnMeta = new Map<
+    string,
+    { transcript: string; display: string | null }
+  >()
   private readonly planner: Planner
   private readonly client: LlmClient | null
   readonly plannerProvider: string
@@ -356,12 +374,15 @@ export class AssistantService {
         this.registry,
         this.clock,
         this.recentContext,
-        options.client
+        options.client,
+        options.getMemoryContext
       )
       this.client =
         options.client ??
         extractLlmClient(this.planner) ??
-        (groqKeyPresent() ? resilientFromEnv() : null)
+        (groqKeyPresent()
+          ? resilientFromEnv({ getMemoryContext: options.getMemoryContext })
+          : null)
       this.plannerProvider = plannerProvider(this.planner)
     }
   }
@@ -468,13 +489,21 @@ export class AssistantService {
     }
 
     if (directive.kind === 'answer') {
-      return actionResponse({
+      const response = actionResponse({
         status: 'ok',
         action: 'answer',
         message: directive.message,
         spokenResponse: directive.message,
         dryRun
       })
+      if (transcript.trim()) {
+        this.emitAgentTurnCompleted({
+          sessionId: randomUUID(),
+          transcript: transcript.trim(),
+          responseText: (response.spokenResponse || response.message || '').trim()
+        })
+      }
+      return response
     }
 
     if (directive.kind === 'screen') {
@@ -515,11 +544,30 @@ export class AssistantService {
     const context = this.toolContext(dryRun, transcript, selectedText)
     const prepared = await prepareTool(tool, call.arguments, context)
     if (prepared.outcome !== null && prepared.outcome !== undefined) {
-      return outcomeResponse(prepared.outcome, dryRun)
+      const response = outcomeResponse(prepared.outcome, dryRun)
+      if (response.status === 'ok' && transcript.trim()) {
+        const contactEvidence = extractContactEvidence(
+          spec.name,
+          prepared.arguments,
+          prepared.outcome,
+          prepared.display
+        )
+        this.emitAgentTurnCompleted({
+          sessionId: randomUUID(),
+          transcript: transcript.trim(),
+          responseText: (response.spokenResponse || response.message || '').trim(),
+          ...(contactEvidence.length > 0 ? { contactEvidence } : {})
+        })
+      }
+      return response
     }
 
     if (spec.requiresConfirmation && !dryRun) {
       const planId = this.pending.create(spec.name, prepared.arguments)
+      this.rememberPendingMeta(planId, {
+        transcript,
+        display: prepared.display ?? null
+      })
       const message = prepared.message || pendingMessage(label)
       return actionResponse({
         status: 'pending',
@@ -563,7 +611,22 @@ export class AssistantService {
       planId = this.pending.create(spec.name, prepared.arguments)
       this.pending.markDone(planId, finalOutcome)
     }
-    return outcomeResponse(finalOutcome, dryRun, planId)
+    const response = outcomeResponse(finalOutcome, dryRun, planId)
+    if (response.status === 'ok' && transcript.trim()) {
+      const contactEvidence = extractContactEvidence(
+        spec.name,
+        prepared.arguments,
+        finalOutcome,
+        prepared.display
+      )
+      this.emitAgentTurnCompleted({
+        sessionId: randomUUID(),
+        transcript: transcript.trim(),
+        responseText: (response.spokenResponse || response.message || '').trim(),
+        ...(contactEvidence.length > 0 ? { contactEvidence } : {})
+      })
+    }
+    return response
   }
 
   async confirm(
@@ -577,6 +640,7 @@ export class AssistantService {
     }
 
     if (!approved) {
+      this.pendingTurnMeta.delete(planId)
       this.pending.cancel(planId)
       return actionResponse({ status: 'cancelled', action: 'none', message: 'Cancelled.' })
     }
@@ -586,13 +650,16 @@ export class AssistantService {
       throw new AssistantHttpError(404, 'Unknown tool for plan.')
     }
 
+    let executedNow = false
+    let appliedArgs = record.arguments
     if (record.state !== 'done') {
+      executedNow = true
       const context = this.toolContext(false)
-      const applied =
+      appliedArgs =
         tool.applyEdits && edits !== undefined
           ? tool.applyEdits(record.arguments, edits)
           : record.arguments
-      const outcome = await runTool(this.registry, record.tool, applied, context)
+      const outcome = await runTool(this.registry, record.tool, appliedArgs, context)
       this.pending.markDone(planId, outcome)
     }
 
@@ -601,7 +668,7 @@ export class AssistantService {
     if (outcome === null || outcome === undefined) {
       throw new AssistantHttpError(409, 'Plan has no result.')
     }
-    return actionResponse({
+    const response = actionResponse({
       status: outcome.status as ActionResponse['status'],
       action: tool.spec.actionLabel || tool.spec.name,
       message: outcome.message,
@@ -612,6 +679,25 @@ export class AssistantService {
       canUndo: outcome.status === 'ok' && Boolean(tool.spec.undo),
       target: outcome.target ?? null
     })
+    if (executedNow) {
+      const meta = this.pendingTurnMeta.get(planId)
+      this.pendingTurnMeta.delete(planId)
+      if (response.status === 'ok' && meta && meta.transcript.trim()) {
+        const contactEvidence = extractContactEvidence(
+          record.tool,
+          appliedArgs,
+          outcome,
+          meta.display
+        )
+        this.emitAgentTurnCompleted({
+          sessionId: `confirm:${planId}`,
+          transcript: meta.transcript.trim(),
+          responseText: (response.spokenResponse || response.message || '').trim(),
+          ...(contactEvidence.length > 0 ? { contactEvidence } : {})
+        })
+      }
+    }
+    return response
   }
 
   async undo(planId: string): Promise<ActionResponse> {
@@ -666,11 +752,14 @@ export class AssistantService {
             },
             {
               fetch: this.options.groqFetch,
-              onLearnedTextOnly: this.options.onLearnedTextOnly
+              onLearnedTextOnly: this.options.onLearnedTextOnly,
+              getMemoryContext: this.options.getMemoryContext
             }
           )
         } else {
-          resolvedVision = GroqVisionClient.fromEnv()
+          resolvedVision = GroqVisionClient.fromEnv({
+            getMemoryContext: this.options.getMemoryContext
+          })
         }
       }
       answer = await resolvedVision.answer({
@@ -719,6 +808,13 @@ export class AssistantService {
     })
     if (saved) {
       this.options.onHistoryRecorded?.(saved)
+    }
+    if (input.question.trim()) {
+      this.emitAgentTurnCompleted({
+        sessionId: randomUUID(),
+        transcript: input.question.trim(),
+        responseText: cleaned
+      })
     }
     const latencyMs = Math.max(0, Math.floor(performance.now() - started))
     return {
@@ -1023,7 +1119,8 @@ export class AssistantService {
       model,
       ...(baseUrl ? { baseUrl } : {}),
       fetch: this.options.groqFetch,
-      promptClock: this.clock
+      promptClock: this.clock,
+      getMemoryContext: this.options.getMemoryContext
     })
     const planner = new FallbackPlanner(
       new GroqPlanner(this.registry, client, this.recentContext),
@@ -1108,6 +1205,28 @@ export class AssistantService {
       return null
     }
   }
+
+  private rememberPendingMeta(
+    planId: string,
+    meta: { transcript: string; display: string | null }
+  ): void {
+    this.pendingTurnMeta.set(planId, meta)
+    while (this.pendingTurnMeta.size > 200) {
+      const oldest = this.pendingTurnMeta.keys().next().value
+      if (oldest === undefined) break
+      this.pendingTurnMeta.delete(oldest)
+    }
+  }
+
+  private emitAgentTurnCompleted(turn: AgentTurnCompletedEvent): void {
+    const callback = this.options.onAgentTurnCompleted
+    if (!callback) return
+    try {
+      void Promise.resolve(callback(turn)).catch(() => undefined)
+    } catch {
+      // Auto-learning callbacks must never disrupt AssistantService responses.
+    }
+  }
 }
 
 function isCustomProvider(provider: string | undefined): boolean {
@@ -1151,13 +1270,14 @@ function buildPlanner(
   registry: ToolRegistry,
   clock: () => Date,
   recentContext: () => ChatTurn[],
-  injectedClient?: LlmClient
+  injectedClient?: LlmClient,
+  getMemoryContext?: () => AgentMemoryContext | null
 ): Planner {
   if (injected !== undefined) {
     return injected
   }
   if (injectedClient !== undefined || groqKeyPresent()) {
-    const client = injectedClient ?? resilientFromEnv()
+    const client = injectedClient ?? resilientFromEnv({ getMemoryContext })
     return new FallbackPlanner(
       new GroqPlanner(registry, client, recentContext),
       new RulePlanner(clock)
@@ -1259,6 +1379,273 @@ function outcomeResponse(
     card: outcome.card ?? null,
     spokenResponse: outcome.spokenResponse || outcome.message
   })
+}
+
+const CONTACT_EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
+const SLACK_CHANNEL_ID_PATTERN = /^[CG][A-Z0-9]{6,}$/
+const CONTACT_SECRET_PATTERN =
+  /^(?:sk-|gsk_|xox[a-z]-|AIza|ghp_|gho_|Bearer\s)|\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]/i
+
+function nonEmptyString(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : null
+}
+
+function isUnsafeEvidenceValue(value: string): boolean {
+  return (
+    value.length > 160 ||
+    value.includes('\n') ||
+    value.includes('\r') ||
+    CONTACT_SECRET_PATTERN.test(value)
+  )
+}
+
+function parseEmailAddressParts(raw: string): { name: string; email: string } | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const angled = /^(.*?)<([^<>]+)>/.exec(trimmed)
+  if (angled) {
+    const email = angled[2].trim().toLowerCase()
+    if (!CONTACT_EMAIL_PATTERN.test(email)) return null
+    const name = angled[1].replace(/"/g, ' ').replace(/\s+/g, ' ').trim()
+    return { name: name || email, email }
+  }
+  const lowered = trimmed.toLowerCase()
+  if (!CONTACT_EMAIL_PATTERN.test(lowered)) return null
+  return { name: lowered, email: lowered }
+}
+
+function splitContactList(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw
+      .filter((entry): entry is string => typeof entry === 'string')
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+  }
+  if (typeof raw === 'string') {
+    return raw
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+  }
+  return []
+}
+
+/**
+ * Extract safe contact/channel metadata (names, emails, handles, channels)
+ * from completed tool calls while strictly excluding message bodies and secrets.
+ */
+export function extractContactEvidence(
+  toolName: string,
+  args: Record<string, unknown>,
+  outcome?: ToolOutcome | null,
+  preparedDisplay?: string | null
+): AgentContactEvidence[] {
+  const results: AgentContactEvidence[] = []
+  const seen = new Set<string>()
+
+  const push = (entry: {
+    platform: string
+    name: string
+    kind?: string
+    detail?: string
+  }): void => {
+    const platform = entry.platform.trim()
+    const name = entry.name.trim()
+    const kind = entry.kind?.trim()
+    const detail = entry.detail?.trim()
+    if (!platform || !name) return
+    if (
+      isUnsafeEvidenceValue(platform) ||
+      isUnsafeEvidenceValue(name) ||
+      (kind ? isUnsafeEvidenceValue(kind) : false) ||
+      (detail ? isUnsafeEvidenceValue(detail) : false)
+    ) {
+      return
+    }
+    const key = `${platform.toLowerCase()}\0${name.toLowerCase()}\0${kind?.toLowerCase() ?? ''}\0${detail?.toLowerCase() ?? ''}`
+    if (seen.has(key)) return
+    seen.add(key)
+    results.push({
+      platform,
+      name,
+      ...(kind ? { kind } : {}),
+      ...(detail ? { detail } : {})
+    })
+  }
+
+  if (Array.isArray(outcome?.contactEvidence)) {
+    for (const item of outcome.contactEvidence) {
+      if (item && typeof item.platform === 'string' && typeof item.name === 'string') {
+        push({
+          platform: item.platform,
+          name: item.name,
+          kind: typeof item.kind === 'string' ? item.kind : undefined,
+          detail: typeof item.detail === 'string' ? item.detail : undefined
+        })
+      }
+    }
+  }
+
+  if (
+    toolName === 'gmail_send_email' ||
+    toolName === 'gmail_create_draft' ||
+    toolName === 'gmail_reply_email' ||
+    toolName === 'gmail_read_email'
+  ) {
+    const recipientEmailRaw = nonEmptyString(args['recipient_email'])
+    const recipientRaw = nonEmptyString(args['recipient'])
+    const displayRaw = nonEmptyString(preparedDisplay)
+    const parsedDisplay = displayRaw ? parseEmailAddressParts(displayRaw) : null
+    const parsedRecipient =
+      recipientRaw && !recipientRaw.includes(',')
+        ? parseEmailAddressParts(recipientRaw)
+        : null
+    const parsedRecipientEmail = recipientEmailRaw
+      ? parseEmailAddressParts(recipientEmailRaw)
+      : null
+
+    if (parsedRecipientEmail) {
+      const displayName =
+        parsedRecipient && parsedRecipient.name !== parsedRecipient.email
+          ? parsedRecipient.name
+          : parsedDisplay &&
+              parsedDisplay.email === parsedRecipientEmail.email &&
+              parsedDisplay.name !== parsedDisplay.email
+            ? parsedDisplay.name
+            : recipientRaw && !recipientRaw.includes(',') && !CONTACT_EMAIL_PATTERN.test(recipientRaw)
+              ? recipientRaw
+              : parsedRecipientEmail.email
+      push({
+        platform: 'Gmail',
+        name: displayName,
+        kind: 'person',
+        detail: parsedRecipientEmail.email
+      })
+    } else if (parsedRecipient) {
+      push({
+        platform: 'Gmail',
+        name: parsedRecipient.name,
+        kind: 'person',
+        detail: parsedRecipient.email
+      })
+    } else if (parsedDisplay) {
+      push({
+        platform: 'Gmail',
+        name: parsedDisplay.name,
+        kind: 'person',
+        detail: parsedDisplay.email
+      })
+    }
+
+    for (const toEntry of splitContactList(args['to'])) {
+      const parsed = parseEmailAddressParts(toEntry)
+      if (parsed) {
+        push({ platform: 'Gmail', name: parsed.name, kind: 'person', detail: parsed.email })
+      }
+    }
+
+    for (const ccEntry of splitContactList(args['cc'])) {
+      const parsed = parseEmailAddressParts(ccEntry)
+      if (parsed) {
+        push({ platform: 'Gmail', name: parsed.name, kind: 'person', detail: parsed.email })
+      }
+    }
+
+    const senderEmailRaw = nonEmptyString(args['sender_email'])
+    const senderRaw = nonEmptyString(args['sender'])
+    const parsedSender = senderRaw ? parseEmailAddressParts(senderRaw) : null
+    const parsedSenderEmail = senderEmailRaw ? parseEmailAddressParts(senderEmailRaw) : null
+    if (parsedSenderEmail) {
+      const senderName =
+        senderRaw && !CONTACT_EMAIL_PATTERN.test(senderRaw)
+          ? senderRaw
+          : parsedSenderEmail.email
+      push({
+        platform: 'Gmail',
+        name: senderName,
+        kind: 'person',
+        detail: parsedSenderEmail.email
+      })
+    } else if (parsedSender) {
+      push({
+        platform: 'Gmail',
+        name: parsedSender.name,
+        kind: 'person',
+        detail: parsedSender.email
+      })
+    }
+  } else if (toolName.startsWith('slack_') && toolName !== 'slack_reminder') {
+    if (results.length === 0) {
+      const channelId =
+        nonEmptyString(args['channel']) ?? nonEmptyString(outcome?.target)
+      const targetLabel =
+        nonEmptyString(args['target_label']) ??
+        nonEmptyString(args['channel_name'])
+      const recipient =
+        nonEmptyString(args['recipient']) ?? nonEmptyString(args['target'])
+      const handle =
+        nonEmptyString(args['target_handle']) ?? nonEmptyString(args['handle'])
+      const email =
+        nonEmptyString(args['target_email']) ?? nonEmptyString(args['email'])
+
+      const label =
+        targetLabel ?? recipient ?? nonEmptyString(preparedDisplay) ?? channelId
+      if (label) {
+        const isChannel =
+          label.startsWith('#') ||
+          Boolean(channelId && SLACK_CHANNEL_ID_PATTERN.test(channelId))
+        if (isChannel) {
+          const channelName =
+            label.startsWith('#') || SLACK_CHANNEL_ID_PATTERN.test(label)
+              ? label
+              : `#${label}`
+          push({
+            platform: 'Slack',
+            name: channelName,
+            kind: 'channel',
+            ...(channelId ? { detail: channelId } : {})
+          })
+        } else {
+          const formattedHandle = handle ? `@${handle.replace(/^@/, '')}` : ''
+          const detail =
+            email || formattedHandle || (channelId && channelId !== label ? channelId : '')
+          push({
+            platform: 'Slack',
+            name: label,
+            kind: 'person',
+            ...(detail ? { detail } : {})
+          })
+        }
+      }
+    }
+  } else if (toolName === 'calendar_create_event' || toolName === 'calendar_move_event') {
+    for (const attendee of splitContactList(args['attendees'])) {
+      const parsed = parseEmailAddressParts(attendee)
+      if (parsed) {
+        push({
+          platform: 'Google Calendar',
+          name: parsed.name,
+          kind: 'person',
+          detail: parsed.email
+        })
+      }
+    }
+  } else if (toolName === 'drive_share_file') {
+    const emailRaw = nonEmptyString(args['email'])
+    const parsed = emailRaw ? parseEmailAddressParts(emailRaw) : null
+    if (parsed) {
+      push({
+        platform: 'Google Drive',
+        name: parsed.name,
+        kind: 'person',
+        detail: parsed.email
+      })
+    }
+  }
+
+  return results
 }
 
 // -- Image and audio validation ----------------------------------------
