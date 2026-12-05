@@ -1,0 +1,356 @@
+/* Closing CTA — "Speak into your apps."
+   Recreated 1:1 from the Aqua Voice closing band. All selectors are scoped to
+   .vd-closing so nothing else on the page inherits these styles. */
+
+@font-face {
+  font-family: "VD Inter Display";
+  src: url("/aqua/fonts/InterDisplay-Latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "VD Geist";
+  src: url("/aqua/fonts/Geist-Latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+.vd-closing {
+  --vd-poster: min(120px, (100vw - 48px) / 8.1, 6.4vw + 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow-x: clip;
+  padding: 128px 0;
+  background: transparent;
+  color: #090b0c;
+  font-family: "VD Geist", ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: auto;
+}
+
+.vd-closing__inner {
+  display: flex;
+  width: 100%;
+  max-width: 1248px;
+  flex-direction: column;
+  align-items: center;
+  gap: 32px;
+  padding: 0 24px;
+}
+
+.vd-closing__title {
+  margin: -0.125em 0 8px;
+  color: #090b0c;
+  font-family: "VD Inter Display", ui-sans-serif, system-ui, sans-serif;
+  font-size: var(--vd-poster);
+  font-weight: 400;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  text-align: center;
+  font-feature-settings: normal;
+}
+
+.vd-closing__title > span {
+  display: block;
+  white-space: nowrap;
+}
+
+.vd-closing__title > span:last-child {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- Instant pill (orb + live bars) ---------- */
+
+.vd-pill {
+  position: relative;
+  display: inline-block;
+  height: 0.8em;
+  margin-inline: 0.08em;
+  vertical-align: -0.13em;
+  aspect-ratio: 61.5 / 25;
+}
+
+.vd-pill__inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  line-height: normal;
+  letter-spacing: normal;
+  white-space: nowrap;
+  zoom: calc(0.8em / 25px);
+}
+
+.vd-pill__surface {
+  position: relative;
+  display: block;
+  width: 61.5px;
+  height: 25px;
+  overflow: clip;
+  isolation: isolate;
+  border-radius: 9999px;
+  box-shadow: 0 5px 9px rgb(0 0 0 / 18%);
+}
+
+.vd-pill__surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -3;
+  background: rgb(255 255 255 / 5%);
+  backdrop-filter: blur(5px) saturate(1.3) brightness(0.833333) contrast(0.9);
+}
+
+.vd-pill__surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(180deg, #000, rgb(0 0 0 / 90%) 20.194%, rgb(0 0 0 / 0));
+  box-shadow: none;
+}
+
+.vd-pill__content {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 9999px;
+}
+
+.vd-pill__content::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 -0.75px 0.5px rgb(255 255 255 / 64%),
+    inset 0 -2px 4px rgb(255 255 255 / 20%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 40%, #000);
+  mask-image: linear-gradient(180deg, transparent 40%, #000);
+}
+
+.vd-bars {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.vd-bar {
+  width: 3px;
+  height: 3.8px;
+  border-radius: 1.5px;
+  opacity: 0.68;
+  background-color: rgb(255 255 255 / 75%);
+  background-image: linear-gradient(180deg, rgb(180 180 180 / 90%) 0%, rgb(255 255 255 / 75%) 100%);
+  box-shadow: 0 0 1.5px rgb(200 200 200 / 25%);
+}
+
+/* ---------- App icon capsule ---------- */
+
+.vd-capsule {
+  display: inline-flex;
+  width: 2.1em;
+  height: 0.8em;
+  margin-inline: 0.08em;
+  align-items: center;
+  justify-content: center;
+  gap: 0.075em;
+  border-radius: 999px;
+  background: #f0f0f0;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 7%);
+  vertical-align: -0.04em;
+}
+
+.vd-tile {
+  position: relative;
+  width: 0.5em;
+  height: 0.5em;
+}
+
+.vd-tile img {
+  position: absolute;
+  top: calc(-100% * 100 / 824);
+  left: calc(-100% * 100 / 824);
+  width: calc(100% * 1024 / 824);
+  max-width: none;
+  height: calc(100% * 1024 / 824);
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.vd-tile img[data-shown] {
+  opacity: 1;
+}
+
+/* ---------- Blue glass CTA ---------- */
+
+.vd-cta {
+  --glass-k: 0.85;
+  --glass-overlay: transparent;
+  --glass-fill:
+    radial-gradient(ellipse 65% 105% at 50% 78%, #54a7fa 0%, rgb(84 167 250 / 78%) 28%, rgb(84 167 250 / 24%) 46%, rgb(84 167 250 / 0%) 70%),
+    linear-gradient(180deg, #6bb5ff, #4992ff 35%, #3d8bef 70%, #469bfc);
+  --glass-foreground: #fff;
+  --glass-edge: rgb(36 109 190 / 55%);
+  --glass-hover: rgb(255 255 255 / 5%);
+  --glass-active: rgb(10 40 110 / 10%);
+  --glass-shade: inset 0 0 0 transparent;
+  --glass-inner: inset 0 0 0 transparent;
+  --glass-drop:
+    0 0.5px 1px rgb(20 70 140 / 30%),
+    0 1px 2px rgb(32 90 160 / 14%),
+    0 calc(3px * var(--glass-k)) calc(6px * var(--glass-k)) calc(-1px * var(--glass-k)) rgb(53 126 235 / 36%);
+  --glass-drop-hover:
+    0 0.5px 1px rgb(20 70 140 / 32%),
+    0 2px 3px rgb(32 90 160 / 16%),
+    0 calc(4px * var(--glass-k)) calc(8px * var(--glass-k)) calc(-1px * var(--glass-k)) rgb(53 126 235 / 34%);
+  --glass-drop-press:
+    0 0 0 0.5px rgb(30 28 24 / 22%),
+    0 calc(-1px * var(--glass-k)) calc(1.5px * var(--glass-k)) rgb(30 28 24 / 16%),
+    0 1px 0 rgb(255 255 255 / 80%);
+  --glass-orb-rim: linear-gradient(
+    180deg,
+    #d8f0ff,
+    rgb(174 215 253 / 48%) 17%,
+    rgb(133 189 250 / 17%) 33%,
+    rgb(91 164 248 / 7%) 50%,
+    rgb(132 190 250 / 17%) 67%,
+    rgb(174 215 253 / 48%) 83%,
+    #d7f1ff
+  );
+  --glass-cast-color: rgb(14 52 128 / 26%);
+  --glass-cast: inset 0 0 0 transparent, inset 0 0 0 transparent;
+
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  box-sizing: border-box;
+  height: 48px;
+  min-height: 48px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 24px;
+  border: 0;
+  border-radius: 9999px;
+  background-image: linear-gradient(var(--glass-overlay), var(--glass-overlay)), var(--glass-fill);
+  color: var(--glass-foreground);
+  font-family: "VD Geist", ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: normal;
+  font-feature-settings: normal;
+  white-space: nowrap;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  translate: 0;
+  box-shadow:
+    inset 0 0 0 0.5px var(--glass-edge),
+    var(--glass-shade),
+    var(--glass-inner),
+    var(--glass-drop);
+  transition:
+    translate 0.16s cubic-bezier(0.2, 0.8, 0.3, 1),
+    box-shadow 0.16s cubic-bezier(0.2, 0.8, 0.3, 1),
+    color 0.18s ease-out,
+    --glass-overlay 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.vd-cta::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset: 0;
+  padding: calc(0.5px + 2px * var(--glass-k));
+  border-radius: inherit;
+  background-color: #4992ff;
+  background-image:
+    linear-gradient(var(--glass-overlay), var(--glass-overlay)),
+    var(--glass-fill),
+    var(--glass-orb-rim);
+  background-origin: padding-box;
+  background-clip: content-box, content-box, content-box, padding-box, padding-box, padding-box, padding-box;
+  box-shadow: inset 0 0 0 0.5px var(--glass-edge);
+}
+
+.vd-cta svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  pointer-events: none;
+}
+
+.vd-cta__fit {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.vd-cta__fit > * {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vd-cta__sizer {
+  visibility: hidden;
+}
+
+.vd-cta:hover {
+  --glass-overlay: var(--glass-hover);
+  --glass-drop: var(--glass-drop-hover);
+}
+
+.vd-cta:active {
+  translate: 0 calc(2px * var(--glass-k));
+  --glass-overlay: var(--glass-active);
+  --glass-drop: var(--glass-drop-press);
+  --glass-cast: inset 0 calc(2px * var(--glass-k)) calc(3px * var(--glass-k)) color-mix(in srgb, var(--glass-cast-color) 72%, transparent),
+    inset 0 calc(-1px * var(--glass-k)) calc(2px * var(--glass-k)) color-mix(in srgb, var(--glass-cast-color) 25%, transparent);
+  transition-duration: 60ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.vd-cta:focus-visible {
+  outline: 2px solid #2f6fc9;
+  outline-offset: 3px;
+}
+
+@media (max-width: 767px) {
+  .vd-closing {
+    padding: 64px 0;
+  }
+}
+
+@media (max-width: 639px) {
+  .vd-closing__inner {
+    gap: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vd-tile img {
+    transition: none;
+  }
+
+  .vd-cta {
+    transition: none;
+  }
+}
