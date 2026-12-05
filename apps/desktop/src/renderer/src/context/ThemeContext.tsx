@@ -4,34 +4,37 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState
 } from 'react'
 import type { JSX, ReactNode } from 'react'
+import {
+  normalizeAppearanceTheme,
+  type AppearanceTheme,
+  type EffectiveTheme
+} from '../../../shared/types'
 
-export type Theme = 'system' | 'light' | 'dark'
+export type Theme = AppearanceTheme
+export { normalizeAppearanceTheme }
 
 export interface ThemeContextValue {
   theme: Theme
-  systemTheme: 'light' | 'dark'
+  systemTheme: EffectiveTheme
   isDarkMode: boolean
   setTheme: (theme: Theme) => void
 }
 
 export const THEME_STORAGE_KEY = 'voiceos_appearance_theme'
 
-export function normalizeAppearanceTheme(value: unknown): Theme {
-  return value === 'light' || value === 'dark' ? value : 'system'
-}
-
 export function resolveIsDarkMode(theme: Theme, systemPrefersDark: boolean): boolean {
   return theme === 'system' ? systemPrefersDark : theme === 'dark'
 }
 
-export function resolveEffectiveTheme(theme: Theme, systemPrefersDark: boolean): 'light' | 'dark' {
+export function resolveEffectiveTheme(theme: Theme, systemPrefersDark: boolean): EffectiveTheme {
   return resolveIsDarkMode(theme, systemPrefersDark) ? 'dark' : 'light'
 }
 
-export function applyThemeToDocument(theme: 'light' | 'dark'): void {
+export function applyThemeToDocument(theme: EffectiveTheme): void {
   if (typeof document === 'undefined') return
   if (theme === 'dark') {
     document.documentElement.classList.add('dark')
@@ -49,7 +52,29 @@ export function getSystemPrefersDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
+function readStoredTheme(): Theme | null {
+  if (typeof localStorage === 'undefined') return null
+  try {
+    const stored = localStorage.getItem(THEME_STORAGE_KEY)
+    return stored ? normalizeAppearanceTheme(stored) : null
+  } catch {
+    return null
+  }
+}
+
+function writeStoredTheme(theme: Theme): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme)
+  } catch {
+    // Ignore localStorage write errors
+  }
+}
+
 const ThemeContext = createContext<ThemeContextValue | null>(null)
+const DocumentThemeOverrideContext = createContext<
+  ((id: symbol, override: EffectiveTheme) => () => void) | null
+>(null)
 
 export interface ThemeProviderProps {
   children: ReactNode
@@ -62,54 +87,128 @@ export function ThemeProvider({
 }: ThemeProviderProps): JSX.Element {
   const [theme, setThemeState] = useState<Theme>(() => {
     if (defaultTheme) return defaultTheme
-    if (typeof localStorage !== 'undefined') {
-      try {
-        const stored = localStorage.getItem(THEME_STORAGE_KEY)
-        if (stored) return normalizeAppearanceTheme(stored)
-      } catch {
-        // Ignore localStorage read errors
-      }
-    }
-    return 'system'
+    return readStoredTheme() ?? 'system'
   })
 
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(getSystemPrefersDark)
+  const [documentOverrides, setDocumentOverrides] = useState<
+    Array<{ id: symbol; theme: EffectiveTheme }>
+  >([])
+  const userChangedThemeRef = useRef(false)
 
-  // Listen to system media query changes
+  // Listen to Electron nativeTheme IPC and system media query changes
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return
+    let active = true
+    const cleanups: Array<() => void> = []
 
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    const update = (e: MediaQueryListEvent | MediaQueryList): void => {
-      setSystemPrefersDark(e.matches)
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+      const update = (e: MediaQueryListEvent | MediaQueryList): void => {
+        setSystemPrefersDark(e.matches)
+      }
+      setSystemPrefersDark(mediaQuery.matches)
+
+      if (mediaQuery.addEventListener) {
+        mediaQuery.addEventListener('change', update)
+        cleanups.push(() => mediaQuery.removeEventListener('change', update))
+      }
     }
 
-    setSystemPrefersDark(mediaQuery.matches)
-
-    if (mediaQuery.addEventListener) {
-      mediaQuery.addEventListener('change', update)
-      return () => mediaQuery.removeEventListener('change', update)
+    const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
+    if (kestrel?.getSystemTheme) {
+      void kestrel
+        .getSystemTheme()
+        .then((resolved) => {
+          if (active) {
+            setSystemPrefersDark(resolved === 'dark')
+          }
+        })
+        .catch(() => undefined)
     }
-    return undefined
+    if (kestrel?.onSystemThemeChanged) {
+      const unsubscribe = kestrel.onSystemThemeChanged((resolved) => {
+        setSystemPrefersDark(resolved === 'dark')
+      })
+      if (unsubscribe) cleanups.push(unsubscribe)
+    }
+
+    return () => {
+      active = false
+      for (const cleanup of cleanups) {
+        cleanup()
+      }
+    }
   }, [])
+
+  // Sync persisted appearanceTheme from main-process settings
+  useEffect(() => {
+    if (defaultTheme) return undefined
+    const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
+    if (!kestrel) return undefined
+
+    let active = true
+    if (kestrel.getSettings) {
+      void kestrel
+        .getSettings()
+        .then((loaded) => {
+          if (!active || userChangedThemeRef.current) return
+          if (loaded?.appearanceTheme !== undefined) {
+            const normalized = normalizeAppearanceTheme(loaded.appearanceTheme)
+            setThemeState(normalized)
+            writeStoredTheme(normalized)
+          }
+        })
+        .catch(() => undefined)
+    }
+
+    const unsubscribe = kestrel.onSettingsChanged?.((next) => {
+      if (next?.appearanceTheme !== undefined) {
+        const normalized = normalizeAppearanceTheme(next.appearanceTheme)
+        setThemeState(normalized)
+        writeStoredTheme(normalized)
+      }
+    })
+
+    return () => {
+      active = false
+      unsubscribe?.()
+    }
+  }, [defaultTheme])
 
   const isDarkMode = resolveIsDarkMode(theme, systemPrefersDark)
   const effectiveTheme = resolveEffectiveTheme(theme, systemPrefersDark)
 
-  // Apply theme class to document.documentElement
+  const registerDocumentOverride = useCallback(
+    (id: symbol, override: EffectiveTheme) => {
+      setDocumentOverrides((prev) => [
+        ...prev.filter((item) => item.id !== id),
+        { id, theme: override }
+      ])
+      return () => {
+        setDocumentOverrides((prev) => prev.filter((item) => item.id !== id))
+      }
+    },
+    []
+  )
+
+  const activeDocumentOverride =
+    documentOverrides.length > 0 ? documentOverrides[documentOverrides.length - 1].theme : null
+  const documentTheme = activeDocumentOverride ?? effectiveTheme
+
+  // Apply active theme class (or view override) to document.documentElement
   useEffect(() => {
-    applyThemeToDocument(effectiveTheme)
-  }, [effectiveTheme])
+    applyThemeToDocument(documentTheme)
+  }, [documentTheme])
 
   const setTheme = useCallback((newTheme: Theme) => {
     const normalized = normalizeAppearanceTheme(newTheme)
+    userChangedThemeRef.current = true
     setThemeState(normalized)
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.setItem(THEME_STORAGE_KEY, normalized)
-      } catch {
-        // Ignore localStorage write errors
-      }
+    writeStoredTheme(normalized)
+    if (typeof window !== 'undefined') {
+      void window.kestrel
+        ?.saveSettings?.({ appearanceTheme: normalized })
+        ?.catch(() => undefined)
     }
   }, [])
 
@@ -123,7 +222,31 @@ export function ThemeProvider({
     [theme, effectiveTheme, isDarkMode, setTheme]
   )
 
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
+  return (
+    <DocumentThemeOverrideContext.Provider value={registerDocumentOverride}>
+      <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
+    </DocumentThemeOverrideContext.Provider>
+  )
+}
+
+/**
+ * Temporarily force `document.documentElement` to `'light'` or `'dark'` while a
+ * view (such as Login or Onboarding) is mounted, restoring the active theme on unmount.
+ */
+export function useDocumentThemeOverride(override: EffectiveTheme | null): void {
+  const register = useContext(DocumentThemeOverrideContext)
+
+  useEffect(() => {
+    if (!override) return undefined
+    if (register) {
+      const id = Symbol('document-theme-override')
+      return register(id, override)
+    }
+    applyThemeToDocument(override)
+    return () => {
+      applyThemeToDocument(getSystemPrefersDark() ? 'dark' : 'light')
+    }
+  }, [override, register])
 }
 
 export function useTheme(): ThemeContextValue {
