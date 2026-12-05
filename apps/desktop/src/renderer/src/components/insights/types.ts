@@ -54,7 +54,7 @@ export interface VoiceTypeCardModel {
   stats: VoiceTypeStat[]
 }
 
-export interface PercentileBand {
-  topPercent: number
-  minSessions: number
+export interface MilestoneLevel {
+  level: number
+  minWords: number
 }
