@@ -7,18 +7,29 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HistoryRecord, NewHistoryRecord } from '../../shared/types'
+import type {
+  AgentContactEvidence,
+  AgentMemoryContext,
+  HistoryRecord,
+  NewHistoryRecord
+} from '../../shared/types'
 import type { SqliteHistoryStore } from '../history/sqlite-store'
 import {
   LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE,
   type ActiveLanguageModelConfig
 } from '../language-model-service'
 import { clearProviderLatches } from '../language-providers'
+import { createGmailTools } from './composio/gmail'
 import type { ComposioIntegration } from './composio/integration'
+import { createSlackTools } from './composio/slack'
 import type { ComposioStatus } from './composio/types'
 import { GroqPlanner, RulePlanner } from './planner'
 import { ToolRegistry } from './registry'
-import { AssistantService, emptyIntegrationsStatus } from './service'
+import {
+  AssistantService,
+  emptyIntegrationsStatus,
+  extractContactEvidence
+} from './service'
 import { EditTextTool } from './tools'
 import type {
   ChatTurn,
@@ -1279,5 +1290,471 @@ describe('AssistantService dynamic BYOK language model config', () => {
       })
     ).rejects.toMatchObject({ status: 400 })
     expect(fetchImpl.mock.calls.length).toBe(callsAfterLearned)
+  })
+})
+
+describe('AssistantService agent memory injection & turn completion', () => {
+  it('forwards getMemoryContext dynamically to both planner and askScreen vision client without invalidating cache', async () => {
+    const activeConfig: ActiveLanguageModelConfig = {
+      provider: 'openai',
+      apiKey: 'sk-test-memory',
+      model: 'gpt-5.4-nano',
+      visionModel: 'gpt-5.4-nano'
+    }
+    let memoryContext: AgentMemoryContext | null = {
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      preferencesMd: '## Preferences\n- Concise replies'
+    }
+    const seenSystemPrompts: string[] = []
+
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as {
+        messages: Array<{ role: string; content: string }>
+      }
+      seenSystemPrompts.push(body.messages.find((m) => m.role === 'system')?.content ?? '')
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'Answer from model.' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    })
+
+    const service = new AssistantService({
+      registry: new ToolRegistry(),
+      getLanguageModelConfig: () => activeConfig,
+      getMemoryContext: () => memoryContext,
+      groqFetch: fetchImpl as unknown as typeof fetch
+    })
+
+    await service.act('hello')
+    expect(seenSystemPrompts[0]).toContain('User name: Ada Lovelace')
+    expect(seenSystemPrompts[0]).toContain('Agent knowledge:\n## Preferences\n- Concise replies')
+
+    // Update memory in-place without changing model config -> next act & askScreen see new memory
+    memoryContext = {
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      preferencesMd: '## Goals\n- Finish compiler'
+    }
+    await service.act('next question')
+    expect(seenSystemPrompts[1]).toContain('User name: Grace Hopper')
+    expect(seenSystemPrompts[1]).toContain('Agent knowledge:\n## Goals\n- Finish compiler')
+
+    await service.askScreen({
+      question: 'what is on screen?',
+      imageBase64: PNG_BASE64,
+      marked: false
+    })
+    expect(seenSystemPrompts[2]).toContain('User name: Grace Hopper')
+    expect(seenSystemPrompts[2]).toContain('Agent knowledge:\n## Goals\n- Finish compiler')
+  })
+
+  it('fires onAgentTurnCompleted on completed act, confirm, and askScreen turns, and skips errors, pending confirmations, look_at_screen, and empty transcripts', async () => {
+    const completed: Array<{
+      sessionId: string
+      transcript: string
+      responseText: string
+      contactEvidence?: AgentContactEvidence[]
+    }> = []
+
+    const registry = new ToolRegistry()
+    registry.register(makeSpokenTool('current_time', 'It is 11:30 AM.'))
+    registry.register(makeWriteTool('drive_create_file', () => ({ arguments: { name: 'notes.txt' } })))
+    const failingWrite = makeWriteTool('drive_delete_file', () => ({ arguments: { file: 'x' } }))
+    failingWrite.run = () => ({
+      status: 'error',
+      action: 'delete a Google Drive file',
+      message: 'Failed to delete.'
+    })
+    registry.register(failingWrite)
+
+    let nextDirective: Awaited<ReturnType<Planner['plan']>> = {
+      kind: 'answer',
+      message: 'Hello there!'
+    }
+    const service = new AssistantService({
+      registry,
+      planner: { plan: async () => nextDirective },
+      visionClient: new FakeVision('Screen shows an editor.'),
+      onAgentTurnCompleted: async (turn) => {
+        completed.push(turn)
+      }
+    })
+
+    // 1. Plain answer ok -> fires
+    await service.act('hi')
+    expect(completed).toHaveLength(1)
+    expect(completed[0]).toMatchObject({
+      transcript: 'hi',
+      responseText: 'Hello there!'
+    })
+    expect(completed[0].sessionId).toBeTruthy()
+
+    // 2. Non-confirmation tool ok -> fires
+    nextDirective = { kind: 'tool', call: { name: 'current_time', arguments: {} } }
+    await service.act('what time is it?')
+    expect(completed).toHaveLength(2)
+    expect(completed[1]).toMatchObject({
+      transcript: 'what time is it?',
+      responseText: 'It is 11:30 AM.'
+    })
+
+    // 3. Empty/whitespace transcript -> skipped
+    nextDirective = { kind: 'answer', message: 'Ignored' }
+    await service.act('   ')
+    expect(completed).toHaveLength(2)
+
+    // 4. Unhandled ('none') -> skipped
+    nextDirective = { kind: 'none', message: 'No clue.' }
+    await service.act('gibberish')
+    expect(completed).toHaveLength(2)
+
+    // 5. Screen directive ('look_at_screen') in act -> skipped; askScreen -> fires
+    nextDirective = { kind: 'screen', question: 'what is this?' }
+    await service.act('what is this?')
+    expect(completed).toHaveLength(2)
+
+    await service.askScreen({
+      question: 'what is this?',
+      imageBase64: PNG_BASE64,
+      marked: false
+    })
+    expect(completed).toHaveLength(3)
+    expect(completed[2]).toMatchObject({
+      transcript: 'what is this?',
+      responseText: 'Screen shows an editor.'
+    })
+
+    // 6. Pending confirmation -> skipped on act, skipped on cancel, fires on confirm ok
+    nextDirective = { kind: 'tool', call: { name: 'drive_create_file', arguments: {} } }
+    const pending1 = await service.act('create notes.txt')
+    expect(pending1.status).toBe('pending')
+    expect(pending1.requiresConfirmation).toBe(true)
+    expect(completed).toHaveLength(3)
+
+    await service.confirm(pending1.planId ?? '', false)
+    expect(completed).toHaveLength(3)
+
+    const pending2 = await service.act('create notes.txt please')
+    expect(completed).toHaveLength(3)
+    const confirmOk = await service.confirm(pending2.planId ?? '', true)
+    expect(confirmOk.status).toBe('ok')
+    expect(completed).toHaveLength(4)
+    expect(completed[3]).toMatchObject({
+      transcript: 'create notes.txt please',
+      responseText: 'Done.'
+    })
+    expect(new Set(completed.map((c) => c.sessionId)).size).toBe(4)
+
+    // Re-confirming an already completed plan must NOT fire twice
+    await service.confirm(pending2.planId ?? '', true)
+    expect(completed).toHaveLength(4)
+
+    // 7. Confirmed tool returning status === 'error' -> skipped
+    nextDirective = { kind: 'tool', call: { name: 'drive_delete_file', arguments: {} } }
+    const pendingErr = await service.act('delete x')
+    const confirmErr = await service.confirm(pendingErr.planId ?? '', true)
+    expect(confirmErr.status).toBe('error')
+    expect(completed).toHaveLength(4)
+
+    // 8. Disconnected / error act -> skipped; failing vision -> skipped
+    const failingService = new AssistantService({
+      registry: new ToolRegistry(),
+      getLanguageModelConfig: () => null,
+      visionClient: {
+        answer: async () => {
+          throw new Error('vision down')
+        }
+      },
+      onAgentTurnCompleted: (turn) => {
+        completed.push(turn)
+      }
+    })
+    const blocked = await failingService.act('hello')
+    expect(blocked.status).toBe('error')
+    await expect(
+      failingService.askScreen({
+        question: 'broken?',
+        imageBase64: PNG_BASE64,
+        marked: false
+      })
+    ).rejects.toThrow()
+    expect(completed).toHaveLength(4)
+  })
+
+  it('extracts safe AgentContactEvidence without message bodies or secrets from Gmail and Slack tools', async () => {
+    const completed: Array<{
+      sessionId: string
+      transcript: string
+      responseText: string
+      contactEvidence?: AgentContactEvidence[]
+    }> = []
+
+    const registry = new ToolRegistry()
+    const gmailTools = createGmailTools({
+      callTool: async (slug) => {
+        if (slug === 'GMAIL_FETCH_EMAILS') {
+          return {
+            isError: false,
+            text: JSON.stringify({
+              data: {
+                messages: [
+                  {
+                    messageId: 'm1',
+                    threadId: 't1',
+                    sender: 'Charles Babbage <charles@example.com>',
+                    subject: 'Engine specs',
+                    snippet: 'Super secret email snippet body sk-live-secret-123',
+                    to: 'ada@example.com',
+                    messageTimestamp: '1700000000000'
+                  }
+                ]
+              }
+            })
+          }
+        }
+        if (slug === 'GMAIL_FETCH_MESSAGE_BY_THREAD_ID') {
+          return {
+            isError: false,
+            text: JSON.stringify({
+              data: [{ messageId: 'm1', body: 'Top secret original message body' }]
+            })
+          }
+        }
+        return { isError: false, text: JSON.stringify({ ok: true }) }
+      }
+    })
+    for (const tool of gmailTools) registry.register(tool)
+
+    const slackTools = createSlackTools({
+      callTool: async (slug) => {
+        if (slug === 'SLACK_FIND_CHANNELS' || slug === 'SLACK_LIST_ALL_CHANNELS') {
+          return {
+            isError: false,
+            text: JSON.stringify({
+              ok: true,
+              channels: [{ id: 'C1234567', name: 'engineering' }]
+            })
+          }
+        }
+        if (slug === 'SLACK_FIND_USERS') {
+          return {
+            isError: false,
+            text: JSON.stringify({
+              ok: true,
+              members: [
+                {
+                  id: 'U1234567',
+                  name: 'graceh',
+                  real_name: 'Grace Hopper',
+                  profile: { display_name: 'Grace Hopper', email: 'grace@example.com' }
+                }
+              ]
+            })
+          }
+        }
+        if (slug === 'SLACK_OPEN_DM') {
+          return { isError: false, text: JSON.stringify({ ok: true, channel: { id: 'D1234567' } }) }
+        }
+        return {
+          isError: false,
+          text: JSON.stringify({ ok: true, channel: 'C1234567', ts: '1700.1' })
+        }
+      }
+    })
+    for (const tool of slackTools) registry.register(tool)
+
+    let directive: Awaited<ReturnType<Planner['plan']>> = {
+      kind: 'none',
+      message: 'none'
+    }
+    const service = new AssistantService({
+      registry,
+      planner: { plan: async () => directive },
+      onAgentTurnCompleted: (turn) => {
+        completed.push(turn)
+      }
+    })
+
+    // 1. gmail_send_email (after confirm)
+    directive = {
+      kind: 'tool',
+      call: {
+        name: 'gmail_send_email',
+        arguments: {
+          recipient: 'Charles',
+          subject: 'Secret subject',
+          body: 'Private message body with password=hunter2',
+          cc: 'ada@example.com'
+        }
+      }
+    }
+    const pendingEmail = await service.act('send an email to Charles')
+    expect(pendingEmail.status).toBe('pending')
+    expect(completed).toHaveLength(0)
+
+    const sentEmail = await service.confirm(pendingEmail.planId ?? '', true)
+    expect(sentEmail.status).toBe('ok')
+    expect(completed).toHaveLength(1)
+    expect(completed[0].contactEvidence).toEqual([
+      { platform: 'Gmail', name: 'Charles', kind: 'person', detail: 'charles@example.com' },
+      { platform: 'Gmail', name: 'ada@example.com', kind: 'person', detail: 'ada@example.com' }
+    ])
+    const serializedEmailEvidence = JSON.stringify(completed[0].contactEvidence)
+    expect(serializedEmailEvidence).not.toContain('hunter2')
+    expect(serializedEmailEvidence).not.toContain('Private message body')
+    expect(serializedEmailEvidence).not.toContain('Secret subject')
+
+    // 2. gmail_reply_email (completes directly in act as draft card)
+    directive = {
+      kind: 'tool',
+      call: {
+        name: 'gmail_reply_email',
+        arguments: {
+          query: 'Engine specs',
+          message: 'My private reply token gsk_secret_999'
+        }
+      }
+    }
+    const replied = await service.act('reply to the engine specs email')
+    expect(replied.status).toBe('ok')
+    expect(completed).toHaveLength(2)
+    expect(completed[1].contactEvidence).toEqual([
+      {
+        platform: 'Gmail',
+        name: 'Charles Babbage',
+        kind: 'person',
+        detail: 'charles@example.com'
+      }
+    ])
+    expect(JSON.stringify(completed[1].contactEvidence)).not.toContain('gsk_secret_999')
+
+    // 3. slack_send_message to channel (after confirm)
+    directive = {
+      kind: 'tool',
+      call: {
+        name: 'slack_send_message',
+        arguments: {
+          recipient: '#engineering',
+          message: 'Confidential release notes sk-abc123'
+        }
+      }
+    }
+    const pendingSlackChannel = await service.act('slack #engineering')
+    expect(pendingSlackChannel.status).toBe('pending')
+    await service.confirm(pendingSlackChannel.planId ?? '', true)
+    expect(completed).toHaveLength(3)
+    expect(completed[2].contactEvidence).toEqual([
+      { platform: 'Slack', name: '#engineering', kind: 'channel', detail: 'C1234567' }
+    ])
+    expect(JSON.stringify(completed[2].contactEvidence)).not.toContain('Confidential release')
+
+    // 4. slack_open_dm to person (completes directly in act)
+    directive = {
+      kind: 'tool',
+      call: {
+        name: 'slack_open_dm',
+        arguments: { recipient: 'Grace Hopper' }
+      }
+    }
+    const openedDm = await service.act('open DM with Grace Hopper')
+    expect(openedDm.status).toBe('ok')
+    expect(completed).toHaveLength(4)
+    expect(completed[3].contactEvidence).toEqual([
+      { platform: 'Slack', name: 'Grace Hopper', kind: 'person', detail: 'grace@example.com' }
+    ])
+    // 5. gmail_send_email edited during confirm uses the edited recipient
+    directive = {
+      kind: 'tool',
+      call: {
+        name: 'gmail_send_email',
+        arguments: {
+          recipient: 'Charles',
+          subject: 'Follow-up',
+          body: 'Confidential draft'
+        }
+      }
+    }
+    const pendingEdited = await service.act('send an email to Charles')
+    await service.confirm(pendingEdited.planId ?? '', true, {
+      to: ['edited@example.com']
+    })
+    expect(completed).toHaveLength(5)
+    expect(completed[4].contactEvidence).toEqual([
+      {
+        platform: 'Gmail',
+        name: 'edited@example.com',
+        kind: 'person',
+        detail: 'edited@example.com'
+      }
+    ])
+
+    // 6. extractContactEvidence handles calendar, drive, slack handles, and filters secrets/reminders
+    expect(
+      extractContactEvidence('calendar_create_event', {
+        title: 'Design sync',
+        attendees: 'alice@example.com, Bob <bob@example.com>',
+        description: 'Secret meeting notes'
+      })
+    ).toEqual([
+      { platform: 'Google Calendar', name: 'alice@example.com', kind: 'person', detail: 'alice@example.com' },
+      { platform: 'Google Calendar', name: 'Bob', kind: 'person', detail: 'bob@example.com' }
+    ])
+    expect(
+      extractContactEvidence('drive_share_file', {
+        file: 'Roadmap',
+        email: 'carol@example.com',
+        message: 'Private share note'
+      })
+    ).toEqual([
+      { platform: 'Google Drive', name: 'carol@example.com', kind: 'person', detail: 'carol@example.com' }
+    ])
+    expect(
+      extractContactEvidence('slack_send_message', {
+        recipient: 'Alex',
+        target_label: 'Alex Rivera',
+        target_handle: 'arivera',
+        message: 'Secret Slack message'
+      })
+    ).toEqual([
+      { platform: 'Slack', name: 'Alex Rivera', kind: 'person', detail: '@arivera' }
+    ])
+    expect(
+      extractContactEvidence('slack_reminder', {
+        text: 'Ping Sarah about sk-secret-123'
+      })
+    ).toEqual([])
+    expect(
+      extractContactEvidence('gmail_send_email', {
+        recipient_email: 'sk-should-be-filtered@example.com'
+      })
+    ).toEqual([])
+  })
+
+  it('swallows both synchronous throws and async rejections from onAgentTurnCompleted', async () => {
+    const syncThrowService = new AssistantService({
+      registry: new ToolRegistry(),
+      planner: { plan: async () => ({ kind: 'answer', message: 'Sync safe.' }) },
+      onAgentTurnCompleted: () => {
+        throw new Error('sync boom')
+      }
+    })
+    await expect(syncThrowService.act('hi')).resolves.toMatchObject({
+      status: 'ok',
+      message: 'Sync safe.'
+    })
+
+    const asyncRejectService = new AssistantService({
+      registry: new ToolRegistry(),
+      planner: { plan: async () => ({ kind: 'answer', message: 'Async safe.' }) },
+      onAgentTurnCompleted: async () => {
+        throw new Error('async boom')
+      }
+    })
+    await expect(asyncRejectService.act('hi')).resolves.toMatchObject({
+      status: 'ok',
+      message: 'Async safe.'
+    })
+    await Promise.resolve()
   })
 })
