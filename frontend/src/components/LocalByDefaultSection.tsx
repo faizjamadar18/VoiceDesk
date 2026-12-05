@@ -26,18 +26,12 @@ const GROUPS: ProviderGroup[] = [
   {
     title: "Cloud speech, your key",
     items: [
-      { name: "Mistral", logo: "mistral" },
       { name: "Groq", logo: "groq" },
       { name: "Deepgram", logo: "deepgram" },
-      { name: "ElevenLabs", logo: "elevenlabs" },
-      { name: "AssemblyAI", logo: "assemblyai" },
-      { name: "Soniox", logo: "soniox" },
-      { name: "Speechmatics", logo: "speechmatics" },
-      { name: "Cartesia", logo: "cartesia" },
       { name: "Sarvam", logo: "sarvam" },
-      { name: "xAI", logo: "xai" },
       { name: "OpenAI", logo: "openai" },
       { name: "Gemini", logo: "gemini" },
+      { name: "ElevenLabs", logo: "elevenlabs" },
     ],
   },
   {
@@ -49,11 +43,6 @@ const GROUPS: ProviderGroup[] = [
       { name: "Groq", logo: "groq" },
       { name: "DeepSeek", logo: "deepseek" },
       { name: "OpenRouter", logo: "openrouter" },
-      { name: "Azure OpenAI", logo: "azure" },
-      { name: "Cerebras", logo: "cerebras" },
-      { name: "AWS Bedrock", logo: "bedrock" },
-      { name: "Ollama", logo: "ollama" },
-      { name: "LM Studio", logo: "lmstudio" },
     ],
   },
 ];
