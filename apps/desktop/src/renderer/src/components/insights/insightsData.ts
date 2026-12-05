@@ -1,22 +1,20 @@
 import type { InsightsPayload } from '../../../../shared/types'
-import type { InsightsData, PercentileBand } from './types'
+import type { InsightsData, MilestoneLevel } from './types'
 
-export const THRESHOLDS: PercentileBand[] = [
-  { topPercent: 1, minSessions: 3833 },
-  { topPercent: 2, minSessions: 1831 },
-  { topPercent: 3, minSessions: 1275 },
-  { topPercent: 5, minSessions: 784 },
-  { topPercent: 7, minSessions: 610 },
-  { topPercent: 10, minSessions: 438 },
-  { topPercent: 15, minSessions: 276 },
-  { topPercent: 20, minSessions: 161 },
-  { topPercent: 25, minSessions: 105 },
-  { topPercent: 30, minSessions: 62 },
-  { topPercent: 40, minSessions: 29 },
-  { topPercent: 50, minSessions: 15 }
+export const MILESTONE_LEVELS: MilestoneLevel[] = [
+  { level: 1, minWords: 1_000 },
+  { level: 2, minWords: 2_500 },
+  { level: 3, minWords: 5_000 },
+  { level: 4, minWords: 10_000 },
+  { level: 5, minWords: 25_000 },
+  { level: 6, minWords: 50_000 },
+  { level: 7, minWords: 100_000 },
+  { level: 8, minWords: 150_000 },
+  { level: 9, minWords: 250_000 },
+  { level: 10, minWords: 500_000 },
+  { level: 11, minWords: 750_000 },
+  { level: 12, minWords: 1_000_000 }
 ]
-
-export const LADDER = [...THRESHOLDS].reverse()
 
 export function toDayKey(date: Date): string {
   const y = date.getFullYear()
