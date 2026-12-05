@@ -162,6 +162,7 @@ let authService: AuthService | null = null
 let assistantService: AssistantService | null = null
 let historyStore: SqliteHistoryStore | null = null
 let composioIntegration: ComposioIntegration | null = null
+let composioKeyStore: ComposioKeyStore | null = null
 let assistantServer: AssistantServer | null = null
 let speechSynthesizer: SpeechSynthesizer | null = null
 let speechEngine: WorkerSpeechEngine | null = null
@@ -309,6 +310,26 @@ function syncSettingsFromStore(): void {
 function currentUserId(): string | null {
   const state = authService?.getState()
   return state && state.status === 'authenticated' ? state.user.id : null
+}
+
+/**
+ * Point every per-account store at the signed-in account (or at no account
+ * when signed out), then broadcast the resulting device + account view.
+ * Signing out never deletes stored account data.
+ */
+function applyAccountScope(accountId: string | null): void {
+  settingsStore?.setAccountId(accountId)
+  providerKeyStore?.setAccountId(accountId)
+  composioKeyStore?.setAccountId(accountId)
+
+  settings = settingsStore ? settingsStore.load() : { ...DEFAULT_SETTINGS }
+  syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
+  broadcastSettings()
+  broadcastSystemTheme()
+  broadcastState()
+  if (composioIntegration) {
+    void composioIntegration.switchAccount()
+  }
 }
 
 function effectiveAsrMode(): AsrMode {
@@ -1304,8 +1325,9 @@ async function initialize(): Promise<void> {
     process.env.KESTREL_COMPOSIO_KEY_PATH?.trim() ||
     join(app.getPath('userData'), 'kestrel-composio.json')
   const composioUserIdPath = join(app.getPath('userData'), 'kestrel-composio-user.json')
+  composioKeyStore = new ComposioKeyStore(composioKeyPath)
   composioIntegration = new ComposioIntegration({
-    keyStore: new ComposioKeyStore(composioKeyPath),
+    keyStore: composioKeyStore,
     userId: loadOrCreateUserId(composioUserIdPath),
     callbackUrl: DEFAULT_CALLBACK_URL,
     onStatus: (status) => sendToMain(IPC.integrationsChanged, status)
@@ -1361,12 +1383,17 @@ async function initialize(): Promise<void> {
   authService = new AuthService({
     store: new FileAuthStore(authStorePath),
     onStateChanged: (state: AuthState) => {
+      applyAccountScope(state.status === 'authenticated' ? state.user.id : null)
       sendToMain(IPC.authStateChanged, state)
     },
     userSyncCallback: (user) => {
       void syncUserToBackend(user)
     }
   })
+
+  // AuthService reads the stored session in its constructor without calling
+  // onStateChanged, so apply the loaded account explicitly.
+  applyAccountScope(currentUserId())
 
   registerProtocolClient()
 
@@ -1507,6 +1534,7 @@ if (!app.requestSingleInstanceLock()) {
     assistantService = null
     void composioIntegration?.close()
     composioIntegration = null
+    composioKeyStore = null
     unregisterSpeechIpc?.()
     unregisterSpeechIpc = null
     unregisterLanguageModelIpc?.()
