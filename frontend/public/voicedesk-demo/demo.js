@@ -3,7 +3,7 @@
   const APP_ICONS = {
     messages: "/voicedesk-demo/assets/app-icons/whatsapp.svg",
     notes: "/voicedesk-demo/assets/app-icons/notion.svg",
-    mail: "/voicedesk-demo/assets/app-icons/mail.webp",
+    mail: "/voicedesk-demo/assets/app-icons/gmail.svg",
     slack: "/voicedesk-demo/assets/app-icons/slack.webp",
     "claude-code": "/voicedesk-demo/assets/app-icons/claude.webp",
     codex: "/voicedesk-demo/assets/app-icons/codex.webp",
