@@ -21,7 +21,9 @@ const tempDirs: string[] = []
 function createTempStore(): SettingsStore {
   const dir = mkdtempSync(join(tmpdir(), 'kestrel-agent-memory-'))
   tempDirs.push(dir)
-  return new SettingsStore(join(dir, 'settings.json'))
+  const store = new SettingsStore(join(dir, 'settings.json'))
+  store.setAccountId('test-account')
+  return store
 }
 
 function makeActiveConfig(

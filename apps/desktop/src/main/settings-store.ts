@@ -77,6 +77,36 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** Settings shared by every account signed in to this PC. */
+const DEVICE_SETTING_KEYS = [
+  'hotkey',
+  'dictationHotkey',
+  'asrMode',
+  'appearanceTheme'
+] as const
+
+/** Settings that belong to one signed-in account. */
+const ACCOUNT_SETTING_KEYS = [
+  'agentVoiceId',
+  'agentVoiceSpeed',
+  'agentVoiceEnabled',
+  'dictation',
+  'speech',
+  'languageModel',
+  'agentMemory'
+] as const
+
+function pickSettings(
+  raw: Record<string, unknown>,
+  keys: readonly string[]
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {}
+  for (const key of keys) {
+    if (key in raw) result[key] = raw[key]
+  }
+  return result
+}
+
 function normalizeSpeechCloud(
   raw: unknown
 ): Partial<Record<CloudByokSpeechModelId, CloudSpeechModelConfig>> {
@@ -229,6 +259,7 @@ function normalizeLanguageModelSettings(raw: unknown): LanguageModelSettings {
  */
 export class SettingsStore {
   private readonly filePath: string
+  private accountId: string | null = null
 
   constructor(filePath: string) {
     this.filePath = filePath
@@ -238,17 +269,35 @@ export class SettingsStore {
     return existsSync(this.filePath)
   }
 
-  load(): KestrelSettings {
-    if (!this.exists()) return this.normalize({})
+  /**
+   * Choose which account's settings are exposed by `load`/`save`. Passing null
+   * keeps the device settings but shows account defaults, which is the signed
+   * out view.
+   */
+  setAccountId(accountId: string | null): void {
+    this.accountId = accountId
+    if (accountId === null) return
 
-    try {
-      const text = readFileSync(this.filePath, 'utf8').replace(/^\uFEFF/, '')
-      const raw = JSON.parse(text) as Partial<KestrelSettings>
-      return this.normalize(raw)
-    } catch (error) {
-      console.warn(`[settings] could not read ${this.filePath}:`, error)
-      return this.normalize({})
-    }
+    const raw = this.readRaw()
+    if (Object.keys(raw).length === 0) return
+    // Already in the account-scoped shape: never redistribute another account's
+    // fields to this one.
+    if (isRecord(raw.accounts)) return
+
+    // A legacy flat file belonged to this device, not to a particular account.
+    // Assign its account-level fields to the first account that signs in.
+    const account = pickSettings(raw, ACCOUNT_SETTING_KEYS)
+    if (Object.keys(account).length === 0) return
+    const device = pickSettings(raw, DEVICE_SETTING_KEYS)
+    this.writeRaw({
+      ...device,
+      accounts: { [accountId]: account }
+    })
+  }
+
+  load(): KestrelSettings {
+    const raw = this.readRaw()
+    return this.normalize(this.mergedSettings(raw))
   }
 
   save(patch: Partial<KestrelSettings>): KestrelSettings {
@@ -261,9 +310,50 @@ export class SettingsStore {
       throw new Error('Use a key combination, for example Control+Shift or Alt+Shift.')
     }
 
-    mkdirSync(dirname(this.filePath), { recursive: true })
-    writeFileSync(this.filePath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+    const raw = this.readRaw()
+    const accounts = isRecord(raw.accounts) ? { ...raw.accounts } : {}
+    const device = pickSettings(next as unknown as Record<string, unknown>, DEVICE_SETTING_KEYS)
+    const payload: Record<string, unknown> = { ...device }
+
+    if (this.accountId !== null) {
+      accounts[this.accountId] = pickSettings(
+        next as unknown as Record<string, unknown>,
+        ACCOUNT_SETTING_KEYS
+      )
+    }
+    if (Object.keys(accounts).length > 0) {
+      payload.accounts = accounts
+    }
+
+    this.writeRaw(payload)
     return next
+  }
+
+  private mergedSettings(raw: Record<string, unknown>): Partial<KestrelSettings> {
+    const device = pickSettings(raw, DEVICE_SETTING_KEYS)
+    const scoped =
+      this.accountId !== null && isRecord(raw.accounts) && isRecord(raw.accounts[this.accountId])
+        ? pickSettings(raw.accounts[this.accountId] as Record<string, unknown>, ACCOUNT_SETTING_KEYS)
+        : {}
+    return { ...device, ...scoped } as Partial<KestrelSettings>
+  }
+
+  private readRaw(): Record<string, unknown> {
+    if (!this.exists()) return {}
+
+    try {
+      const text = readFileSync(this.filePath, 'utf8').replace(/^\uFEFF/, '')
+      const raw: unknown = JSON.parse(text)
+      return isRecord(raw) ? raw : {}
+    } catch (error) {
+      console.warn(`[settings] could not read ${this.filePath}:`, error)
+      return {}
+    }
+  }
+
+  private writeRaw(raw: Record<string, unknown>): void {
+    mkdirSync(dirname(this.filePath), { recursive: true })
+    writeFileSync(this.filePath, `${JSON.stringify(raw, null, 2)}\n`, 'utf8')
   }
 
   private normalize(raw: Partial<KestrelSettings>): KestrelSettings {

@@ -6,11 +6,19 @@ import { isLanguageModelProviderId } from '../shared/types'
 import { DEFAULT_AGENT_MEMORY_SETTINGS, DEFAULT_SETTINGS, SettingsStore } from './settings-store'
 
 const directories: string[] = []
+const TEST_ACCOUNT = 'account-a'
 
 function setup() {
   const directory = mkdtempSync(join(tmpdir(), 'kestrel-settings-'))
   directories.push(directory)
   return { directory, file: join(directory, 'settings.json') }
+}
+
+/** Account-scoped store used by the persistence tests. */
+function createStore(file: string, accountId: string | null = TEST_ACCOUNT): SettingsStore {
+  const store = new SettingsStore(file)
+  store.setAccountId(accountId)
+  return store
 }
 
 afterEach(() => {
@@ -22,7 +30,7 @@ afterEach(() => {
 describe('SettingsStore', () => {
   it('returns defaults when the file is missing', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     expect(store.exists()).toBe(false)
     expect(store.load()).toEqual(DEFAULT_SETTINGS)
@@ -30,7 +38,7 @@ describe('SettingsStore', () => {
 
   it('defaults dictationHotkey to Control+Shift', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     expect(store.load().dictationHotkey).toBe('Control+Shift')
     expect(DEFAULT_SETTINGS.dictationHotkey).toBe('Control+Shift')
@@ -38,7 +46,7 @@ describe('SettingsStore', () => {
 
   it('defaults the agent hotkey to Control+Alt', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     expect(store.load().hotkey).toBe('Control+Alt')
     expect(DEFAULT_SETTINGS.hotkey).toBe('Control+Alt')
@@ -48,7 +56,7 @@ describe('SettingsStore', () => {
     const { file } = setup()
     writeFileSync(file, JSON.stringify({ hotkey: 'Control+Space', asrMode: 'fake' }), 'utf8')
 
-    const settings = new SettingsStore(file).load()
+    const settings = createStore(file).load()
 
     expect(settings.hotkey).toBe('Control+Alt')
     expect(settings.asrMode).toBe('fake')
@@ -58,21 +66,21 @@ describe('SettingsStore', () => {
     const { file } = setup()
     writeFileSync(file, JSON.stringify({ hotkey: 'Alt+F8', asrMode: 'fake' }), 'utf8')
 
-    expect(new SettingsStore(file).load().hotkey).toBe('Alt+F8')
+    expect(createStore(file).load().hotkey).toBe('Alt+F8')
   })
 
   it('keeps an explicit non-default agent hotkey across a reload', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     store.save({ hotkey: 'Control+Alt+Space' })
 
-    expect(new SettingsStore(file).load().hotkey).toBe('Control+Alt+Space')
+    expect(createStore(file).load().hotkey).toBe('Control+Alt+Space')
   })
 
   it('saves a modifier-only agent hotkey', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     store.save({ hotkey: 'Alt+Shift' })
 
@@ -81,7 +89,7 @@ describe('SettingsStore', () => {
 
   it('includes the default dictation settings', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     const settings = store.load()
 
@@ -92,7 +100,7 @@ describe('SettingsStore', () => {
 
   it('does not share the default dictation objects between loads', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     const first = store.load()
     first.dictation.writingContexts[0].assignedApps.push('Slack')
@@ -102,7 +110,7 @@ describe('SettingsStore', () => {
 
   it('persists and reloads a valid hotkey and mode', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     const saved = store.save({ hotkey: 'Alt+F8', asrMode: 'fake' })
 
@@ -120,12 +128,12 @@ describe('SettingsStore', () => {
       agentMemory: DEFAULT_SETTINGS.agentMemory
     })
     expect(store.exists()).toBe(true)
-    expect(new SettingsStore(file).load()).toEqual(saved)
+    expect(createStore(file).load()).toEqual(saved)
   })
 
   it('rejects an invalid hotkey without writing it', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     expect(() => store.save({ hotkey: 'Space' })).toThrow(/key combination/i)
     expect(store.load()).toEqual(DEFAULT_SETTINGS)
@@ -139,7 +147,7 @@ describe('SettingsStore', () => {
       'utf8'
     )
 
-    const loaded = new SettingsStore(file).load()
+    const loaded = createStore(file).load()
     expect(loaded.hotkey).toBe('Alt+F9')
     expect(loaded.asrMode).toBe('fake')
   })
@@ -147,10 +155,10 @@ describe('SettingsStore', () => {
   it('falls back to defaults for corrupt JSON and bad fields', () => {
     const { file } = setup()
     writeFileSync(file, '{not json', 'utf8')
-    expect(new SettingsStore(file).load()).toEqual(DEFAULT_SETTINGS)
+    expect(createStore(file).load()).toEqual(DEFAULT_SETTINGS)
 
     writeFileSync(file, JSON.stringify({ hotkey: 'A', asrMode: 'cloud' }), 'utf8')
-    expect(new SettingsStore(file).load()).toEqual(DEFAULT_SETTINGS)
+    expect(createStore(file).load()).toEqual(DEFAULT_SETTINGS)
   })
 
   it('loads dictation defaults from a settings file written before dictation existed', () => {
@@ -161,7 +169,7 @@ describe('SettingsStore', () => {
       'utf8'
     )
 
-    const settings = new SettingsStore(file).load()
+    const settings = createStore(file).load()
 
     expect(settings.hotkey).toBe('Alt+F8')
     expect(settings.dictationHotkey).toBe('Alt+Shift')
@@ -171,7 +179,7 @@ describe('SettingsStore', () => {
 
   it('persists a dictation patch and reloads it', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     store.save({
       dictation: {
@@ -183,7 +191,7 @@ describe('SettingsStore', () => {
       }
     })
 
-    const reloaded = new SettingsStore(file).load()
+    const reloaded = createStore(file).load()
 
     expect(reloaded.dictation.polishStyle).toBe('polished')
     expect(reloaded.dictation.activeContextType).toBe('work_chat')
@@ -198,7 +206,7 @@ describe('SettingsStore', () => {
     const { file } = setup()
     writeFileSync(file, JSON.stringify({ hotkey: 'Alt+F8', asrMode: 'fake', dictation: 'nope' }), 'utf8')
 
-    const settings = new SettingsStore(file).load()
+    const settings = createStore(file).load()
 
     expect(settings.hotkey).toBe('Alt+F8')
     expect(settings.asrMode).toBe('fake')
@@ -210,7 +218,7 @@ describe('SettingsStore', () => {
       'utf8'
     )
 
-    const partial = new SettingsStore(file).load()
+    const partial = createStore(file).load()
 
     expect(partial.hotkey).toBe('Alt+F8')
     expect(partial.asrMode).toBe('fake')
@@ -220,7 +228,7 @@ describe('SettingsStore', () => {
 
   it('keeps existing fields when saving a partial patch', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
     store.save({ hotkey: 'Control+Alt+Space', asrMode: 'fake' })
 
     const saved = store.save({ asrMode: 'nemo' })
@@ -233,12 +241,12 @@ describe('SettingsStore', () => {
     const { file } = setup()
     writeFileSync(file, JSON.stringify({ asrMode: 'whisper' }), 'utf8')
 
-    expect(new SettingsStore(file).load().asrMode).toBe('nemo')
+    expect(createStore(file).load().asrMode).toBe('nemo')
   })
 
   it('includes default speech and languageModel metadata', () => {
     const { file } = setup()
-    const settings = new SettingsStore(file).load()
+    const settings = createStore(file).load()
 
     expect(settings.speech).toEqual({
       activeModelId: null,
@@ -260,7 +268,7 @@ describe('SettingsStore', () => {
 
   it('does not share default speech or languageModel objects between loads', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     const first = store.load()
     first.speech.activeModelId = 'parakeet-tdt-0.6b-v2'
@@ -289,7 +297,7 @@ describe('SettingsStore', () => {
       'utf8'
     )
 
-    const settings = new SettingsStore(file).load()
+    const settings = createStore(file).load()
 
     expect(settings.speech).toEqual(DEFAULT_SETTINGS.speech)
     expect(settings.languageModel).toEqual(DEFAULT_SETTINGS.languageModel)
@@ -310,7 +318,7 @@ describe('SettingsStore', () => {
       'utf8'
     )
 
-    const loaded = new SettingsStore(file).load()
+    const loaded = createStore(file).load()
     expect(loaded.languageModel).toEqual({
       provider: 'groq',
       connected: true,
@@ -329,7 +337,7 @@ describe('SettingsStore', () => {
 
   it('persists valid speech and multi-provider languageModel fields and strips any stray secrets', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     store.save({
       speech: {
@@ -371,14 +379,15 @@ describe('SettingsStore', () => {
 
     // Simulate stray plaintext API key written directly into the settings JSON.
     const onDisk = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
-    ;(onDisk.speech as Record<string, unknown>).apiKey = 'gsk_leak'
-    ;((onDisk.speech as Record<string, unknown>).customServer as Record<string, unknown>).apiKey = 'secret'
-    ;(onDisk.languageModel as Record<string, unknown>).apiKey = 'gsk_leak_2'
-    ;(((onDisk.languageModel as Record<string, unknown>).configs as Record<string, Record<string, unknown>>).groq).apiKey =
+    const accountOnDisk = (onDisk.accounts as Record<string, Record<string, unknown>>)[TEST_ACCOUNT]
+    ;(accountOnDisk.speech as Record<string, unknown>).apiKey = 'gsk_leak'
+    ;((accountOnDisk.speech as Record<string, unknown>).customServer as Record<string, unknown>).apiKey = 'secret'
+    ;(accountOnDisk.languageModel as Record<string, unknown>).apiKey = 'gsk_leak_2'
+    ;(((accountOnDisk.languageModel as Record<string, unknown>).configs as Record<string, Record<string, unknown>>).groq).apiKey =
       'gsk_leak_3'
     writeFileSync(file, JSON.stringify(onDisk), 'utf8')
 
-    const reloaded = new SettingsStore(file).load()
+    const reloaded = createStore(file).load()
     expect(reloaded.speech).toEqual({
       activeModelId: 'custom-server',
       customServer: {
@@ -467,7 +476,7 @@ describe('SettingsStore', () => {
       'utf8'
     )
 
-    const settings = new SettingsStore(file).load()
+    const settings = createStore(file).load()
     expect(settings.speech).toEqual(DEFAULT_SETTINGS.speech)
     expect(settings.languageModel).toEqual({
       provider: 'groq',
@@ -492,7 +501,7 @@ describe('SettingsStore', () => {
     try {
       const file = join(dir, 'settings.json')
 
-      const store = new SettingsStore(file)
+      const store = createStore(file)
       const saved = store.save({
         speech: {
           activeModelId: 'custom-server',
@@ -509,7 +518,7 @@ describe('SettingsStore', () => {
         model: '',
         configured: true
       })
-      expect(new SettingsStore(file).load().speech.customServer.configured).toBe(true)
+      expect(createStore(file).load().speech.customServer.configured).toBe(true)
     } finally {
       const { rmSync } = await import('node:fs')
       rmSync(dir, { recursive: true, force: true })
@@ -518,7 +527,7 @@ describe('SettingsStore', () => {
 
   it('preserves and normalizes speech.cloud model overrides while stripping unknown models or stray keys', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     store.save({
       speech: {
@@ -531,14 +540,15 @@ describe('SettingsStore', () => {
     })
 
     const onDisk = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
-    const speechOnDisk = onDisk.speech as Record<string, unknown>
+    const accountOnDisk = (onDisk.accounts as Record<string, Record<string, unknown>>)[TEST_ACCOUNT]
+    const speechOnDisk = accountOnDisk.speech as Record<string, unknown>
     const cloudOnDisk = speechOnDisk.cloud as Record<string, Record<string, unknown>>
     cloudOnDisk['openrouter-transcribe'].apiKey = 'sk-or-should-strip'
     cloudOnDisk['unknown-cloud-id'] = { model: 'bad' }
     cloudOnDisk['gemini-transcribe'] = { model: '   ' }
     writeFileSync(file, JSON.stringify(onDisk), 'utf8')
 
-    const reloaded = new SettingsStore(file).load()
+    const reloaded = createStore(file).load()
     expect(reloaded.speech.activeModelId).toBe('openrouter-transcribe')
     expect(reloaded.speech.cloud).toEqual({
       'openrouter-transcribe': { model: 'openai/whisper-large-v3' }
@@ -550,7 +560,7 @@ describe('SettingsStore', () => {
 
   it('defaults appearanceTheme to system', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     expect(DEFAULT_SETTINGS.appearanceTheme).toBe('system')
     expect(store.load().appearanceTheme).toBe('system')
@@ -558,33 +568,33 @@ describe('SettingsStore', () => {
 
   it('persists and reloads valid appearanceTheme values', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     for (const appearanceTheme of ['light', 'dark', 'system'] as const) {
       const saved = store.save({ appearanceTheme })
       expect(saved.appearanceTheme).toBe(appearanceTheme)
-      expect(new SettingsStore(file).load().appearanceTheme).toBe(appearanceTheme)
+      expect(createStore(file).load().appearanceTheme).toBe(appearanceTheme)
     }
   })
 
   it('falls back to system for invalid appearanceTheme values and preserves appearanceTheme across unrelated patches', () => {
     const { file } = setup()
     writeFileSync(file, JSON.stringify({ appearanceTheme: 'sepia' }), 'utf8')
-    expect(new SettingsStore(file).load().appearanceTheme).toBe('system')
+    expect(createStore(file).load().appearanceTheme).toBe('system')
 
     writeFileSync(file, JSON.stringify({ appearanceTheme: 42 }), 'utf8')
-    expect(new SettingsStore(file).load().appearanceTheme).toBe('system')
+    expect(createStore(file).load().appearanceTheme).toBe('system')
 
-    const store = new SettingsStore(file)
+    const store = createStore(file)
     store.save({ appearanceTheme: 'dark' })
     const resaved = store.save({ hotkey: 'Alt+F9' })
     expect(resaved.appearanceTheme).toBe('dark')
-    expect(new SettingsStore(file).load().appearanceTheme).toBe('dark')
+    expect(createStore(file).load().appearanceTheme).toBe('dark')
   })
 
   it('defaults agentVoiceId, agentVoiceSpeed, and agentVoiceEnabled', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     expect(DEFAULT_SETTINGS.agentVoiceId).toBe('gemini-live-zephyr')
     expect(DEFAULT_SETTINGS.agentVoiceSpeed).toBe(1.2)
@@ -599,7 +609,7 @@ describe('SettingsStore', () => {
 
   it('persists, reloads, and normalizes agentVoiceId (including legacy aliases), agentVoiceSpeed, and agentVoiceEnabled', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     const saved = store.save({
       agentVoiceId: 'fish-jarvis',
@@ -611,7 +621,7 @@ describe('SettingsStore', () => {
     expect(saved.agentVoiceSpeed).toBe(2.0)
     expect(saved.agentVoiceEnabled).toBe(false)
 
-    const reloaded = new SettingsStore(file).load()
+    const reloaded = createStore(file).load()
     expect(reloaded.agentVoiceId).toBe('xai-leo')
     expect(reloaded.agentVoiceSpeed).toBe(2.0)
     expect(reloaded.agentVoiceEnabled).toBe(false)
@@ -635,7 +645,7 @@ describe('SettingsStore', () => {
       'utf8'
     )
 
-    const loaded = new SettingsStore(file).load()
+    const loaded = createStore(file).load()
     expect(loaded.agentVoiceId).toBe('gemini-live-umbriel')
     expect(loaded.agentVoiceSpeed).toBe(0.85)
     expect(loaded.agentVoiceEnabled).toBe(true)
@@ -650,7 +660,7 @@ describe('SettingsStore', () => {
       'utf8'
     )
 
-    const fallbackLoaded = new SettingsStore(file).load()
+    const fallbackLoaded = createStore(file).load()
     expect(fallbackLoaded.agentVoiceId).toBe('gemini-live-zephyr')
     expect(fallbackLoaded.agentVoiceSpeed).toBe(1.2)
     expect(fallbackLoaded.agentVoiceEnabled).toBe(false)
@@ -658,7 +668,7 @@ describe('SettingsStore', () => {
 
   it('defaults agentMemory and does not share objects between loads', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     expect(DEFAULT_AGENT_MEMORY_SETTINGS).toEqual({
       firstName: '',
@@ -681,7 +691,7 @@ describe('SettingsStore', () => {
 
   it('persists, reloads, and normalizes agentMemory while preserving empty string previousPreferencesMd', () => {
     const { file } = setup()
-    const store = new SettingsStore(file)
+    const store = createStore(file)
 
     const saved = store.save({
       agentMemory: {
@@ -701,7 +711,7 @@ describe('SettingsStore', () => {
       updatedAt: '2026-12-05T10:00:00.000Z'
     })
 
-    const reloaded = new SettingsStore(file).load()
+    const reloaded = createStore(file).load()
     expect(reloaded.agentMemory).toEqual(saved.agentMemory)
 
     // Unrelated partial save preserves agentMemory including previousPreferencesMd: ''
@@ -726,11 +736,104 @@ describe('SettingsStore', () => {
       'utf8'
     )
 
-    const loaded = new SettingsStore(file).load()
+    const loaded = createStore(file).load()
     expect(loaded.hotkey).toBe('Alt+F8')
     expect(loaded.agentMemory).toEqual(DEFAULT_AGENT_MEMORY_SETTINGS)
 
     writeFileSync(file, JSON.stringify({ hotkey: 'Alt+F9', agentMemory: 'nope' }), 'utf8')
-    expect(new SettingsStore(file).load().agentMemory).toEqual(DEFAULT_AGENT_MEMORY_SETTINGS)
+    expect(createStore(file).load().agentMemory).toEqual(DEFAULT_AGENT_MEMORY_SETTINGS)
+  })
+
+  it('isolates account fields per account while sharing device fields', () => {
+    const { file } = setup()
+    const first = createStore(file, 'account-a')
+
+    first.save({
+      hotkey: 'Alt+F8',
+      asrMode: 'fake',
+      agentVoiceId: 'fish-jarvis',
+      agentVoiceSpeed: 1.8,
+      agentVoiceEnabled: false,
+      dictation: {
+        ...DEFAULT_SETTINGS.dictation,
+        polishStyle: 'polished'
+      },
+      agentMemory: {
+        ...DEFAULT_AGENT_MEMORY_SETTINGS,
+        firstName: 'Ada'
+      }
+    })
+
+    const second = createStore(file, 'account-b')
+    expect(second.load().hotkey).toBe('Alt+F8')
+    expect(second.load().asrMode).toBe('fake')
+    expect(second.load().agentVoiceId).toBe(DEFAULT_SETTINGS.agentVoiceId)
+    expect(second.load().agentVoiceSpeed).toBe(DEFAULT_SETTINGS.agentVoiceSpeed)
+    expect(second.load().agentVoiceEnabled).toBe(DEFAULT_SETTINGS.agentVoiceEnabled)
+    expect(second.load().dictation).toEqual(DEFAULT_SETTINGS.dictation)
+    expect(second.load().agentMemory).toEqual(DEFAULT_AGENT_MEMORY_SETTINGS)
+
+    second.save({ agentVoiceId: 'gemini-live-umbriel', asrMode: 'nemo' })
+
+    // Device fields are shared; account B's change wins for everyone.
+    expect(createStore(file, 'account-a').load().asrMode).toBe('nemo')
+    expect(createStore(file, 'account-a').load().agentVoiceId).toBe('xai-leo')
+    expect(createStore(file, 'account-b').load().agentVoiceId).toBe('gemini-live-umbriel')
+  })
+
+  it('assigns legacy flat account fields to the first account only', () => {
+    const { file } = setup()
+    writeFileSync(
+      file,
+      JSON.stringify({
+        hotkey: 'Alt+F8',
+        asrMode: 'fake',
+        agentVoiceId: 'fish-jarvis',
+        dictation: { ...DEFAULT_SETTINGS.dictation, polishStyle: 'polished' }
+      }),
+      'utf8'
+    )
+
+    const first = createStore(file, 'account-a').load()
+    expect(first.hotkey).toBe('Alt+F8')
+    expect(first.asrMode).toBe('fake')
+    expect(first.agentVoiceId).toBe('xai-leo')
+    expect(first.dictation.polishStyle).toBe('polished')
+
+    const second = createStore(file, 'account-b').load()
+    expect(second.hotkey).toBe('Alt+F8')
+    expect(second.asrMode).toBe('fake')
+    expect(second.agentVoiceId).toBe(DEFAULT_SETTINGS.agentVoiceId)
+    expect(second.dictation).toEqual(DEFAULT_SETTINGS.dictation)
+  })
+
+  it('returns account defaults when signed out while keeping device fields', () => {
+    const { file } = setup()
+    createStore(file, 'account-a').save({
+      hotkey: 'Alt+F8',
+      asrMode: 'fake',
+      agentVoiceId: 'fish-jarvis',
+      dictation: { ...DEFAULT_SETTINGS.dictation, polishStyle: 'polished' }
+    })
+
+    const signedOut = createStore(file, null).load()
+
+    expect(signedOut.hotkey).toBe('Alt+F8')
+    expect(signedOut.asrMode).toBe('fake')
+    expect(signedOut.agentVoiceId).toBe(DEFAULT_SETTINGS.agentVoiceId)
+    expect(signedOut.dictation).toEqual(DEFAULT_SETTINGS.dictation)
+  })
+
+  it('does not persist account fields while signed out', () => {
+    const { file } = setup()
+    const signedOut = createStore(file, null)
+
+    signedOut.save({ agentVoiceId: 'fish-jarvis', hotkey: 'Alt+F8' })
+
+    expect(signedOut.load().agentVoiceId).toBe(DEFAULT_SETTINGS.agentVoiceId)
+    expect(createStore(file, 'account-a').load().agentVoiceId).toBe(
+      DEFAULT_SETTINGS.agentVoiceId
+    )
+    expect(createStore(file, 'account-a').load().hotkey).toBe('Alt+F8')
   })
 })

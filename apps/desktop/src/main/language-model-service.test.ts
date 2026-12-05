@@ -38,6 +38,8 @@ function makeHarness(options: { fetch?: FetchLike } = {}) {
     }
   })
   const settingsStore = new SettingsStore(join(dir, 'settings.json'))
+  settingsStore.setAccountId('test-account')
+  keyStore.setAccountId('test-account')
   const service = new LanguageModelService({
     keyStore,
     settingsStore,

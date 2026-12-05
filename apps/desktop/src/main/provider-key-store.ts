@@ -7,9 +7,16 @@
  * unavailable or an entry is corrupted.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import {
   type BuiltInLanguageProviderId,
   type LanguageModelProviderId
@@ -92,25 +99,74 @@ export function maskApiKey(key: string | null | undefined): string | null {
   return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`
 }
 
+/**
+ * Build the per-account key file path from the existing device-wide base path.
+ * Account ids are sanitized so a Google subject id is always a safe filename.
+ */
+export function accountScopedFilePath(basePath: string, accountId: string): string {
+  const extension = extname(basePath)
+  const stem = basename(basePath, extension)
+  return join(dirname(basePath), `${stem}.${sanitizeAccountId(accountId)}${extension}`)
+}
+
+function sanitizeAccountId(accountId: string): string {
+  const sanitized = accountId.trim().replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120)
+  return sanitized.length > 0 ? sanitized : 'account'
+}
+
 export class ProviderKeyStore {
-  private readonly filePath: string
+  private readonly baseFilePath: string
   private readonly encrypt: (plain: string) => string
   private readonly decrypt: (cipher: string) => string
   private readonly isEncryptionAvailable: () => boolean
   private readonly mayStorePlain: boolean
+  private accountId: string | null = null
 
   constructor(filePath: string, options: ProviderKeyStoreOptions = {}) {
-    this.filePath = filePath
+    this.baseFilePath = filePath
     this.encrypt = options.encrypt ?? defaultEncrypt
     this.decrypt = options.decrypt ?? defaultDecrypt
     this.isEncryptionAvailable = options.isEncryptionAvailable ?? safeStorageAvailable
     this.mayStorePlain = options.encrypt === undefined
   }
 
+  /**
+   * Scope reads and writes to one account. On the first account after an
+   * update, the legacy device-wide file is claimed for that account once and is
+   * never exposed to any later account.
+   */
+  setAccountId(accountId: string | null): void {
+    this.accountId = accountId
+    if (accountId === null) return
+
+    const legacyPath = this.baseFilePath
+    if (!existsSync(legacyPath)) return
+
+    const target = accountScopedFilePath(legacyPath, accountId)
+    try {
+      if (!existsSync(target)) {
+        mkdirSync(dirname(target), { recursive: true })
+        renameSync(legacyPath, target)
+      } else {
+        // The account already has a file, so drop the unclaimed legacy file.
+        rmSync(legacyPath, { force: true })
+      }
+    } catch (error) {
+      console.warn('[provider-keys] could not migrate the legacy key file:', error)
+    }
+  }
+
+  private get filePath(): string | null {
+    return this.accountId === null
+      ? null
+      : accountScopedFilePath(this.baseFilePath, this.accountId)
+  }
+
   /** Lazily read and decrypt the key stored for `slot`, or `null` if unavailable. */
   getKey(slot: ProviderKeySlot): string | null {
-    if (!isProviderKeySlot(slot)) return null
-    const slots = this.readRawSlots()
+    const filePath = this.filePath
+    if (filePath === null || !isProviderKeySlot(slot)) return null
+    const slots = this.readRawSlots(filePath)
     const encoded = slots[slot]
     if (typeof encoded !== 'string') return null
     return this.decodeValue(slot, encoded)
@@ -128,6 +184,8 @@ export class ProviderKeyStore {
 
   /** Encrypt and store `key` under `slot`, leaving other slots untouched. */
   setKey(slot: ProviderKeySlot, key: string): void {
+    const filePath = this.filePath
+    if (filePath === null) return
     if (!isProviderKeySlot(slot)) {
       throw new Error(`Invalid provider key slot: ${String(slot)}`)
     }
@@ -136,29 +194,32 @@ export class ProviderKeyStore {
       throw new Error('Enter an API key.')
     }
 
-    const slots = this.readRawSlots()
+    const slots = this.readRawSlots(filePath)
     slots[slot] = this.encodeValue(trimmed)
-    this.writeSlots(slots)
+    this.writeSlots(filePath, slots)
   }
 
   /** Remove the key stored for `slot`; deletes the file once no slots remain. */
   clearKey(slot: ProviderKeySlot): void {
-    if (!isProviderKeySlot(slot)) return
-    if (!existsSync(this.filePath)) return
-    const slots = this.readRawSlots()
+    const filePath = this.filePath
+    if (filePath === null || !isProviderKeySlot(slot)) return
+    if (!existsSync(filePath)) return
+    const slots = this.readRawSlots(filePath)
     if (!(slot in slots)) return
 
     delete slots[slot]
     if (Object.keys(slots).length === 0) {
-      rmSync(this.filePath, { force: true })
+      rmSync(filePath, { force: true })
       return
     }
-    this.writeSlots(slots)
+    this.writeSlots(filePath, slots)
   }
 
-  /** Delete all stored provider keys. Missing files are ignored. */
+  /** Delete this account's stored provider keys. Missing files are ignored. */
   clearAll(): void {
-    rmSync(this.filePath, { force: true })
+    const filePath = this.filePath
+    if (filePath === null) return
+    rmSync(filePath, { force: true })
   }
 
   /**
@@ -244,13 +305,13 @@ export class ProviderKeyStore {
     return nonEmpty(encoded)
   }
 
-  private readRawSlots(): Partial<Record<ProviderKeySlot, string>> {
+  private readRawSlots(filePath: string): Partial<Record<ProviderKeySlot, string>> {
     let text: string
     try {
-      text = readFileSync(this.filePath, 'utf8')
+      text = readFileSync(filePath, 'utf8')
     } catch (error) {
       if (!isNotFound(error)) {
-        console.warn(`[provider-keys] could not read ${this.filePath}:`, error)
+        console.warn(`[provider-keys] could not read ${filePath}:`, error)
       }
       return {}
     }
@@ -259,12 +320,12 @@ export class ProviderKeyStore {
     try {
       data = JSON.parse(text)
     } catch {
-      console.warn(`[provider-keys] ignoring unreadable key file at ${this.filePath}.`)
+      console.warn(`[provider-keys] ignoring unreadable key file at ${filePath}.`)
       return {}
     }
 
     if (!isRecord(data) || data.version !== FILE_VERSION || !isRecord(data.slots)) {
-      console.warn(`[provider-keys] ignoring unrecognized key file at ${this.filePath}.`)
+      console.warn(`[provider-keys] ignoring unrecognized key file at ${filePath}.`)
       return {}
     }
 
@@ -277,13 +338,16 @@ export class ProviderKeyStore {
     return result
   }
 
-  private writeSlots(slots: Partial<Record<ProviderKeySlot, string>>): void {
+  private writeSlots(
+    filePath: string,
+    slots: Partial<Record<ProviderKeySlot, string>>
+  ): void {
     const payload: StoredProviderKeysFile = {
       version: FILE_VERSION,
       slots
     }
-    mkdirSync(dirname(this.filePath), { recursive: true })
-    writeFileSync(this.filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
+    mkdirSync(dirname(filePath), { recursive: true })
+    writeFileSync(filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
   }
 }
 

@@ -6,12 +6,14 @@ import {
   ENCRYPTED_VALUE_PREFIX,
   ProviderKeyStore,
   REUSABLE_KEY_GROUPS,
+  accountScopedFilePath,
   isProviderKeySlot,
   type ProviderKeySlot,
   type ProviderKeyStoreOptions
 } from './provider-key-store'
 
 const directories: string[] = []
+const TEST_ACCOUNT = 'account-a'
 
 function setup(): { directory: string; file: string } {
   const directory = mkdtempSync(join(tmpdir(), 'kestrel-provider-keys-'))
@@ -22,9 +24,10 @@ function setup(): { directory: string; file: string } {
 /** Deterministic stand-in for Electron's safeStorage. */
 function createStore(
   filePath: string,
-  options: ProviderKeyStoreOptions = {}
+  options: ProviderKeyStoreOptions = {},
+  accountId: string | null = TEST_ACCOUNT
 ): ProviderKeyStore {
-  return new ProviderKeyStore(filePath, {
+  const store = new ProviderKeyStore(filePath, {
     encrypt: (plain) => Buffer.from(`cipher:${plain}`, 'utf8').toString('base64'),
     decrypt: (cipher) => {
       const decoded = Buffer.from(cipher, 'base64').toString('utf8')
@@ -35,6 +38,12 @@ function createStore(
     },
     ...options
   })
+  store.setAccountId(accountId)
+  return store
+}
+
+function accountFile(basePath: string, accountId: string = TEST_ACCOUNT): string {
+  return accountScopedFilePath(basePath, accountId)
 }
 
 afterEach(() => {
@@ -59,7 +68,7 @@ describe('ProviderKeyStore', () => {
     expect(keys.getKey('speech:custom-server')).toBe('custom_bearer_secret')
     expect(keys.getKey('language:groq')).toBe('gsk_llm_secret')
 
-    const disk = JSON.parse(readFileSync(file, 'utf8')) as {
+    const disk = JSON.parse(readFileSync(accountFile(file), 'utf8')) as {
       version: number
       slots: Record<string, string>
     }
@@ -67,7 +76,7 @@ describe('ProviderKeyStore', () => {
     for (const value of Object.values(disk.slots)) {
       expect(value.startsWith(ENCRYPTED_VALUE_PREFIX)).toBe(true)
     }
-    const rawText = readFileSync(file, 'utf8')
+    const rawText = readFileSync(accountFile(file), 'utf8')
     expect(rawText).not.toContain('gsk_turbo_secret')
     expect(rawText).not.toContain('gsk_v3_secret')
     expect(rawText).not.toContain('custom_bearer_secret')
@@ -120,14 +129,14 @@ describe('ProviderKeyStore', () => {
     expect(keys.getKey('language:groq')).toBeNull()
     expect(keys.hasKey('language:groq')).toBe(false)
 
-    writeFileSync(file, '{broken', 'utf8')
+    writeFileSync(accountFile(file), '{broken', 'utf8')
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(keys.getKey('language:groq')).toBeNull()
     expect(warnSpy).toHaveBeenCalled()
 
     warnSpy.mockClear()
     writeFileSync(
-      file,
+      accountFile(file),
       JSON.stringify({
         version: 1,
         slots: {
@@ -151,15 +160,15 @@ describe('ProviderKeyStore', () => {
 
     keys.setKey('language:groq', 'gsk_one')
     keys.setKey('speech:custom-server', 'custom_two')
-    expect(existsSync(file)).toBe(true)
+    expect(existsSync(accountFile(file))).toBe(true)
 
     keys.clearKey('language:groq')
-    expect(existsSync(file)).toBe(true)
+    expect(existsSync(accountFile(file))).toBe(true)
     expect(keys.getKey('language:groq')).toBeNull()
     expect(keys.getKey('speech:custom-server')).toBe('custom_two')
 
     keys.clearKey('speech:custom-server')
-    expect(existsSync(file)).toBe(false)
+    expect(existsSync(accountFile(file))).toBe(false)
   })
 
   it('rejects empty keys and returns masked previews without leaking short keys', () => {
@@ -183,6 +192,7 @@ describe('ProviderKeyStore', () => {
     const keys = new ProviderKeyStore(file, {
       isEncryptionAvailable: () => false
     })
+    keys.setAccountId(TEST_ACCOUNT)
 
     keys.setKey('language:groq', 'gsk_plain_fallback')
 
@@ -251,7 +261,7 @@ describe('ProviderKeyStore', () => {
     expect(() => keys.setKey('__proto__' as ProviderKeySlot, 'secret')).toThrow(
       /invalid provider key slot/i
     )
-    expect(existsSync(file)).toBe(false)
+    expect(existsSync(accountFile(file))).toBe(false)
 
     keys.setKey('language:groq', 'gsk_valid')
     expect(keys.getKey('speech:bogus' as ProviderKeySlot)).toBeNull()
@@ -295,5 +305,59 @@ describe('ProviderKeyStore', () => {
 
     expect(keys.hasReusableKeyForSlot('speech:custom-server')).toBe(false)
     expect(keys.findReusableKeyForSlot('speech:custom-server')).toBeNull()
+  })
+
+  it('isolates keys by account and never reveals one account to another', () => {
+    const { file } = setup()
+    const first = createStore(file, {}, 'account-a')
+    first.setKey('language:groq', 'gsk_account_a')
+
+    const second = createStore(file, {}, 'account-b')
+    expect(second.getKey('language:groq')).toBeNull()
+    expect(second.hasKey('language:groq')).toBe(false)
+    expect(second.findReusableGroqKey('speech:whisper-large-v3-turbo-groq')).toBeNull()
+
+    second.setKey('language:groq', 'gsk_account_b')
+    expect(second.getKey('language:groq')).toBe('gsk_account_b')
+    expect(first.getKey('language:groq')).toBe('gsk_account_a')
+
+    // Switching accounts on the same instance switches the file scope.
+    second.setAccountId('account-a')
+    expect(second.getKey('language:groq')).toBe('gsk_account_a')
+  })
+
+  it('returns no keys and ignores writes while signed out', () => {
+    const { file } = setup()
+    const signedOut = createStore(file, {}, null)
+
+    expect(signedOut.getKey('language:groq')).toBeNull()
+    expect(signedOut.hasKey('language:groq')).toBe(false)
+    expect(signedOut.getMaskedKey('language:groq')).toBeNull()
+    expect(() => signedOut.setKey('language:groq', 'gsk_signed_out')).not.toThrow()
+    expect(() => signedOut.clearKey('language:groq')).not.toThrow()
+    expect(existsSync(accountFile(file))).toBe(false)
+    expect(existsSync(file)).toBe(false)
+  })
+
+  it('migrates the legacy device-wide key file to the first account only', () => {
+    const { file } = setup()
+    writeFileSync(
+      file,
+      JSON.stringify({
+        version: 1,
+        slots: { 'language:groq': 'plain:gsk_legacy_device_key' }
+      }),
+      'utf8'
+    )
+
+    const first = createStore(file, {}, 'account-a')
+    expect(first.getKey('language:groq')).toBe('gsk_legacy_device_key')
+
+    const second = createStore(file, {}, 'account-b')
+    expect(second.getKey('language:groq')).toBeNull()
+    expect(second.hasKey('language:groq')).toBe(false)
+
+    // The legacy base file is claimed exactly once.
+    expect(existsSync(file)).toBe(false)
   })
 })

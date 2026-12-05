@@ -56,10 +56,12 @@ interface SpeechHarness {
 function makeHarness(options: { fetch?: SpeechFetchLike } = {}): SpeechHarness {
   const dir = makeTempDir('kestrel-speech-svc-')
   const settingsStore = new SettingsStore(join(dir, 'settings.json'))
+  settingsStore.setAccountId('test-account')
   const keyStore = new ProviderKeyStore(join(dir, 'provider-keys.json'), {
     encrypt: (plain) => Buffer.from(plain, 'utf8').toString('base64'),
     decrypt: (cipher) => Buffer.from(cipher, 'base64').toString('utf8')
   })
+  keyStore.setAccountId('test-account')
   const downloader = new ParakeetDownloader({
     modelsRoot: join(dir, 'models'),
     expectedSize: 1024,
