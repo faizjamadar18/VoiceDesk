@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { isLanguageModelProviderId } from '../shared/types'
-import { DEFAULT_SETTINGS, SettingsStore } from './settings-store'
+import { DEFAULT_AGENT_MEMORY_SETTINGS, DEFAULT_SETTINGS, SettingsStore } from './settings-store'
 
 const directories: string[] = []
 
@@ -110,9 +110,14 @@ describe('SettingsStore', () => {
       hotkey: 'Alt+F8',
       dictationHotkey: 'Control+Shift',
       asrMode: 'fake',
+      appearanceTheme: 'system',
+      agentVoiceId: DEFAULT_SETTINGS.agentVoiceId,
+      agentVoiceSpeed: DEFAULT_SETTINGS.agentVoiceSpeed,
+      agentVoiceEnabled: DEFAULT_SETTINGS.agentVoiceEnabled,
       dictation: DEFAULT_SETTINGS.dictation,
       speech: DEFAULT_SETTINGS.speech,
-      languageModel: DEFAULT_SETTINGS.languageModel
+      languageModel: DEFAULT_SETTINGS.languageModel,
+      agentMemory: DEFAULT_SETTINGS.agentMemory
     })
     expect(store.exists()).toBe(true)
     expect(new SettingsStore(file).load()).toEqual(saved)
@@ -541,5 +546,191 @@ describe('SettingsStore', () => {
 
     store.save({ hotkey: 'Alt+F9' })
     expect(readFileSync(file, 'utf8')).not.toContain('sk-or-should-strip')
+  })
+
+  it('defaults appearanceTheme to system', () => {
+    const { file } = setup()
+    const store = new SettingsStore(file)
+
+    expect(DEFAULT_SETTINGS.appearanceTheme).toBe('system')
+    expect(store.load().appearanceTheme).toBe('system')
+  })
+
+  it('persists and reloads valid appearanceTheme values', () => {
+    const { file } = setup()
+    const store = new SettingsStore(file)
+
+    for (const appearanceTheme of ['light', 'dark', 'system'] as const) {
+      const saved = store.save({ appearanceTheme })
+      expect(saved.appearanceTheme).toBe(appearanceTheme)
+      expect(new SettingsStore(file).load().appearanceTheme).toBe(appearanceTheme)
+    }
+  })
+
+  it('falls back to system for invalid appearanceTheme values and preserves appearanceTheme across unrelated patches', () => {
+    const { file } = setup()
+    writeFileSync(file, JSON.stringify({ appearanceTheme: 'sepia' }), 'utf8')
+    expect(new SettingsStore(file).load().appearanceTheme).toBe('system')
+
+    writeFileSync(file, JSON.stringify({ appearanceTheme: 42 }), 'utf8')
+    expect(new SettingsStore(file).load().appearanceTheme).toBe('system')
+
+    const store = new SettingsStore(file)
+    store.save({ appearanceTheme: 'dark' })
+    const resaved = store.save({ hotkey: 'Alt+F9' })
+    expect(resaved.appearanceTheme).toBe('dark')
+    expect(new SettingsStore(file).load().appearanceTheme).toBe('dark')
+  })
+
+  it('defaults agentVoiceId, agentVoiceSpeed, and agentVoiceEnabled', () => {
+    const { file } = setup()
+    const store = new SettingsStore(file)
+
+    expect(DEFAULT_SETTINGS.agentVoiceId).toBe('gemini-live-zephyr')
+    expect(DEFAULT_SETTINGS.agentVoiceSpeed).toBe(1.2)
+    expect(DEFAULT_SETTINGS.agentVoiceEnabled).toBe(true)
+
+    expect(store.load()).toMatchObject({
+      agentVoiceId: 'gemini-live-zephyr',
+      agentVoiceSpeed: 1.2,
+      agentVoiceEnabled: true
+    })
+  })
+
+  it('persists, reloads, and normalizes agentVoiceId (including legacy aliases), agentVoiceSpeed, and agentVoiceEnabled', () => {
+    const { file } = setup()
+    const store = new SettingsStore(file)
+
+    const saved = store.save({
+      agentVoiceId: 'fish-jarvis',
+      agentVoiceSpeed: 1.8,
+      agentVoiceEnabled: false
+    })
+
+    expect(saved.agentVoiceId).toBe('xai-leo')
+    expect(saved.agentVoiceSpeed).toBe(2.0)
+    expect(saved.agentVoiceEnabled).toBe(false)
+
+    const reloaded = new SettingsStore(file).load()
+    expect(reloaded.agentVoiceId).toBe('xai-leo')
+    expect(reloaded.agentVoiceSpeed).toBe(2.0)
+    expect(reloaded.agentVoiceEnabled).toBe(false)
+
+    // Unrelated partial save preserves agent voice settings
+    const resaved = store.save({ hotkey: 'Alt+F9' })
+    expect(resaved.agentVoiceId).toBe('xai-leo')
+    expect(resaved.agentVoiceSpeed).toBe(2.0)
+    expect(resaved.agentVoiceEnabled).toBe(false)
+  })
+
+  it('normalizes legacy aliases and invalid agent voice fields from disk on load', () => {
+    const { file } = setup()
+    writeFileSync(
+      file,
+      JSON.stringify({
+        agentVoiceId: 'openai-echo',
+        agentVoiceSpeed: 0.9,
+        agentVoiceEnabled: 'yes'
+      }),
+      'utf8'
+    )
+
+    const loaded = new SettingsStore(file).load()
+    expect(loaded.agentVoiceId).toBe('gemini-live-umbriel')
+    expect(loaded.agentVoiceSpeed).toBe(0.85)
+    expect(loaded.agentVoiceEnabled).toBe(true)
+
+    writeFileSync(
+      file,
+      JSON.stringify({
+        agentVoiceId: 'unknown-voice-id',
+        agentVoiceSpeed: Number.NaN,
+        agentVoiceEnabled: false
+      }),
+      'utf8'
+    )
+
+    const fallbackLoaded = new SettingsStore(file).load()
+    expect(fallbackLoaded.agentVoiceId).toBe('gemini-live-zephyr')
+    expect(fallbackLoaded.agentVoiceSpeed).toBe(1.2)
+    expect(fallbackLoaded.agentVoiceEnabled).toBe(false)
+  })
+
+  it('defaults agentMemory and does not share objects between loads', () => {
+    const { file } = setup()
+    const store = new SettingsStore(file)
+
+    expect(DEFAULT_AGENT_MEMORY_SETTINGS).toEqual({
+      firstName: '',
+      lastName: '',
+      preferencesMd: '',
+      previousPreferencesMd: null,
+      updatedAt: null
+    })
+    expect(DEFAULT_SETTINGS.agentMemory).toEqual(DEFAULT_AGENT_MEMORY_SETTINGS)
+
+    const first = store.load()
+    expect(first.agentMemory).toEqual(DEFAULT_AGENT_MEMORY_SETTINGS)
+
+    first.agentMemory.firstName = 'Mutated'
+    first.agentMemory.preferencesMd = 'Changed'
+
+    const second = store.load()
+    expect(second.agentMemory).toEqual(DEFAULT_AGENT_MEMORY_SETTINGS)
+  })
+
+  it('persists, reloads, and normalizes agentMemory while preserving empty string previousPreferencesMd', () => {
+    const { file } = setup()
+    const store = new SettingsStore(file)
+
+    const saved = store.save({
+      agentMemory: {
+        firstName: '  Ada  ',
+        lastName: '  Lovelace  ',
+        preferencesMd: '## About\r\n- Mathematician',
+        previousPreferencesMd: '',
+        updatedAt: ' 2026-12-05T10:00:00.000Z '
+      }
+    })
+
+    expect(saved.agentMemory).toEqual({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      preferencesMd: '## About\n- Mathematician',
+      previousPreferencesMd: '',
+      updatedAt: '2026-12-05T10:00:00.000Z'
+    })
+
+    const reloaded = new SettingsStore(file).load()
+    expect(reloaded.agentMemory).toEqual(saved.agentMemory)
+
+    // Unrelated partial save preserves agentMemory including previousPreferencesMd: ''
+    const resaved = store.save({ hotkey: 'Alt+F9' })
+    expect(resaved.agentMemory).toEqual(saved.agentMemory)
+  })
+
+  it('normalizes corrupt or legacy missing agentMemory fields cleanly', () => {
+    const { file } = setup()
+    writeFileSync(
+      file,
+      JSON.stringify({
+        hotkey: 'Alt+F8',
+        agentMemory: {
+          firstName: 42,
+          lastName: null,
+          preferencesMd: ['bad'],
+          previousPreferencesMd: 123,
+          updatedAt: ''
+        }
+      }),
+      'utf8'
+    )
+
+    const loaded = new SettingsStore(file).load()
+    expect(loaded.hotkey).toBe('Alt+F8')
+    expect(loaded.agentMemory).toEqual(DEFAULT_AGENT_MEMORY_SETTINGS)
+
+    writeFileSync(file, JSON.stringify({ hotkey: 'Alt+F9', agentMemory: 'nope' }), 'utf8')
+    expect(new SettingsStore(file).load().agentMemory).toEqual(DEFAULT_AGENT_MEMORY_SETTINGS)
   })
 })
