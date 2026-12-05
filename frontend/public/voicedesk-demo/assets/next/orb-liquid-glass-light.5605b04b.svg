@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 32 32" fill="none" color-interpolation="sRGB">
+  <title>VoiceDesk glass orb, light surfaces</title>
+  <defs>
+    <linearGradient id="vd-light-body" x1="0" y1="2" x2="0" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1F72F1"/>
+      <stop offset="0.45" stop-color="#3A8CFB"/>
+      <stop offset="0.8" stop-color="#58A6FF"/>
+      <stop offset="1" stop-color="#6CB4FF"/>
+    </linearGradient>
+    <radialGradient id="vd-light-caustic" cx="0" cy="0" r="1" gradientTransform="translate(16 21.61732) scale(18.5372 14.8297)" gradientUnits="userSpaceOnUse">
+      <stop offset="0.0000" stop-color="#7EC2FF" stop-opacity="0.8000"/>
+      <stop offset="0.0417" stop-color="#7EC2FF" stop-opacity="0.7932"/>
+      <stop offset="0.0833" stop-color="#7EC2FF" stop-opacity="0.7733"/>
+      <stop offset="0.1250" stop-color="#7EC2FF" stop-opacity="0.7412"/>
+      <stop offset="0.1667" stop-color="#7EC2FF" stop-opacity="0.6985"/>
+      <stop offset="0.2083" stop-color="#7EC2FF" stop-opacity="0.6472"/>
+      <stop offset="0.2500" stop-color="#7EC2FF" stop-opacity="0.5896"/>
+      <stop offset="0.2917" stop-color="#7EC2FF" stop-opacity="0.5281"/>
+      <stop offset="0.3333" stop-color="#7EC2FF" stop-opacity="0.4650"/>
+      <stop offset="0.3750" stop-color="#7EC2FF" stop-opacity="0.4026"/>
+      <stop offset="0.4167" stop-color="#7EC2FF" stop-opacity="0.3427"/>
+      <stop offset="0.4583" stop-color="#7EC2FF" stop-opacity="0.2868"/>
+      <stop offset="0.5000" stop-color="#7EC2FF" stop-opacity="0.2360"/>
+      <stop offset="0.5417" stop-color="#7EC2FF" stop-opacity="0.1909"/>
+      <stop offset="0.5833" stop-color="#7EC2FF" stop-opacity="0.1519"/>
+      <stop offset="0.6250" stop-color="#7EC2FF" stop-opacity="0.1188"/>
+      <stop offset="0.6667" stop-color="#7EC2FF" stop-opacity="0.0913"/>
+      <stop offset="0.7083" stop-color="#7EC2FF" stop-opacity="0.0690"/>
+      <stop offset="0.7500" stop-color="#7EC2FF" stop-opacity="0.0513"/>
+      <stop offset="0.7917" stop-color="#7EC2FF" stop-opacity="0.0375"/>
+      <stop offset="0.8333" stop-color="#7EC2FF" stop-opacity="0.0269"/>
+      <stop offset="0.8750" stop-color="#7EC2FF" stop-opacity="0.0190"/>
+      <stop offset="0.9167" stop-color="#7EC2FF" stop-opacity="0.0132"/>
+      <stop offset="0.9583" stop-color="#7EC2FF" stop-opacity="0.0090"/>
+      <stop offset="1.0000" stop-color="#7EC2FF" stop-opacity="0.0061"/>
+    </radialGradient>
+    <radialGradient id="vd-light-edge" cx="16" cy="16" r="14.0433" gradientUnits="userSpaceOnUse">
+      <stop offset="0.0000" stop-color="#fff" stop-opacity="0.0000"/>
+      <stop offset="0.8400" stop-color="#fff" stop-opacity="0.0000"/>
+      <stop offset="0.8700" stop-color="#fff" stop-opacity="0.1500"/>
+      <stop offset="0.8900" stop-color="#fff" stop-opacity="0.4500"/>
+      <stop offset="0.9100" stop-color="#fff" stop-opacity="0.8000"/>
+      <stop offset="0.9300" stop-color="#fff" stop-opacity="1.0000"/>
+      <stop offset="0.9550" stop-color="#fff" stop-opacity="1.0000"/>
+      <stop offset="0.9750" stop-color="#fff" stop-opacity="0.7500"/>
+      <stop offset="0.9900" stop-color="#fff" stop-opacity="0.4000"/>
+      <stop offset="1.0000" stop-color="#fff" stop-opacity="0.2000"/>
+    </radialGradient>
+    <linearGradient id="vd-light-shade" x1="2" y1="0" x2="30" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0.0000" stop-color="#1B5BC0" stop-opacity="0.5000"/>
+      <stop offset="0.0313" stop-color="#1B5BC0" stop-opacity="0.3989"/>
+      <stop offset="0.0625" stop-color="#1B5BC0" stop-opacity="0.3133"/>
+      <stop offset="0.0938" stop-color="#1B5BC0" stop-opacity="0.2417"/>
+      <stop offset="0.1250" stop-color="#1B5BC0" stop-opacity="0.1827"/>
+      <stop offset="0.1563" stop-color="#1B5BC0" stop-opacity="0.1347"/>
+      <stop offset="0.1875" stop-color="#1B5BC0" stop-opacity="0.0965"/>
+      <stop offset="0.2188" stop-color="#1B5BC0" stop-opacity="0.0667"/>
+      <stop offset="0.2500" stop-color="#1B5BC0" stop-opacity="0.0442"/>
+      <stop offset="0.2813" stop-color="#1B5BC0" stop-opacity="0.0277"/>
+      <stop offset="0.3125" stop-color="#1B5BC0" stop-opacity="0.0161"/>
+      <stop offset="0.3438" stop-color="#1B5BC0" stop-opacity="0.0085"/>
+      <stop offset="0.3750" stop-color="#1B5BC0" stop-opacity="0.0039"/>
+      <stop offset="0.4063" stop-color="#1B5BC0" stop-opacity="0.0014"/>
+      <stop offset="0.4375" stop-color="#1B5BC0" stop-opacity="0.0003"/>
+      <stop offset="0.4688" stop-color="#1B5BC0" stop-opacity="0.0000"/>
+      <stop offset="0.5000" stop-color="#1B5BC0" stop-opacity="0.0000"/>
+      <stop offset="0.5313" stop-color="#1B5BC0" stop-opacity="0.0000"/>
+      <stop offset="0.5625" stop-color="#1B5BC0" stop-opacity="0.0003"/>
+      <stop offset="0.5938" stop-color="#1B5BC0" stop-opacity="0.0014"/>
+      <stop offset="0.6250" stop-color="#1B5BC0" stop-opacity="0.0039"/>
+      <stop offset="0.6563" stop-color="#1B5BC0" stop-opacity="0.0085"/>
+      <stop offset="0.6875" stop-color="#1B5BC0" stop-opacity="0.0161"/>
+      <stop offset="0.7188" stop-color="#1B5BC0" stop-opacity="0.0277"/>
+      <stop offset="0.7500" stop-color="#1B5BC0" stop-opacity="0.0442"/>
+      <stop offset="0.7813" stop-color="#1B5BC0" stop-opacity="0.0667"/>
+      <stop offset="0.8125" stop-color="#1B5BC0" stop-opacity="0.0965"/>
+      <stop offset="0.8438" stop-color="#1B5BC0" stop-opacity="0.1347"/>
+      <stop offset="0.8750" stop-color="#1B5BC0" stop-opacity="0.1827"/>
+      <stop offset="0.9063" stop-color="#1B5BC0" stop-opacity="0.2417"/>
+      <stop offset="0.9375" stop-color="#1B5BC0" stop-opacity="0.3133"/>
+      <stop offset="0.9688" stop-color="#1B5BC0" stop-opacity="0.3989"/>
+      <stop offset="1.0000" stop-color="#1B5BC0" stop-opacity="0.5000"/>
+    </linearGradient>
+    <mask id="vd-light-shade-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+      <circle cx="16" cy="16" r="14.0433" fill="url(#vd-light-edge)"/>
+    </mask>
+    <radialGradient id="vd-light-rim-edge" cx="16" cy="16" r="14.0433" gradientUnits="userSpaceOnUse">
+      <stop offset="0.0000" stop-color="#fff" stop-opacity="0.0000"/>
+      <stop offset="0.8367" stop-color="#fff" stop-opacity="0.0000"/>
+      <stop offset="0.8483" stop-color="#fff" stop-opacity="0.0027"/>
+      <stop offset="0.8600" stop-color="#fff" stop-opacity="0.0679"/>
+      <stop offset="0.8717" stop-color="#fff" stop-opacity="0.3355"/>
+      <stop offset="0.8833" stop-color="#fff" stop-opacity="0.6827"/>
+      <stop offset="0.8950" stop-color="#fff" stop-opacity="0.8974"/>
+      <stop offset="0.9067" stop-color="#fff" stop-opacity="0.9778"/>
+      <stop offset="0.9183" stop-color="#fff" stop-opacity="0.9972"/>
+      <stop offset="0.9300" stop-color="#fff" stop-opacity="0.9999"/>
+      <stop offset="0.9417" stop-color="#fff" stop-opacity="1.0000"/>
+      <stop offset="0.9533" stop-color="#fff" stop-opacity="1.0000"/>
+      <stop offset="0.9650" stop-color="#fff" stop-opacity="0.9999"/>
+      <stop offset="0.9767" stop-color="#fff" stop-opacity="0.9979"/>
+      <stop offset="0.9883" stop-color="#fff" stop-opacity="0.9818"/>
+      <stop offset="1.0000" stop-color="#fff" stop-opacity="0.9115"/>
+    </radialGradient>
+    <mask id="vd-light-rim-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+      <circle cx="16" cy="16" r="14.0433" fill="url(#vd-light-rim-edge)"/>
+    </mask>
+    <linearGradient id="vd-light-rim" x1="0" y1="2" x2="0" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0.0000" stop-color="#d8f0ff" stop-opacity="0.6000"/>
+      <stop offset="0.0833" stop-color="#c3e3fe" stop-opacity="0.4288"/>
+      <stop offset="0.1667" stop-color="#aed7fd" stop-opacity="0.2887"/>
+      <stop offset="0.2500" stop-color="#9acafc" stop-opacity="0.1797"/>
+      <stop offset="0.3333" stop-color="#85bdfa" stop-opacity="0.1019"/>
+      <stop offset="0.4167" stop-color="#70b1f9" stop-opacity="0.0552"/>
+      <stop offset="0.5000" stop-color="#5ba4f8" stop-opacity="0.0396"/>
+      <stop offset="0.5833" stop-color="#70b1f9" stop-opacity="0.0441"/>
+      <stop offset="0.6667" stop-color="#85bdfa" stop-opacity="0.0815"/>
+      <stop offset="0.7500" stop-color="#9acafc" stop-opacity="0.1438"/>
+      <stop offset="0.8333" stop-color="#aed7fd" stop-opacity="0.2309"/>
+      <stop offset="0.9167" stop-color="#c3e3fe" stop-opacity="0.3430"/>
+      <stop offset="1.0000" stop-color="#d8f0ff" stop-opacity="0.4800"/>
+    </linearGradient>
+  </defs>
+  <circle cx="16" cy="16" r="14.0433" fill="url(#vd-light-body)"/>
+  <circle cx="16" cy="16" r="14.0433" fill="url(#vd-light-caustic)"/>
+  <circle cx="16" cy="16" r="14.0433" fill="url(#vd-light-shade)" mask="url(#vd-light-shade-mask)"/>
+  <circle cx="16" cy="16" r="14.0433" fill="url(#vd-light-rim)" mask="url(#vd-light-rim-mask)"/>
+</svg>

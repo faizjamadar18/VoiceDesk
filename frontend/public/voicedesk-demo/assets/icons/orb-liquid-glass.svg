@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 32 32" fill="none" color-interpolation="sRGB">
+  <title>VoiceDesk glass orb</title>
+  <defs>
+    <linearGradient id="vd-all-body" x1="0" y1="2" x2="0" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0.0000" stop-color="#6bb5ff"/>
+      <stop offset="0.3500" stop-color="#4992ff"/>
+      <stop offset="0.7000" stop-color="#3d8bef"/>
+      <stop offset="1.0000" stop-color="#469bfc"/>
+    </linearGradient>
+    <radialGradient id="vd-all-caustic" cx="0" cy="0" r="1" gradientTransform="translate(16 23.6951) scale(16.9251 17.0397)" gradientUnits="userSpaceOnUse">
+      <stop offset="0.0000" stop-color="#54a7fa" stop-opacity="1.00000"/>
+      <stop offset="0.0417" stop-color="#54a7fa" stop-opacity="0.99987"/>
+      <stop offset="0.0833" stop-color="#54a7fa" stop-opacity="0.99813"/>
+      <stop offset="0.1250" stop-color="#54a7fa" stop-opacity="0.99098"/>
+      <stop offset="0.1667" stop-color="#54a7fa" stop-opacity="0.97262"/>
+      <stop offset="0.2083" stop-color="#54a7fa" stop-opacity="0.93597"/>
+      <stop offset="0.2500" stop-color="#54a7fa" stop-opacity="0.87408"/>
+      <stop offset="0.2917" stop-color="#54a7fa" stop-opacity="0.78249"/>
+      <stop offset="0.3333" stop-color="#54a7fa" stop-opacity="0.66199"/>
+      <stop offset="0.3750" stop-color="#54a7fa" stop-opacity="0.52073"/>
+      <stop offset="0.4167" stop-color="#54a7fa" stop-opacity="0.37403"/>
+      <stop offset="0.4583" stop-color="#54a7fa" stop-opacity="0.24044"/>
+      <stop offset="0.5000" stop-color="#54a7fa" stop-opacity="0.13534"/>
+      <stop offset="0.5417" stop-color="#54a7fa" stop-opacity="0.06513"/>
+      <stop offset="0.5833" stop-color="#54a7fa" stop-opacity="0.02612"/>
+      <stop offset="0.6250" stop-color="#54a7fa" stop-opacity="0.00850"/>
+      <stop offset="0.6667" stop-color="#54a7fa" stop-opacity="0.00218"/>
+      <stop offset="0.7083" stop-color="#54a7fa" stop-opacity="0.00043"/>
+      <stop offset="0.7500" stop-color="#54a7fa" stop-opacity="0.00006"/>
+      <stop offset="0.7917" stop-color="#54a7fa" stop-opacity="0.00001"/>
+      <stop offset="0.8333" stop-color="#54a7fa" stop-opacity="0.00000"/>
+      <stop offset="0.8750" stop-color="#54a7fa" stop-opacity="0.00000"/>
+      <stop offset="0.9167" stop-color="#54a7fa" stop-opacity="0.00000"/>
+      <stop offset="0.9583" stop-color="#54a7fa" stop-opacity="0.00000"/>
+      <stop offset="1.0000" stop-color="#54a7fa" stop-opacity="0.00000"/>
+    </radialGradient>
+    <radialGradient id="vd-all-edge" cx="16" cy="16" r="14.0433" gradientUnits="userSpaceOnUse">
+      <stop offset="0.0000" stop-color="#ffffff" stop-opacity="0.00000"/>
+      <stop offset="0.7200" stop-color="#ffffff" stop-opacity="0.00000"/>
+      <stop offset="0.7317" stop-color="#ffffff" stop-opacity="0.00000"/>
+      <stop offset="0.7433" stop-color="#ffffff" stop-opacity="0.00000"/>
+      <stop offset="0.7550" stop-color="#ffffff" stop-opacity="0.00000"/>
+      <stop offset="0.7667" stop-color="#ffffff" stop-opacity="0.00000"/>
+      <stop offset="0.7783" stop-color="#ffffff" stop-opacity="0.00000"/>
+      <stop offset="0.7900" stop-color="#ffffff" stop-opacity="0.00000"/>
+      <stop offset="0.8017" stop-color="#ffffff" stop-opacity="0.00000"/>
+      <stop offset="0.8133" stop-color="#ffffff" stop-opacity="0.00000"/>
+      <stop offset="0.8250" stop-color="#ffffff" stop-opacity="0.00000"/>
+      <stop offset="0.8367" stop-color="#ffffff" stop-opacity="0.00001"/>
+      <stop offset="0.8483" stop-color="#ffffff" stop-opacity="0.00268"/>
+      <stop offset="0.8600" stop-color="#ffffff" stop-opacity="0.06788"/>
+      <stop offset="0.8717" stop-color="#ffffff" stop-opacity="0.33554"/>
+      <stop offset="0.8833" stop-color="#ffffff" stop-opacity="0.68268"/>
+      <stop offset="0.8950" stop-color="#ffffff" stop-opacity="0.89740"/>
+      <stop offset="0.9067" stop-color="#ffffff" stop-opacity="0.97782"/>
+      <stop offset="0.9183" stop-color="#ffffff" stop-opacity="0.99725"/>
+      <stop offset="0.9300" stop-color="#ffffff" stop-opacity="0.99988"/>
+      <stop offset="0.9417" stop-color="#ffffff" stop-opacity="1.00000"/>
+      <stop offset="0.9533" stop-color="#ffffff" stop-opacity="1.00000"/>
+      <stop offset="0.9650" stop-color="#ffffff" stop-opacity="0.99993"/>
+      <stop offset="0.9767" stop-color="#ffffff" stop-opacity="0.99792"/>
+      <stop offset="0.9883" stop-color="#ffffff" stop-opacity="0.98179"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity="0.91147"/>
+    </radialGradient>
+    <linearGradient id="vd-all-rim" x1="0" y1="2" x2="0" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0.0000" stop-color="#d8f0ff"/>
+      <stop offset="0.0833" stop-color="#c3e3fe" stop-opacity="0.71462"/>
+      <stop offset="0.1667" stop-color="#aed7fd" stop-opacity="0.48112"/>
+      <stop offset="0.2500" stop-color="#9acafc" stop-opacity="0.29951"/>
+      <stop offset="0.3333" stop-color="#85bdfa" stop-opacity="0.16979"/>
+      <stop offset="0.4167" stop-color="#70b1f9" stop-opacity="0.09196"/>
+      <stop offset="0.5000" stop-color="#5ba4f8" stop-opacity="0.06601"/>
+      <stop offset="0.5833" stop-color="#70b1f9" stop-opacity="0.09196"/>
+      <stop offset="0.6667" stop-color="#84befa" stop-opacity="0.16979"/>
+      <stop offset="0.7500" stop-color="#99cbfc" stop-opacity="0.29951"/>
+      <stop offset="0.8333" stop-color="#aed7fd" stop-opacity="0.48112"/>
+      <stop offset="0.9167" stop-color="#c2e4fe" stop-opacity="0.71462"/>
+      <stop offset="1.0000" stop-color="#d7f1ff"/>
+    </linearGradient>
+    <mask id="vd-all-rim-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+  <circle cx="16" cy="16" r="14.0433" fill="url(#vd-all-edge)"/>
+    </mask>
+  </defs>
+  <circle cx="16" cy="16" r="14.0433" fill="url(#vd-all-body)"/>
+  <circle cx="16" cy="16" r="14.0433" fill="url(#vd-all-caustic)"/>
+  <circle cx="16" cy="16" r="14.0433" fill="url(#vd-all-rim)" mask="url(#vd-all-rim-mask)"/>
+</svg>
