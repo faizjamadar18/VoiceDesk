@@ -187,11 +187,13 @@ const directories: string[] = []
 function makeStore(): ComposioKeyStore {
   const directory = mkdtempSync(join(tmpdir(), 'kestrel-composio-int-'))
   directories.push(directory)
-  return new ComposioKeyStore(join(directory, 'composio-key.json'), {
+  const store = new ComposioKeyStore(join(directory, 'composio-key.json'), {
     encrypt: (plain) => Buffer.from(`enc:${plain}`, 'utf8').toString('base64'),
     decrypt: (cipher) =>
       Buffer.from(cipher, 'base64').toString('utf8').replace(/^enc:/, '')
   })
+  store.setAccountId('user-1')
+  return store
 }
 
 interface Harness {

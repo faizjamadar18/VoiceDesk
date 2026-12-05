@@ -218,6 +218,24 @@ export class ComposioIntegration {
     }
   }
 
+  /**
+   * Drop the previous account's session and tools, then load the key of the
+   * account the key store is now scoped to. Used when the signed-in account
+   * changes, so a new account can never inherit the old connection state.
+   */
+  async switchAccount(): Promise<ComposioStatus> {
+    this.client = null
+    this.session = null
+    this.registered = []
+    this.hasKey = false
+    this.keySource = null
+    this.error = null
+    await this.closeMcp()
+    this.resetProviders()
+    this.notify()
+    return this.initialize()
+  }
+
   /** Re-check which toolkits are connected and rebuild the tools. */
   async refresh(): Promise<ComposioStatus> {
     // A fresh process has no session, and only `initialize()` reads the key and

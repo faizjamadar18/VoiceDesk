@@ -12,9 +12,16 @@
  * never load Electron or touch the real filesystem beyond a temp file.
  */
 
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 
 export interface ComposioKeySource {
   readonly source: 'stored' | 'env' | null
@@ -49,8 +56,20 @@ export function keyProblem(key: string): string | null {
   return null
 }
 
+/** Build the per-account key file path from the device-wide base path. */
+export function accountScopedFilePath(basePath: string, accountId: string): string {
+  const extension = extname(basePath)
+  const stem = basename(basePath, extension)
+  return join(dirname(basePath), `${stem}.${sanitizeAccountId(accountId)}${extension}`)
+}
+
+function sanitizeAccountId(accountId: string): string {
+  const sanitized = accountId.trim().replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120)
+  return sanitized.length > 0 ? sanitized : 'account'
+}
+
 export class ComposioKeyStore {
-  private readonly filePath: string
+  private readonly baseFilePath: string
   private readonly encrypt: (plain: string) => string
   private readonly decrypt: (cipher: string) => string
   /**
@@ -58,16 +77,49 @@ export class ComposioKeyStore {
    * when the OS keychain is unavailable.
    */
   private readonly mayStorePlain: boolean
+  private accountId: string | null = null
 
   constructor(filePath: string, options: ComposioKeyStoreOptions = {}) {
-    this.filePath = filePath
+    this.baseFilePath = filePath
     this.encrypt = options.encrypt ?? defaultEncrypt
     this.decrypt = options.decrypt ?? defaultDecrypt
     this.mayStorePlain = options.encrypt === undefined
   }
 
-  /** Prefer the stored key, then the environment. */
+  /**
+   * Scope the key to one account. A legacy device-wide key file is claimed by
+   * the first account that signs in after the update and never shown again.
+   */
+  setAccountId(accountId: string | null): void {
+    this.accountId = accountId
+    if (accountId === null) return
+
+    const legacyPath = this.baseFilePath
+    if (!existsSync(legacyPath)) return
+
+    const target = accountScopedFilePath(legacyPath, accountId)
+    try {
+      if (!existsSync(target)) {
+        mkdirSync(dirname(target), { recursive: true })
+        renameSync(legacyPath, target)
+      } else {
+        rmSync(legacyPath, { force: true })
+      }
+    } catch (error) {
+      console.warn('[composio] could not migrate the legacy key file:', error)
+    }
+  }
+
+  private get filePath(): string | null {
+    return this.accountId === null
+      ? null
+      : accountScopedFilePath(this.baseFilePath, this.accountId)
+  }
+
+  /** Prefer the stored key, then the environment. Signed out has no key. */
   read(): ComposioKeySource {
+    if (this.accountId === null) return { source: null, key: null }
+
     const stored = this.readStored()
     if (stored !== null) return { source: 'stored', key: stored }
 
@@ -79,6 +131,9 @@ export class ComposioKeyStore {
 
   /** Encrypt and persist `key`. */
   save(key: string): void {
+    const filePath = this.filePath
+    if (filePath === null) return
+
     const trimmed = typeof key === 'string' ? key.trim() : ''
     if (!trimmed) throw new Error('Enter a Composio API key.')
 
@@ -86,18 +141,20 @@ export class ComposioKeyStore {
     if (problem !== null) throw new Error(problem)
 
     const record = this.buildRecord(trimmed)
-    mkdirSync(dirname(this.filePath), { recursive: true })
-    writeFileSync(this.filePath, `${JSON.stringify(record)}\n`, 'utf8')
+    mkdirSync(dirname(filePath), { recursive: true })
+    writeFileSync(filePath, `${JSON.stringify(record)}\n`, 'utf8')
   }
 
-  /** Remove the stored key. A missing file is not an error. */
+  /** Remove this account's stored key. A missing file is not an error. */
   clear(): void {
-    rmSync(this.filePath, { force: true })
+    const filePath = this.filePath
+    if (filePath === null) return
+    rmSync(filePath, { force: true })
   }
 
   /** True when a readable key is stored on disk. */
   hasStored(): boolean {
-    return this.readStored() !== null
+    return this.accountId !== null && this.readStored() !== null
   }
 
   private buildRecord(plain: string): StoredKeyRecord {
@@ -117,12 +174,15 @@ export class ComposioKeyStore {
    * caller fall through to the environment.
    */
   private readStored(): string | null {
+    const filePath = this.filePath
+    if (filePath === null) return null
+
     let text: string
     try {
-      text = readFileSync(this.filePath, 'utf8')
+      text = readFileSync(filePath, 'utf8')
     } catch (error) {
       if (!isNotFound(error)) {
-        console.warn(`[composio] could not read ${this.filePath}:`, error)
+        console.warn(`[composio] could not read ${filePath}:`, error)
       }
       return null
     }
@@ -132,13 +192,13 @@ export class ComposioKeyStore {
       data = JSON.parse(text)
     } catch {
       console.warn(
-        `[composio] ignoring unreadable Composio key file at ${this.filePath}.`
+        `[composio] ignoring unreadable Composio key file at ${filePath}.`
       )
       return null
     }
     if (!isRecord(data)) {
       console.warn(
-        `[composio] ignoring unreadable Composio key file at ${this.filePath}.`
+        `[composio] ignoring unreadable Composio key file at ${filePath}.`
       )
       return null
     }
@@ -159,7 +219,7 @@ export class ComposioKeyStore {
     }
 
     console.warn(
-      `[composio] ignoring unrecognized Composio key file at ${this.filePath}.`
+      `[composio] ignoring unrecognized Composio key file at ${filePath}.`
     )
     return null
   }
