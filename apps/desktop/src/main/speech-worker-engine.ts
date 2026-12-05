@@ -31,6 +31,13 @@ interface PendingStream {
   wake: (() => void) | null
 }
 
+interface PendingSynthesis {
+  text: string
+  options?: { voice?: string; speed?: number }
+  resolve: (audio: Uint8Array | null) => void
+  reject: (error: Error) => void
+}
+
 const DEFAULT_WARMUP_TIMEOUT_MS = 30_000
 
 function toError(value: unknown): Error {
@@ -48,9 +55,6 @@ function defaultCreateWorker(): WorkerLike {
 /**
  * Main-thread proxy that runs Kokoro synthesis on a worker thread so a long
  * sentence never blocks the Electron main process.
- *
- * Single-shot `synthesize()` is not supported here: buffering the whole stream
- * would defeat the point of the worker. It delegates to `fallback` when present.
  */
 export class WorkerSpeechEngine implements SpeechSynthesizerEngine {
   private readonly createWorker: () => WorkerLike
@@ -60,6 +64,7 @@ export class WorkerSpeechEngine implements SpeechSynthesizerEngine {
   private worker: WorkerLike | null = null
   private sequence = 0
   private readonly pending = new Map<string, PendingStream>()
+  private readonly pendingSyntheses = new Map<string, PendingSynthesis>()
   private readonly warmupWaiters = new Set<() => void>()
 
   constructor(options: WorkerSpeechEngineOptions = {}) {
@@ -72,12 +77,34 @@ export class WorkerSpeechEngine implements SpeechSynthesizerEngine {
     text: string,
     options?: { voice?: string; speed?: number }
   ): Promise<Uint8Array | null> {
-    if (this.fallback) {
-      return this.fallback.synthesize(text, options)
+    let worker: WorkerLike
+    try {
+      worker = this.ensureWorker()
+    } catch (error) {
+      if (this.fallback) {
+        console.warn('[speech-worker-engine] Could not start worker; using fallback engine:', error)
+        return this.fallback.synthesize(text, options)
+      }
+      throw toError(error)
     }
-    throw new Error(
-      'WorkerSpeechEngine single-shot synthesis is unavailable; provide a fallback engine or use stream()'
-    )
+
+    const id = `speech-${++this.sequence}`
+    return new Promise<Uint8Array | null>((resolve, reject) => {
+      const pending: PendingSynthesis = { text, options, resolve, reject }
+      this.pendingSyntheses.set(id, pending)
+      try {
+        worker.postMessage({
+          type: 'synthesize',
+          id,
+          text,
+          voice: options?.voice,
+          speed: options?.speed
+        })
+      } catch (error) {
+        this.pendingSyntheses.delete(id)
+        this.rejectOrFallbackSynthesis(pending, toError(error), 'Worker postMessage failed')
+      }
+    })
   }
 
   warmup(): Promise<void> {
@@ -188,6 +215,10 @@ export class WorkerSpeechEngine implements SpeechSynthesizerEngine {
       this.wake(pending)
     }
     this.pending.clear()
+    for (const pendingSynthesis of this.pendingSyntheses.values()) {
+      pendingSynthesis.reject(error)
+    }
+    this.pendingSyntheses.clear()
 
     if (worker) {
       try {
@@ -236,12 +267,30 @@ export class WorkerSpeechEngine implements SpeechSynthesizerEngine {
         this.wake(pending)
         return
       }
+      case 'synthesized': {
+        const id = message.id as string
+        const pendingSynthesis = this.pendingSyntheses.get(id)
+        if (!pendingSynthesis) {
+          return
+        }
+        this.pendingSyntheses.delete(id)
+        pendingSynthesis.resolve((message.audio as Uint8Array | null | undefined) ?? null)
+        return
+      }
       case 'error': {
-        const pending = this.pending.get(message.id as string)
+        const id = message.id as string
+        const error = new Error(String(message.message))
+        const pendingSynthesis = this.pendingSyntheses.get(id)
+        if (pendingSynthesis) {
+          this.pendingSyntheses.delete(id)
+          this.rejectOrFallbackSynthesis(pendingSynthesis, error, 'Worker synthesis failed')
+          return
+        }
+        const pending = this.pending.get(id)
         if (!pending) {
           return
         }
-        pending.error = new Error(String(message.message))
+        pending.error = error
         this.wake(pending)
         return
       }
@@ -264,12 +313,38 @@ export class WorkerSpeechEngine implements SpeechSynthesizerEngine {
       this.wake(pending)
     }
 
+    const pendingSyntheses = [...this.pendingSyntheses.values()]
+    this.pendingSyntheses.clear()
+    for (const pendingSynthesis of pendingSyntheses) {
+      this.rejectOrFallbackSynthesis(pendingSynthesis, error, 'Worker emitted error')
+    }
+
     if (worker) {
       try {
         void worker.terminate()
       } catch {
         // the worker is already gone
       }
+    }
+  }
+
+  private rejectOrFallbackSynthesis(
+    pending: PendingSynthesis,
+    error: Error,
+    reason: string
+  ): void {
+    if (!this.fallback) {
+      pending.reject(error)
+      return
+    }
+    console.warn(`[speech-worker-engine] ${reason}; using fallback engine:`, error)
+    try {
+      void Promise.resolve(this.fallback.synthesize(pending.text, pending.options)).then(
+        pending.resolve,
+        (fallbackError) => pending.reject(toError(fallbackError))
+      )
+    } catch (fallbackError) {
+      pending.reject(toError(fallbackError))
     }
   }
 
