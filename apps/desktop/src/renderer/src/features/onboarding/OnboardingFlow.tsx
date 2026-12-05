@@ -8,6 +8,7 @@ import { Screen3DictationIntro } from './Screen3DictationIntro'
 import { Screen4DictationKeyTester } from './Screen4DictationKeyTester'
 import { useDocumentThemeOverride } from '../../context/ThemeContext'
 import { useAuth } from '../auth/useAuth'
+import { completeOnboarding } from './onboarding-gate'
 
 export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element {
   useDocumentThemeOverride('light')
@@ -40,12 +41,9 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
 
   const handleFinishOnboarding = (): void => {
     try {
-      localStorage.setItem('onboarding_completed', 'true')
-      if (user?.id) {
-        localStorage.setItem(`onboarding_completed_${user.id}`, 'true')
-      }
+      completeOnboarding(localStorage, user?.id)
     } catch (e) {
-      console.warn('Failed to save onboarding_completed to localStorage', e)
+      console.warn('Failed to save onboarding completion to localStorage', e)
     }
     onComplete()
   }

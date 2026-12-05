@@ -38,6 +38,7 @@ import { ToastProvider } from './components/Toast'
 import { LoginPage } from './features/auth/LoginPage'
 import { useAuth } from './features/auth/useAuth'
 import { OnboardingFlow } from './features/onboarding/OnboardingFlow'
+import { resolveOnboardingCompleted } from './features/onboarding/onboarding-gate'
 import { InsightsBody, useInsightsData } from './components/insights/InsightsTab'
 
 type WindowAction = 'minimize' | 'maximize' | 'close'
@@ -714,27 +715,22 @@ export function DashboardApp(): JSX.Element {
 
 function AuthenticatedRouter(): JSX.Element {
   const { isAuthenticated, isLoading, user } = useAuth()
-  const [isOnboardingCompleted, setIsOnboardingCompleted] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('onboarding_completed') === 'true'
-    } catch {
-      return false
-    }
-  })
-
-  useEffect(() => {
-    if (user?.id) {
+  const userId = user?.id ?? null
+  // Completing onboarding flips this for the current user only, so switching
+  // accounts still starts that account at screen 1.
+  const [completedUserId, setCompletedUserId] = useState<string | null>(null)
+  let isOnboardingCompleted = false
+  if (userId !== null) {
+    if (completedUserId === userId) {
+      isOnboardingCompleted = true
+    } else {
       try {
-        const userSpecific = localStorage.getItem(`onboarding_completed_${user.id}`) === 'true'
-        const globalCompleted = localStorage.getItem('onboarding_completed') === 'true'
-        if (userSpecific || globalCompleted) {
-          setIsOnboardingCompleted(true)
-        }
+        isOnboardingCompleted = resolveOnboardingCompleted(localStorage, userId)
       } catch {
-        // ignore
+        isOnboardingCompleted = false
       }
     }
-  }, [user?.id])
+  }
 
   if (isLoading) {
     return (
@@ -749,7 +745,7 @@ function AuthenticatedRouter(): JSX.Element {
   }
 
   if (!isOnboardingCompleted) {
-    return <OnboardingFlow onComplete={() => setIsOnboardingCompleted(true)} />
+    return <OnboardingFlow onComplete={() => setCompletedUserId(userId)} />
   }
 
   return <DashboardApp />
