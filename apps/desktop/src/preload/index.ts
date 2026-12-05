@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import {
   IPC,
+  type AgentMemorySettings,
+  type AgentProfileUpdateInput,
   type ConnectGroqLanguageModelInput,
   type ConnectLanguageModelInput,
   type DisconnectLanguageModelInput,
@@ -37,10 +39,12 @@ import {
   type SpeechProviderStatus,
   type SpeechStreamDonePayload,
   type SpeechStreamErrorPayload,
+  type SpeechSynthesizeOptions,
   type AuthState,
   type AuthTokens,
   type AuthUser,
   type DeleteAccountResult,
+  type EffectiveTheme,
   type HistoryRecord,
   type HistoryRestorePayload,
   type InsightsPayload,
@@ -81,6 +85,8 @@ const api: KestrelApi = {
   closeWindow: () => ipcRenderer.send(IPC.windowClose),
   onState: (callback) => subscribe(IPC.state, callback),
   onSettingsChanged: (callback) => subscribe(IPC.settingsChanged, callback),
+  getSystemTheme: () => ipcRenderer.invoke(IPC.getSystemTheme) as Promise<EffectiveTheme>,
+  onSystemThemeChanged: (callback) => subscribe<EffectiveTheme>(IPC.systemThemeChanged, callback),
   onNotchShow: (callback) => subscribeEvent(IPC.notchShow, callback),
   onNotchHide: (callback) => subscribeEvent(IPC.notchHide, callback),
   onNotchDismiss: (callback) => subscribeEvent(IPC.notchDismiss, callback),
@@ -144,10 +150,15 @@ const api: KestrelApi = {
   onSidebarCollapse: (callback) => subscribeEvent(IPC.sidebarCollapse, callback),
   onSidebarPointer: (callback) =>
     subscribe<SidebarPointerPayload>(IPC.sidebarPointer, callback),
-  synthesizeSpeech: (text: string) =>
-    ipcRenderer.invoke(IPC.speechSynthesize, text) as Promise<Uint8Array | null>,
-  startSpeechStream: (requestId, text) =>
-    ipcRenderer.send(IPC.speechStreamStart, { requestId, text }),
+  synthesizeSpeech: (text: string, options?: SpeechSynthesizeOptions) =>
+    ipcRenderer.invoke(IPC.speechSynthesize, text, options) as Promise<Uint8Array | null>,
+  startSpeechStream: (requestId, text, options?: SpeechSynthesizeOptions) =>
+    ipcRenderer.send(IPC.speechStreamStart, {
+      requestId,
+      text,
+      ...(options?.voice !== undefined ? { voice: options.voice } : {}),
+      ...(options?.speed !== undefined ? { speed: options.speed } : {})
+    }),
   cancelSpeechStream: (requestId) => ipcRenderer.send(IPC.speechStreamCancel, requestId),
   onSpeechChunk: (callback) => subscribe<SpeechChunkPayload>(IPC.speechChunk, callback),
   onSpeechStreamDone: (callback) =>
@@ -243,6 +254,13 @@ const api: KestrelApi = {
     ipcRenderer.invoke(IPC.languageModelDisconnectGroq) as Promise<LanguageModelActionResult>,
   onLanguageModelChanged: (callback) =>
     subscribe<LanguageModelStatus>(IPC.languageModelChanged, callback),
+  getAgentMemory: () => ipcRenderer.invoke(IPC.agentMemoryGet) as Promise<AgentMemorySettings>,
+  updateAgentProfile: (input: AgentProfileUpdateInput) =>
+    ipcRenderer.invoke(IPC.agentMemoryUpdateProfile, input) as Promise<AgentMemorySettings>,
+  saveAgentMemory: (preferencesMd: string) =>
+    ipcRenderer.invoke(IPC.agentMemorySavePreferences, preferencesMd) as Promise<AgentMemorySettings>,
+  undoAgentMemory: () =>
+    ipcRenderer.invoke(IPC.agentMemoryUndoPreferences) as Promise<AgentMemorySettings>,
   onNavigateTab: (callback) => subscribe<SettingsNavigationTab>(IPC.navigateTab, callback)
 }
 
