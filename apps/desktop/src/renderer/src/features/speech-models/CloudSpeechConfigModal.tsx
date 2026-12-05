@@ -9,13 +9,15 @@ import {
   type SpeechProviderStatus
 } from '../../../../shared/types'
 import {
+  buildSpeechDisconnectToast,
   CloudKeyHelpLink,
   getCloudSpeechProviderEntry,
   getReadySpeechFallbackOptions,
   ModelModalShell,
   ReuseSavedKeyControl,
   SpeechDisconnectConfirm,
-  SPEECH_MODEL_LABELS
+  SPEECH_MODEL_LABELS,
+  type SpeechUpdateToast
 } from '../models/ModelShared'
 import { CloseXIcon } from '../models/ProviderLogos'
 
@@ -23,7 +25,7 @@ export interface CloudSpeechConfigModalProps {
   modelId: CloudByokSpeechModelId | null
   status: SpeechProviderStatus
   onClose: () => void
-  onUpdated: (status: SpeechProviderStatus) => void
+  onUpdated: (status: SpeechProviderStatus, toast?: SpeechUpdateToast) => void
   isDarkMode?: boolean
   portal?: boolean
 }
@@ -216,7 +218,10 @@ export function CloudSpeechConfigModal({
             return
           }
           if (result?.status) {
-            onUpdated(result.status)
+            onUpdated(result.status, {
+              message: `Switched to ${SPEECH_MODEL_LABELS[modelId]}`,
+              duration: 2000
+            })
           }
         } catch (err) {
           setError(
@@ -257,7 +262,10 @@ export function CloudSpeechConfigModal({
         return
       }
 
-      onUpdated(result.status)
+      onUpdated(result.status, {
+        message: `Successfully connected to "${SPEECH_MODEL_LABELS[modelId]}"`,
+        duration: 3000
+      })
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : `Failed to save ${providerDisplayName} API key.`)
@@ -283,7 +291,7 @@ export function CloudSpeechConfigModal({
         setError(result.error ?? `Failed to disconnect ${providerDisplayName} speech provider.`)
         return
       }
-      onUpdated(result.status)
+      onUpdated(result.status, buildSpeechDisconnectToast(modelId, isActive, selectedFallback))
       onClose()
     } catch (err) {
       setError(
