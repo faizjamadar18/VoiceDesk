@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
+import { DEFAULT_AGENT_VOICE_SPEED } from '../../../../shared/agent-voices'
 import { SparklesIcon } from '../../components/dashboard-icons'
 import { AgentVoiceOrb } from './AgentVoiceOrb'
 import { AppleSwitch } from './AppleSwitch'
@@ -10,6 +11,7 @@ import {
   getVoiceById
 } from './dummy-data'
 import type { AgentSpeedPreset, AgentVoiceOption } from './types'
+import { useAgentVoicePreview } from './useAgentVoicePreview'
 
 export interface AgentVoiceSectionProps {
   selectedVoiceId: string
@@ -32,6 +34,45 @@ export function AgentVoiceSection({
   const dropdownRef = useRef<HTMLDivElement>(null)
 
   const selectedVoice: AgentVoiceOption = getVoiceById(selectedVoiceId)
+  const effectiveSpeed =
+    AGENT_SPEED_OPTIONS.find((option) => option.id === selectedSpeed)?.speed ??
+    DEFAULT_AGENT_VOICE_SPEED
+
+  const resolvePlaybackRate = useCallback(() => effectiveSpeed, [effectiveSpeed])
+
+  const {
+    playPreview,
+    stopPreview,
+    setPlaybackRate,
+    prefetchAll,
+    playingVoiceId,
+    loadingVoiceId,
+    analyserRef
+  } = useAgentVoicePreview({
+    prefetchVoices: AGENT_VOICE_OPTIONS,
+    priorityVoiceId: selectedVoice.id,
+    onSelectVoice: (voice) => onSelectVoice(voice.id),
+    resolvePlaybackRate
+  })
+
+  useEffect(() => {
+    setPlaybackRate(effectiveSpeed)
+  }, [effectiveSpeed, setPlaybackRate])
+
+  useEffect(() => {
+    if (!confirmationEnabled) {
+      stopPreview()
+      setDropdownOpen(false)
+      return
+    }
+    void prefetchAll()
+  }, [confirmationEnabled, prefetchAll, stopPreview])
+
+  useEffect(() => {
+    if (dropdownOpen && confirmationEnabled) {
+      void prefetchAll()
+    }
+  }, [dropdownOpen, confirmationEnabled, prefetchAll])
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent): void {
@@ -83,7 +124,10 @@ export function AgentVoiceSection({
                   type="button"
                   aria-pressed={isSelected}
                   disabled={!confirmationEnabled}
-                  onClick={() => onSelectSpeed(option.id)}
+                  onClick={() => {
+                    onSelectSpeed(option.id)
+                    setPlaybackRate(option.speed)
+                  }}
                   className={`agent-speed-btn ${
                     isSelected ? 'agent-speed-btn--selected' : ''
                   }`}
@@ -96,7 +140,13 @@ export function AgentVoiceSection({
 
           <AppleSwitch
             checked={confirmationEnabled}
-            onToggle={() => onToggleConfirmation(!confirmationEnabled)}
+            onToggle={() => {
+              const nextEnabled = !confirmationEnabled
+              if (!nextEnabled) {
+                stopPreview()
+              }
+              onToggleConfirmation(nextEnabled)
+            }}
             label="Enable Agent voice"
             variant="monochrome"
           />
@@ -113,7 +163,13 @@ export function AgentVoiceSection({
           className="agent-voice-selector-btn"
         >
           <span className="agent-voice-selector-left">
-            <AgentVoiceOrb voice={selectedVoice} size={26} />
+            <AgentVoiceOrb
+              voice={selectedVoice}
+              size={26}
+              analyserRef={analyserRef}
+              speaking={playingVoiceId === selectedVoice.id}
+              loading={loadingVoiceId === selectedVoice.id}
+            />
             <span className="agent-voice-label-group">
               <span className="agent-voice-name">{selectedVoice.name}</span>
               <span className="agent-voice-desc">{selectedVoice.description}</span>
@@ -139,15 +195,20 @@ export function AgentVoiceSection({
                     key={voice.id}
                     type="button"
                     onClick={() => {
-                      onSelectVoice(voice.id)
-                      setDropdownOpen(false)
+                      void playPreview(voice)
                     }}
                     className={`agent-voice-menu-item ${
                       isSelected ? 'agent-voice-menu-item--selected' : ''
                     }`}
                   >
                     <span className="agent-voice-selector-left">
-                      <AgentVoiceOrb voice={voice} size={24} />
+                      <AgentVoiceOrb
+                        voice={voice}
+                        size={24}
+                        analyserRef={analyserRef}
+                        speaking={playingVoiceId === voice.id}
+                        loading={loadingVoiceId === voice.id}
+                      />
                       <span className="agent-voice-menu-text">
                         <span className="agent-voice-name">{voice.name}</span>
                         <span className="agent-voice-desc">
