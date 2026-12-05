@@ -1,9 +1,14 @@
 import type { JSX } from 'react'
 import { motion } from 'framer-motion'
 import { Card } from '../../features/profile/Card'
-import { LADDER } from './insightsData'
+import { MILESTONE_LEVELS } from './insightsData'
 import type { InsightsData } from './types'
-import { dailyAverageSessions, UNRANKED_VOICE_TYPE, voiceTypeBand } from './voiceType'
+import {
+  UNRANKED_VOICE_TYPE,
+  dailyAverageSessions,
+  formatWordCount,
+  voiceTypeLevel
+} from './voiceType'
 
 export interface VoiceTypeCardProps {
   data: InsightsData
@@ -14,9 +19,11 @@ export function VoiceTypeCard({ data, isDarkMode = true }: VoiceTypeCardProps): 
   const accent = isDarkMode ? '#0A84FF' : '#007AFF'
   const neutral = isDarkMode ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.1)'
 
-  // Band the user has reached on the ladder; index -1 means outside the top 50%.
-  const { band, index: litThrough, nextBand, toNextSessions } = voiceTypeBand(data)
+  // Level the user has reached; index -1 means still before the first milestone.
+  const { level, index: litThrough, nextLevel, toNextWords } = voiceTypeLevel(data)
   const dailyAverage = dailyAverageSessions(data)
+  const firstMilestone = MILESTONE_LEVELS[0]
+  const lastMilestone = MILESTONE_LEVELS[MILESTONE_LEVELS.length - 1]
 
   return (
     <Card isDarkMode={isDarkMode} className="flex min-h-[225px] flex-col p-5">
@@ -25,27 +32,27 @@ export function VoiceTypeCard({ data, isDarkMode = true }: VoiceTypeCardProps): 
           className={`text-[32px] font-semibold leading-none ${isDarkMode ? 'text-gray-50' : 'text-gray-900'}`}
           style={{ letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums' }}
         >
-          {band ? `Top ${band.topPercent}%` : UNRANKED_VOICE_TYPE}
+          {level ? `Level ${level.level}` : UNRANKED_VOICE_TYPE}
         </p>
         <div className="mt-1.5">
           <p
             className={`text-[10px] font-semibold uppercase ${isDarkMode ? 'text-gray-500' : 'text-gray-400'}`}
             style={{ letterSpacing: '0.07em' }}
           >
-            {band ? 'OF VOICEOS USERS' : `NEED ${LADDER[0].minSessions}+ SESSIONS`}
+            PERSONAL MILESTONE
           </p>
         </div>
 
-        {/* Percentile Ladder */}
+        {/* Milestone Ladder */}
         <div className="mt-3">
           <div className="flex items-center gap-[3px]">
-            {LADDER.map((ladderBand, index) => {
+            {MILESTONE_LEVELS.map((milestone, index) => {
               const isLit = index <= litThrough
               const isNext = index === litThrough + 1
               const visible = isLit || isNext ? 1 : 0
 
               return (
-                <div key={ladderBand.topPercent} className="flex-1">
+                <div key={milestone.level} className="flex-1">
                   <div
                     className="rounded-full"
                     style={{ height: 10, backgroundColor: neutral }}
@@ -71,10 +78,10 @@ export function VoiceTypeCard({ data, isDarkMode = true }: VoiceTypeCardProps): 
           </div>
           <div className="flex justify-between mt-2">
             <span className={`text-[10px] ${isDarkMode ? 'text-gray-500' : 'text-gray-400'}`}>
-              Top 50%
+              {formatWordCount(firstMilestone.minWords)} words
             </span>
             <span className={`text-[10px] ${isDarkMode ? 'text-gray-500' : 'text-gray-400'}`}>
-              Top 1%
+              {formatWordCount(lastMilestone.minWords)} words
             </span>
           </div>
         </div>
@@ -97,13 +104,22 @@ export function VoiceTypeCard({ data, isDarkMode = true }: VoiceTypeCardProps): 
           </span>
         </div>
 
-        {nextBand && toNextSessions !== null && (
+        {nextLevel && toNextWords !== null ? (
           <div className="flex items-baseline justify-between gap-3">
             <span className={`min-w-0 text-[12px] leading-snug ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-              Next: top {nextBand.topPercent}%
+              {level ? `Next level (${formatWordCount(nextLevel.minWords)})` : 'First level'}
             </span>
             <span className={`flex-shrink-0 whitespace-nowrap text-[12px] font-semibold tabular-nums ${isDarkMode ? 'text-gray-200' : 'text-gray-800'}`}>
-              +{toNextSessions} sessions
+              {formatWordCount(toNextWords)} to go
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-baseline justify-between gap-3">
+            <span className={`min-w-0 text-[12px] leading-snug ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+              Highest level
+            </span>
+            <span className={`flex-shrink-0 whitespace-nowrap text-[12px] font-semibold tabular-nums ${isDarkMode ? 'text-gray-200' : 'text-gray-800'}`}>
+              {formatWordCount(lastMilestone.minWords)} words
             </span>
           </div>
         )}
