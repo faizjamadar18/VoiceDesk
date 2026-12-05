@@ -8,6 +8,7 @@ import slackIcon from '../../assets/slack.webp'
 import gmailIcon from '../../assets/gmail.webp'
 import figmaIcon from '../../assets/figma.webp'
 import claudeIcon from '../../assets/claude.webp'
+import { useDocumentThemeOverride } from '../../context/ThemeContext'
 import { useAuth } from './useAuth'
 
 // --- Stoplights ---
@@ -360,6 +361,7 @@ export function AppPillAnimation(): JSX.Element {
 
 // --- Main LoginPage Component ---
 export function LoginPage(): JSX.Element {
+  useDocumentThemeOverride('light')
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
