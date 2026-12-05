@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { JSX, KeyboardEvent, FocusEvent } from 'react'
+import { AGENT_MEMORY_MAX_CHARS } from '@shared/types'
 import { Loader2Icon, PencilIcon, UndoIcon } from './icons'
 
-export const PREFERENCES_FILE_MAX_CHARS = 4000
+export const PREFERENCES_FILE_MAX_CHARS = AGENT_MEMORY_MAX_CHARS
 
 export const PREFERENCES_STRINGS = {
   agentPreferencesTitle: 'Memory',
