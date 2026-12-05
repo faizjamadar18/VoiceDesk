@@ -8,6 +8,7 @@
 
 import {
   getDefaultLanguageModel,
+  type AgentMemoryContext,
   type LanguageModelProviderId
 } from '../../shared/types'
 import {
@@ -18,6 +19,10 @@ import {
   ProviderVisionUnsupportedError,
   type ProviderRuntimeConfig
 } from '../language-providers'
+import {
+  buildAssistantMemoryContextBlock,
+  readMemoryContextSafely
+} from './groq'
 
 export const DEFAULT_GROQ_BASE_URL = 'https://api.groq.com/openai/v1'
 export const DEFAULT_VISION_MODEL = 'qwen/qwen3.8-27b'
@@ -36,6 +41,13 @@ const SYSTEM_PROMPT =
   'Answer directly in at most three short plain-text sentences. ' +
   'Do not use markdown, bullets, or code fences. ' +
   'If the answer is not visible in the image, say so briefly.'
+
+export function buildVisionSystemPrompt(
+  memoryContext?: AgentMemoryContext | null
+): string {
+  const memoryBlock = buildAssistantMemoryContextBlock(memoryContext)
+  return memoryBlock ? `${SYSTEM_PROMPT}\n\n${memoryBlock}` : SYSTEM_PROMPT
+}
 
 export class VisionError extends Error {
   readonly status?: number
@@ -84,11 +96,12 @@ export interface VisionClient {
   }): Promise<string>
 }
 
-interface GroqVisionClientOptions {
+export interface GroqVisionClientOptions {
   fetch?: VisionFetch
   baseUrl?: string
   model?: string
   timeout?: number
+  getMemoryContext?: () => AgentMemoryContext | null
 }
 
 interface VisionBody {
@@ -115,6 +128,7 @@ export class GroqVisionClient implements VisionClient {
   readonly timeout: number
   private readonly apiKey: string
   private readonly fetchImpl: VisionFetch
+  private readonly getMemoryContext?: () => AgentMemoryContext | null
 
   constructor(apiKey: string, options: GroqVisionClientOptions = {}) {
     this.apiKey = apiKey
@@ -126,14 +140,21 @@ export class GroqVisionClient implements VisionClient {
     )
     this.model = options.model ?? DEFAULT_VISION_MODEL
     this.timeout = options.timeout ?? GROQ_VISION_TIMEOUT_SECONDS
+    this.getMemoryContext = options.getMemoryContext
   }
 
-  static fromEnv(options: { fetch?: VisionFetch } = {}): GroqVisionClient {
+  static fromEnv(
+    options: {
+      fetch?: VisionFetch
+      getMemoryContext?: () => AgentMemoryContext | null
+    } = {}
+  ): GroqVisionClient {
     return new GroqVisionClient(apiKeyFromEnv(), {
       fetch: options.fetch,
       baseUrl: baseUrlFromEnv(),
       model: visionModelFromEnv(),
-      timeout: visionTimeoutFromEnv()
+      timeout: visionTimeoutFromEnv(),
+      getMemoryContext: options.getMemoryContext
     })
   }
 
@@ -144,10 +165,13 @@ export class GroqVisionClient implements VisionClient {
     marked: boolean
   }): Promise<string> {
     const { question, imageBase64, mimeType, marked } = request
+    const systemPrompt = buildVisionSystemPrompt(
+      readMemoryContextSafely(this.getMemoryContext)
+    )
     const body: VisionBody = {
       model: this.model,
       messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'system', content: systemPrompt },
         {
           role: 'user',
           content: [
@@ -216,6 +240,7 @@ export interface ProviderVisionClientOptions {
   fetch?: VisionFetch
   timeout?: number
   onLearnedTextOnly?: (provider: LanguageModelProviderId, model: string) => void
+  getMemoryContext?: () => AgentMemoryContext | null
 }
 
 /** Multi-provider vision client using only the active provider's selected model. */
@@ -228,6 +253,7 @@ export class ProviderVisionClient implements VisionClient {
     provider: LanguageModelProviderId,
     model: string
   ) => void
+  private readonly getMemoryContext?: () => AgentMemoryContext | null
 
   constructor(
     config: ProviderRuntimeConfig,
@@ -241,6 +267,7 @@ export class ProviderVisionClient implements VisionClient {
     this.fetchImpl =
       options.fetch ?? ((url, init) => globalThis.fetch(url, init))
     this.onLearnedTextOnly = options.onLearnedTextOnly
+    this.getMemoryContext = options.getMemoryContext
   }
 
   async answer(request: {
@@ -252,13 +279,16 @@ export class ProviderVisionClient implements VisionClient {
     const timeoutMs = Number.isFinite(this.timeout)
       ? Math.max(0, Math.round(this.timeout * 1000))
       : GROQ_VISION_TIMEOUT_SECONDS * 1000
+    const systemPrompt = buildVisionSystemPrompt(
+      readMemoryContextSafely(this.getMemoryContext)
+    )
 
     let raw: string
     try {
       raw = await completeProviderVision(
         this.config,
         {
-          systemPrompt: SYSTEM_PROMPT,
+          systemPrompt,
           userPrompt: userText(request.question, request.marked),
           images: [{ base64: request.imageBase64, mimeType: request.mimeType }],
           maxTokens: VISION_MAX_COMPLETION_TOKENS,
