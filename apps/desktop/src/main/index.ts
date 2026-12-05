@@ -18,10 +18,12 @@ import {
   IPC,
   DEFAULT_DICTATION_HOTKEY,
   isIntegrationId,
+  normalizeAppearanceTheme,
   type AuthState,
   type AuthTokens,
   type AuthUser,
   type DeleteAccountResult,
+  type EffectiveTheme,
   type IntegrationConnectResult,
   type IntegrationDisconnectResult,
   type KestrelRuntimeState,
@@ -67,11 +69,22 @@ import {
   type LiveTranscriber
 } from './live-asr'
 import { LanguageModelService, registerLanguageModelIpc } from './language-model-service'
+import { AgentMemoryService, registerAgentMemoryIpc } from './agent-memory-service'
+import {
+  getAgentVoiceOptionById,
+  normalizeAgentVoiceSpeed
+} from '../shared/agent-voices'
 import {
   TabNavigationCoordinator,
+  broadcastToWindows,
+  buildMainWindowAppearanceOptions,
   buildNonProviderSettingsPatch,
+  extractSpeechSynthesizeOptions,
   handleExternalWindowOpen,
-  resolveRuntimeAsrState
+  resolveNativeSystemTheme,
+  resolveRuntimeAsrState,
+  resolveSpeechSynthesisOptions,
+  syncNativeThemeSource
 } from './main-wiring'
 import { NativePasteService } from './native-paste'
 import {
@@ -129,6 +142,7 @@ let pillController: PillWindowController | null = null
 let settingsStore: SettingsStore | null = null
 let providerKeyStore: ProviderKeyStore | null = null
 let languageModelService: LanguageModelService | null = null
+let agentMemoryService: AgentMemoryService | null = null
 let speechService: SpeechService | null = null
 const selectionCapture = createNativeSelectionCapture()
 
@@ -264,18 +278,30 @@ function broadcastState(): void {
 }
 
 function broadcastSettings(): void {
-  sendToMain(IPC.settingsChanged, settings)
+  broadcastToWindows(liveBrowserWindows(), IPC.settingsChanged, settings)
+}
+
+function broadcastSystemTheme(
+  theme: EffectiveTheme = resolveNativeSystemTheme(nativeTheme)
+): void {
+  broadcastToWindows(liveBrowserWindows(), IPC.systemThemeChanged, theme)
+}
+
+function handleNativeThemeUpdated(): void {
+  broadcastSystemTheme()
 }
 
 function syncSettingsFromStore(): void {
   if (settingsStore) {
     settings = settingsStore.load()
   }
+  syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
   if (effectiveAsrMode() !== 'fake') {
     asrReady = speechService?.isReady() ?? false
     asrError = null
   }
   broadcastSettings()
+  broadcastSystemTheme()
   broadcastState()
 }
 
@@ -344,7 +370,7 @@ function createMainWindow(): BrowserWindow {
     show: false,
     title: 'VoiceDesk',
     frame: false,
-    backgroundColor: '#16171a',
+    ...buildMainWindowAppearanceOptions(),
     icon: resourcePath('icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -383,6 +409,7 @@ function createMainWindow(): BrowserWindow {
     if (authService) {
       sendToMain(IPC.authStateChanged, authService.getState())
     }
+    sendToMain(IPC.systemThemeChanged, resolveNativeSystemTheme(nativeTheme))
     tabNavigator.handleDidFinishLoad(win)
   })
 
@@ -630,6 +657,10 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
   settings = current
   const nextHotkey = patch.hotkey?.trim() || current.hotkey
   const nextAsrMode = patch.asrMode ?? current.asrMode
+  const nextAppearanceTheme =
+    patch.appearanceTheme !== undefined
+      ? normalizeAppearanceTheme(patch.appearanceTheme)
+      : current.appearanceTheme
 
   if (nextHotkey !== current.hotkey) {
     const result = await applyHotkey(nextHotkey)
@@ -659,16 +690,37 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
     nextDictation = normalizeDictationSettings(patch.dictation)
   }
 
+  const nextAgentVoiceId =
+    patch.agentVoiceId !== undefined
+      ? getAgentVoiceOptionById(
+          typeof patch.agentVoiceId === 'string' ? patch.agentVoiceId : undefined
+        ).id
+      : current.agentVoiceId
+  const nextAgentVoiceSpeed =
+    patch.agentVoiceSpeed !== undefined
+      ? normalizeAgentVoiceSpeed(patch.agentVoiceSpeed)
+      : current.agentVoiceSpeed
+  const nextAgentVoiceEnabled =
+    patch.agentVoiceEnabled !== undefined
+      ? patch.agentVoiceEnabled !== false
+      : current.agentVoiceEnabled
+
   settings = settingsStore.save(
     buildNonProviderSettingsPatch({
       hotkey: settings.hotkey,
       dictationHotkey: nextDictationHotkey,
       asrMode: nextAsrMode,
+      appearanceTheme: nextAppearanceTheme,
+      agentVoiceId: nextAgentVoiceId,
+      agentVoiceSpeed: nextAgentVoiceSpeed,
+      agentVoiceEnabled: nextAgentVoiceEnabled,
       dictation: nextDictation
     })
   )
+  const resolvedSystemTheme = syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
   updateTray()
   broadcastSettings()
+  broadcastSystemTheme(resolvedSystemTheme)
   broadcastState()
   return { state: runtimeState(), settings }
 }
@@ -719,6 +771,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.saveSettings, (_event, patch: Partial<KestrelSettings>) =>
     saveSettings(patch ?? {})
   )
+  ipcMain.handle(IPC.getSystemTheme, () => resolveNativeSystemTheme(nativeTheme))
   ipcMain.handle(IPC.retryHotkey, async () => {
     await applyHotkey(settings.hotkey)
     return runtimeState()
@@ -951,21 +1004,35 @@ function registerIpc(): void {
   ipcMain.on(IPC.sidebarRegion, (_event, region: unknown) => {
     sidebarWindow?.setRegion(normalizeInteractiveRegion(region))
   })
-  ipcMain.handle(IPC.speechSynthesize, async (_event, text: unknown) => {
+  ipcMain.handle(IPC.speechSynthesize, async (_event, text: unknown, options?: unknown) => {
     if (typeof text !== 'string') return null
-    return speechSynthesizer?.synthesize(text) ?? null
+    const synthOptions = resolveSpeechSynthesisOptions(
+      extractSpeechSynthesizeOptions(options),
+      settings
+    )
+    return speechSynthesizer?.synthesize(text, synthOptions) ?? null
   })
 
   speechStreamBridge = new SpeechStreamBridge({
-    synthesizeStream: (text) => speechSynthesizer?.synthesizeStream(text) ?? emptySpeechChunks(),
+    synthesizeStream: (text, options) =>
+      speechSynthesizer?.synthesizeStream(text, options) ?? emptySpeechChunks(),
     send: (channel, payload) => notchPresenter?.sendToRenderer(channel, payload)
   })
 
   ipcMain.on(IPC.speechStreamStart, (_event, payload: unknown) => {
     if (typeof payload !== 'object' || payload === null) return
-    const { requestId, text } = payload as { requestId?: unknown; text?: unknown }
+    const { requestId, text, voice, speed } = payload as {
+      requestId?: unknown
+      text?: unknown
+      voice?: unknown
+      speed?: unknown
+    }
     if (typeof requestId !== 'string' || typeof text !== 'string') return
-    speechStreamBridge?.start(requestId, text)
+    const synthOptions = resolveSpeechSynthesisOptions(
+      extractSpeechSynthesizeOptions({ voice, speed }),
+      settings
+    )
+    speechStreamBridge?.start(requestId, text, synthOptions)
   })
   ipcMain.on(IPC.speechStreamCancel, (_event, requestId: unknown) => {
     if (typeof requestId !== 'string') return
@@ -983,6 +1050,9 @@ function registerIpc(): void {
       languageModelService,
       liveBrowserWindows
     )
+  }
+  if (agentMemoryService) {
+    registerAgentMemoryIpc(ipcMain, agentMemoryService)
   }
 }
 
@@ -1179,7 +1249,6 @@ async function initialize(): Promise<void> {
   }
 
   Menu.setApplicationMenu(null)
-  nativeTheme.themeSource = 'dark'
 
   // The main process does not use Vite's env loading, so load the app's env
   // files (`apps/desktop/.env.local`, then `.env`) before any code reads
@@ -1198,11 +1267,23 @@ async function initialize(): Promise<void> {
     join(app.getPath('userData'), 'kestrel-settings.json')
   settingsStore = new SettingsStore(settingsPath)
   settings = settingsStore.load()
+  syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
+  nativeTheme.off('updated', handleNativeThemeUpdated)
+  nativeTheme.on('updated', handleNativeThemeUpdated)
 
   providerKeyStore = new ProviderKeyStore(join(app.getPath('userData'), 'provider-keys.json'))
   languageModelService = new LanguageModelService({
     keyStore: providerKeyStore,
     settingsStore
+  })
+  agentMemoryService = new AgentMemoryService({
+    settingsStore,
+    getActiveLanguageModelConfig: () => languageModelService?.getActiveConfig() ?? null,
+    onChanged: (agentMemory) => {
+      settings = settingsStore ? settingsStore.load() : { ...settings, agentMemory }
+      broadcastSettings()
+      broadcastState()
+    }
   })
   speechService = new SpeechService({
     settingsStore,
@@ -1240,6 +1321,10 @@ async function initialize(): Promise<void> {
     integrations: composioIntegration,
     history: historyStore,
     getLanguageModelConfig: () => languageModelService?.getActiveConfig() ?? null,
+    getMemoryContext: () => agentMemoryService?.getPromptContext() ?? null,
+    onAgentTurnCompleted: (turn) => {
+      void agentMemoryService?.learnFromInteraction(turn)
+    },
     onLearnedTextOnly: (provider, model) => {
       languageModelService?.learnTextOnlyModel(provider, model)
     },
@@ -1430,11 +1515,13 @@ if (!app.requestSingleInstanceLock()) {
     unregisterSpeechStatusSync = null
     unregisterLanguageModelSync?.()
     unregisterLanguageModelSync = null
+    nativeTheme.off('updated', handleNativeThemeUpdated)
     if (!speechShutDown && speechService) {
       speechShutDown = true
       void speechService.shutdown()
     }
     speechService = null
+    agentMemoryService = null
     languageModelService = null
     providerKeyStore = null
     speechStreamBridge?.cancelAll()
