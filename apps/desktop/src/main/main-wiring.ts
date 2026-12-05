@@ -1,11 +1,51 @@
-import { IPC, type AsrMode, type DictationSettings, type KestrelSettings, type SettingsNavigationTab } from '../shared/types'
+import {
+  getAgentVoiceOptionById,
+  normalizeAgentVoiceSpeed,
+  resolveKokoroVoiceId
+} from '../shared/agent-voices'
+import {
+  IPC,
+  normalizeAgentMemorySettings,
+  normalizeAppearanceTheme,
+  type AgentMemorySettings,
+  type AppearanceTheme,
+  type AsrMode,
+  type DictationSettings,
+  type EffectiveTheme,
+  type KestrelSettings,
+  type SettingsNavigationTab,
+  type SpeechSynthesizeOptions
+} from '../shared/types'
 
-export interface NavigableWindowLike {
+export interface BroadcastWindowLike {
   isDestroyed(): boolean
   webContents: {
     isDestroyed(): boolean
-    isLoading(): boolean
     send(channel: string, ...args: unknown[]): void
+  }
+}
+
+export interface NavigableWindowLike extends BroadcastWindowLike {
+  webContents: BroadcastWindowLike['webContents'] & {
+    isLoading(): boolean
+  }
+}
+
+/**
+ * Send an IPC message to every live, non-destroyed window in `windows`.
+ */
+export function broadcastToWindows(
+  windows: Iterable<BroadcastWindowLike | null | undefined>,
+  channel: string,
+  payload?: unknown
+): void {
+  for (const win of windows) {
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) continue
+    if (payload === undefined) {
+      win.webContents.send(channel)
+    } else {
+      win.webContents.send(channel, payload)
+    }
   }
 }
 
@@ -73,6 +113,11 @@ export interface NonProviderSettingsInput {
   hotkey: string
   dictationHotkey?: string
   asrMode: AsrMode
+  appearanceTheme?: AppearanceTheme
+  agentVoiceId?: string
+  agentVoiceSpeed?: number
+  agentVoiceEnabled?: boolean
+  agentMemory?: AgentMemorySettings
   dictation: DictationSettings
 }
 
@@ -83,12 +128,126 @@ export interface NonProviderSettingsInput {
 export function buildNonProviderSettingsPatch(
   input: NonProviderSettingsInput
 ): Partial<KestrelSettings> {
+  const hasAgentMemoryObject =
+    typeof input.agentMemory === 'object' &&
+    input.agentMemory !== null &&
+    !Array.isArray(input.agentMemory)
+
   return {
     hotkey: input.hotkey,
     ...(input.dictationHotkey !== undefined ? { dictationHotkey: input.dictationHotkey } : {}),
     asrMode: input.asrMode,
+    ...(input.appearanceTheme !== undefined
+      ? { appearanceTheme: normalizeAppearanceTheme(input.appearanceTheme) }
+      : {}),
+    ...(input.agentVoiceId !== undefined
+      ? { agentVoiceId: getAgentVoiceOptionById(input.agentVoiceId).id }
+      : {}),
+    ...(input.agentVoiceSpeed !== undefined
+      ? { agentVoiceSpeed: normalizeAgentVoiceSpeed(input.agentVoiceSpeed) }
+      : {}),
+    ...(input.agentVoiceEnabled !== undefined
+      ? { agentVoiceEnabled: input.agentVoiceEnabled !== false }
+      : {}),
+    ...(hasAgentMemoryObject
+      ? { agentMemory: normalizeAgentMemorySettings(input.agentMemory) }
+      : {}),
     dictation: input.dictation
   }
+}
+
+/** Extract valid optional voice/speed synthesis overrides from an IPC payload. */
+export function extractSpeechSynthesizeOptions(
+  raw: unknown
+): SpeechSynthesizeOptions | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return undefined
+  }
+  const source = raw as Record<string, unknown>
+  const voice =
+    typeof source.voice === 'string' && source.voice.trim().length > 0
+      ? source.voice.trim()
+      : undefined
+  const speed =
+    typeof source.speed === 'number' && Number.isFinite(source.speed) && source.speed > 0
+      ? source.speed
+      : undefined
+  if (voice === undefined && speed === undefined) {
+    return undefined
+  }
+  return {
+    ...(voice !== undefined ? { voice } : {}),
+    ...(speed !== undefined ? { speed } : {})
+  }
+}
+
+/**
+ * Resolve Kokoro voice and speed from explicit caller options or persisted agent settings.
+ * Valid positive numeric caller speeds are preserved; missing/invalid speeds normalize to a preset.
+ */
+export function resolveSpeechSynthesisOptions(
+  options: SpeechSynthesizeOptions | undefined,
+  currentSettings: Pick<KestrelSettings, 'agentVoiceId' | 'agentVoiceSpeed'>
+): { voice: string; speed: number } {
+  const voice = resolveKokoroVoiceId(options?.voice ?? currentSettings.agentVoiceId)
+  const speed =
+    typeof options?.speed === 'number' && Number.isFinite(options.speed) && options.speed > 0
+      ? options.speed
+      : normalizeAgentVoiceSpeed(currentSettings.agentVoiceSpeed)
+  return { voice, speed }
+}
+
+export interface MainWindowAppearanceOptions {
+  transparent: boolean
+  vibrancy?: 'sidebar'
+  visualEffectState?: 'active'
+  backgroundColor?: string
+}
+
+/**
+ * Platform-specific BrowserWindow appearance matching VoiceOS: macOS uses a
+ * transparent vibrancy sidebar window; Windows/Linux use a `#ffffff` backing
+ * color with a transparent renderer root so Chromium paints the active
+ * `color-scheme` backdrop behind translucent surfaces.
+ */
+export function buildMainWindowAppearanceOptions(
+  platform: NodeJS.Platform = process.platform
+): MainWindowAppearanceOptions {
+  if (platform === 'darwin') {
+    return {
+      transparent: true,
+      vibrancy: 'sidebar',
+      visualEffectState: 'active'
+    }
+  }
+  return {
+    transparent: false,
+    backgroundColor: '#ffffff'
+  }
+}
+
+export interface NativeThemeLike {
+  themeSource: AppearanceTheme
+  shouldUseDarkColors: boolean
+}
+
+/** Map Electron's `nativeTheme.shouldUseDarkColors` to `'light' | 'dark'`. */
+export function resolveNativeSystemTheme(
+  target: Pick<NativeThemeLike, 'shouldUseDarkColors'>
+): EffectiveTheme {
+  return target.shouldUseDarkColors ? 'dark' : 'light'
+}
+
+/** Normalize `appearanceTheme`, sync `nativeTheme.themeSource`, and return the resolved theme. */
+export function syncNativeThemeSource(
+  appearanceTheme: unknown,
+  target: NativeThemeLike
+): EffectiveTheme {
+  const normalized = normalizeAppearanceTheme(appearanceTheme)
+  if (target.themeSource !== normalized) {
+    target.themeSource = normalized
+  }
+  return resolveNativeSystemTheme(target)
 }
 
 export interface RuntimeAsrInput {
