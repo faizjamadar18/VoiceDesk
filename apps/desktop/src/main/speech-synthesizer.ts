@@ -126,31 +126,39 @@ export class KokoroSynthesizerEngine implements SpeechSynthesizerEngine {
     this.loader = options.loader
   }
 
-  private async getModel(): Promise<KokoroModel> {
-    if (!this.modelPromise) {
-      if (this.loader) {
-        this.modelPromise = this.loader()
-      } else {
-        this.modelPromise = (async () => {
-          try {
-            const { createRequire } = await import('node:module')
-            const req = createRequire(import.meta.url)
-            const kokoroDist = dirname(req.resolve('kokoro-js'))
-            if (!('__dirname' in globalThis)) {
-              ;(globalThis as unknown as { __dirname: string }).__dirname = kokoroDist
-            }
-          } catch {
-            // ignore if not running in Node
-          }
+  private async loadModel(): Promise<KokoroModel> {
+    if (this.loader) {
+      return await this.loader()
+    }
 
-          const { KokoroTTS } = await import('kokoro-js')
-          const tts = await KokoroTTS.from_pretrained(this.modelId, {
-            dtype: this.dtype,
-            device: this.device as any
-          })
-          return tts as unknown as KokoroModel
-        })()
+    try {
+      const { createRequire } = await import('node:module')
+      const req = createRequire(import.meta.url)
+      const kokoroDist = dirname(req.resolve('kokoro-js'))
+      if (!('__dirname' in globalThis)) {
+        ;(globalThis as unknown as { __dirname: string }).__dirname = kokoroDist
       }
+    } catch {
+      // ignore if not running in Node
+    }
+
+    const { KokoroTTS } = await import('kokoro-js')
+    const tts = await KokoroTTS.from_pretrained(this.modelId, {
+      dtype: this.dtype,
+      device: this.device as any
+    })
+    return tts as unknown as KokoroModel
+  }
+
+  private getModel(): Promise<KokoroModel> {
+    if (!this.modelPromise) {
+      const pending = this.loadModel().catch((error) => {
+        if (this.modelPromise === pending) {
+          this.modelPromise = null
+        }
+        throw error
+      })
+      this.modelPromise = pending
     }
     return this.modelPromise
   }
@@ -205,17 +213,24 @@ export class KokoroSynthesizerEngine implements SpeechSynthesizerEngine {
 
   warmup(): Promise<void> {
     if (!this.warmupPromise) {
-      this.warmupPromise = this.runWarmup()
+      const pending = this.runWarmup().then((succeeded) => {
+        if (!succeeded && this.warmupPromise === pending) {
+          this.warmupPromise = null
+        }
+      })
+      this.warmupPromise = pending
     }
     return this.warmupPromise
   }
 
-  private async runWarmup(): Promise<void> {
+  private async runWarmup(): Promise<boolean> {
     try {
       const model = await this.getModel()
       await model.generate('Ready.', { voice: DEFAULT_VOICE, speed: DEFAULT_SPEED })
+      return true
     } catch {
       // Warm-up is best effort and never blocks speech.
+      return false
     }
   }
 
