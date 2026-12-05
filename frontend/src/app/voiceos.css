@@ -900,9 +900,13 @@ button.jsx-2ae46a08699e61e9{-webkit-tap-highlight-color:transparent;border:none!
   .l-grid__title {
     margin: 0;
   }
-  .l-grid__list {
+  .l-grid__list,
+  .l-grid__group--0 .l-grid__list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 16px;
+  }
+  .l-grid__group--0 .l-grid__ok {
+    display: none;
   }
   .l-grid__side {
     grid-template-columns: auto 1fr;
@@ -925,9 +929,6 @@ button.jsx-2ae46a08699e61e9{-webkit-tap-highlight-color:transparent;border:none!
   }
   .l-grid__side {
     gap: 12px;
-  }
-  .l-grid__group--0 .l-grid__list,
-  .l-grid__side {
     grid-template-columns: minmax(0, 1fr);
   }
 }
