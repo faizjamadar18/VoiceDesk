@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
+import { useToast } from '../../components/Toast'
 import { KeyboardKey } from './KeyboardKey'
+
+const SUPPORT_EMAIL = 'support@voicedesk.app'
 
 export interface TroubleshootModalProps {
   isOpen: boolean
@@ -15,9 +18,19 @@ export function TroubleshootModal({
   onSignOut,
   keys = ['control (left)', 'alt (left)']
 }: TroubleshootModalProps): JSX.Element | null {
+  const { showToast } = useToast()
   const [pressedKey, setPressedKey] = useState<string | null>(null)
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [copiedContact, setCopiedContact] = useState(false)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     if (!isOpen) return undefined
@@ -44,13 +57,29 @@ export function TroubleshootModal({
     }
   }
 
-  const handleTalkToUs = (): void => {
-    setCopiedContact(true)
-    setTimeout(() => setCopiedContact(false), 2000)
+  const handleTalkToUs = async (): Promise<void> => {
     try {
-      window.open('mailto:support@voicedesk.app')
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable')
+      }
+      await navigator.clipboard.writeText(SUPPORT_EMAIL)
+      setCopiedContact(true)
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedContact(false)
+        copyTimerRef.current = null
+      }, 2000)
+      showToast('Copied to clipboard', 'success', 2000)
     } catch {
-      // fallback
+      showToast('Failed to copy to clipboard', 'error', 3000)
+    } finally {
+      try {
+        window.open(`mailto:${SUPPORT_EMAIL}`)
+      } catch {
+        // fallback
+      }
     }
   }
 
@@ -132,7 +161,7 @@ export function TroubleshootModal({
           {/* Card 3: Talk to us */}
           <button
             type="button"
-            onClick={handleTalkToUs}
+            onClick={() => void handleTalkToUs()}
             className="w-full text-left p-4 rounded-xl bg-white hover:bg-gray-50/80 border border-gray-100 hover:border-gray-200 shadow-xs flex items-center justify-between transition-colors cursor-pointer group"
           >
             <div className="flex items-center gap-3">
@@ -144,7 +173,7 @@ export function TroubleshootModal({
               <div>
                 <h4 className="text-sm font-medium text-gray-900">Talk to us</h4>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  {copiedContact ? 'support@voicedesk.app' : "Send us a message and we'll help you out"}
+                  {copiedContact ? SUPPORT_EMAIL : "Send us a message and we'll help you out"}
                 </p>
               </div>
             </div>
