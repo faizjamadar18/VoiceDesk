@@ -22,8 +22,7 @@ export function ProfileDrawer({
   isCollapsed = false
 }: ProfileDrawerProps): JSX.Element | null {
   const popoverRef = useRef<HTMLDivElement>(null)
-  const { theme: systemTheme } = useSystemTheme()
-  const isDarkMode = systemTheme === 'dark'
+  const { isDarkMode } = useSystemTheme()
 
   useEffect(() => {
     if (!isOpen) return
