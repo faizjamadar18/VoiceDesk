@@ -7,6 +7,8 @@
  * Field names use camelCase; the Python side used snake_case.
  */
 
+import type { AgentContactEvidence } from '../../shared/types'
+
 export type JsonSchema = Record<string, unknown>
 
 export interface ToolSpec {
@@ -43,6 +45,7 @@ export interface ToolOutcome {
   canUndo?: boolean
   card?: Record<string, unknown> | null
   spokenResponse?: string | null
+  contactEvidence?: AgentContactEvidence[]
 }
 
 export interface ToolPreparation {
