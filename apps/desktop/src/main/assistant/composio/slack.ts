@@ -15,6 +15,7 @@
 
 import type { Tool, ToolContext, ToolOutcome, ToolPreparation } from '../types'
 import type {
+  AgentContactEvidence,
   NotchSlackCard,
   NotchSlackRecentMessage,
   NotchSlackTargetItem
@@ -580,6 +581,39 @@ interface SlackTarget {
   /** What the user hears: `#design` or `Sarah Lee`. */
   readonly label: string
   readonly avatar?: string | null
+  readonly handle?: string | null
+  readonly email?: string | null
+}
+
+function slackContactEvidence(target: SlackTarget): AgentContactEvidence[] {
+  const name = target.label.trim()
+  if (!name) return []
+  const isChannel =
+    name.startsWith('#') ||
+    target.id.startsWith('C') ||
+    target.id.startsWith('G')
+  if (isChannel) {
+    return [
+      {
+        platform: 'Slack',
+        name,
+        kind: 'channel',
+        detail: target.id
+      }
+    ]
+  }
+  const email = target.email?.trim() || ''
+  const handle = target.handle?.trim() || ''
+  const formattedHandle = handle ? `@${handle.replace(/^@/, '')}` : ''
+  const detail = email || formattedHandle || (target.id !== name ? target.id : '')
+  return [
+    {
+      platform: 'Slack',
+      name,
+      kind: 'person',
+      ...(detail ? { detail } : {})
+    }
+  ]
 }
 
 type TargetResult =
@@ -789,7 +823,16 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
         outcome: { status: 'error', action, message, spokenResponse: message }
       }
     }
-    return { ok: true, target: { id, label: chosen.name, avatar: chosen.avatar } }
+    return {
+      ok: true,
+      target: {
+        id,
+        label: chosen.name,
+        avatar: chosen.avatar,
+        handle: chosen.handle,
+        email: chosen.email
+      }
+    }
   }
 
   async function resolveTarget(
@@ -873,7 +916,9 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
     if (prepared !== null && CHANNEL_ID.test(prepared.trim())) {
       const id = prepared.trim()
       const label = optionalString(args, 'target_label') ?? id
-      return { ok: true, target: { id, label } }
+      const handle = optionalString(args, 'target_handle')
+      const email = optionalString(args, 'target_email')
+      return { ok: true, target: { id, label, handle, email } }
     }
     const recipient =
       optionalString(args, 'recipient') ?? optionalString(args, 'target') ?? ''
@@ -981,6 +1026,8 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
           recipient: optionalString(args, 'recipient') ?? resolved.target.label,
           channel: resolved.target.id,
           target_label: resolved.target.label,
+          ...(resolved.target.handle ? { target_handle: resolved.target.handle } : {}),
+          ...(resolved.target.email ? { target_email: resolved.target.email } : {}),
           message
         },
         message: `Send "${short}" to ${resolved.target.label}? Approval needed.`,
@@ -1023,7 +1070,8 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
         message: message2,
         spokenResponse: truncate(message2, SPOKEN_LIMIT),
         target: sent.channel ?? resolved.target.id,
-        results: [{ channel: sent.channel, ts: sent.ts }]
+        results: [{ channel: sent.channel, ts: sent.ts }],
+        contactEvidence: slackContactEvidence(resolved.target)
       }
     }
   }
@@ -1124,6 +1172,8 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
           recipient: optionalString(args, 'recipient') ?? resolved.target.label,
           channel: resolved.target.id,
           target_label: resolved.target.label,
+          ...(resolved.target.handle ? { target_handle: resolved.target.handle } : {}),
+          ...(resolved.target.email ? { target_email: resolved.target.email } : {}),
           message
         },
         message: `Send "${short}" to ${resolved.target.label} on ${when}? Approval needed.`,
@@ -1177,7 +1227,8 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
         action,
         message: message2,
         spokenResponse: truncate(message2, SPOKEN_LIMIT),
-        target: resolved.target.id
+        target: resolved.target.id,
+        contactEvidence: slackContactEvidence(resolved.target)
       }
     }
   }
@@ -1303,7 +1354,8 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
             : `${body.slice(0, MESSAGE_LIMIT).trimEnd()}...`,
         spokenResponse: truncate(spoken, SPOKEN_LIMIT),
         target: resolved.target.id,
-        results: rows
+        results: rows,
+        contactEvidence: slackContactEvidence(resolved.target)
       }
     }
   }
@@ -1344,7 +1396,8 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
         message,
         spokenResponse: truncate(message, SPOKEN_LIMIT),
         target: resolved.target.id,
-        results: [{ id: resolved.target.id, name: resolved.target.label }]
+        results: [{ id: resolved.target.id, name: resolved.target.label }],
+        contactEvidence: slackContactEvidence(resolved.target)
       }
     }
   }
@@ -1489,6 +1542,8 @@ function applySlackEdits(
     // A new target must be resolved again before sending.
     delete next['channel']
     delete next['target_label']
+    delete next['target_handle']
+    delete next['target_email']
   }
 
   const when = stringOf(edits['when'])
