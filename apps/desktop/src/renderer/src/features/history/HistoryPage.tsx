@@ -12,6 +12,7 @@ import {
   XIcon
 } from '../../components/dashboard-icons'
 import { useSystemTheme } from '../../context/ThemeContext'
+import { useToast } from '../../components/Toast'
 import { displayAppName } from '../../../../shared/app-name'
 import type { HistoryRecord } from '../../../../shared/types'
 import voiceosAppIcon from '../../assets/voiceos-app-icon.png'
@@ -89,6 +90,7 @@ export function HistoryPage({
   onDeleteRecord
 }: HistoryPageProps): JSX.Element {
   const { isDarkMode } = useSystemTheme()
+  const { showToast } = useToast()
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedApp, setSelectedApp] = useState<string | null>(null)
   const [selectedMode, setSelectedMode] = useState<'dictate' | 'agent' | null>(null)
@@ -175,8 +177,10 @@ export function HistoryPage({
       }, 2000)
 
       copyTimers.current.set(key, timer)
+      showToast('Copied to clipboard', 'success', 2000)
     } catch (error) {
       console.error('Failed to copy:', error)
+      showToast('Failed to copy to clipboard', 'error', 3000)
     }
   }
 
