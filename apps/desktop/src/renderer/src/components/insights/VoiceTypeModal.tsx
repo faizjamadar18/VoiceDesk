@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, JSX, MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { useToast } from '../Toast'
 import {
   paintShareCard,
   renderMarkTexture,
@@ -197,6 +198,7 @@ export function PostButton({
 }
 
 export function VoiceTypeModal({ isOpen, onClose, data, isDarkMode = true }: VoiceTypeModalProps): JSX.Element | null {
+  const { showToast } = useToast()
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const revealRef = useRef<HTMLDivElement | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -255,18 +257,32 @@ export function VoiceTypeModal({ isOpen, onClose, data, isDarkMode = true }: Voi
     }, CONFIRMATION_MS)
   }
 
-  const handleCopyImage = async (): Promise<void> => {
+  const copyCardImageToClipboard = async (): Promise<boolean> => {
     const canvas = canvasRef.current
-    if (!canvas) return
+    if (!canvas) return false
     try {
-      canvas.toBlob(async (blob) => {
-        if (blob && navigator.clipboard && window.ClipboardItem) {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-          triggerConfirmation('copy')
-        }
+      const blob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((result) => resolve(result))
       })
+      const ClipboardItemCtor = window.ClipboardItem ?? globalThis.ClipboardItem
+      if (!blob || !navigator.clipboard?.write || typeof ClipboardItemCtor === 'undefined') {
+        showToast('Failed to copy image to clipboard', 'error', 3000)
+        return false
+      }
+      await navigator.clipboard.write([new ClipboardItemCtor({ 'image/png': blob })])
+      return true
     } catch (err) {
       console.error('Failed to copy image to clipboard:', err)
+      showToast('Failed to copy image to clipboard', 'error', 3000)
+      return false
+    }
+  }
+
+  const handleCopyImage = async (): Promise<void> => {
+    const copied = await copyCardImageToClipboard()
+    if (copied) {
+      triggerConfirmation('copy')
+      showToast('Copied to clipboard', 'success', 2000)
     }
   }
 
@@ -276,26 +292,36 @@ export function VoiceTypeModal({ isOpen, onClose, data, isDarkMode = true }: Voi
     try {
       const dataUrl = canvas.toDataURL('image/png')
       const link = document.createElement('a')
-      link.download = 'voiceos-voice-type.png'
+      link.download = 'voicedesk-milestone.png'
       link.href = dataUrl
       link.click()
       triggerConfirmation('download')
+      showToast('Saved image', 'success', 2000)
     } catch (err) {
       console.error('Failed to download image:', err)
+      showToast('Failed to save image', 'error', 3000)
     }
   }
 
-  const handlePostToTwitter = (): void => {
-    const text = `I'm ${model.typeName}, says @VoiceDesk. What's your Voice Type?\n\n(Paste image below ⬇️)`
+  const handlePostToTwitter = async (): Promise<void> => {
+    const text = `My VoiceDesk milestone: ${model.typeName}. What's yours?\n\n(Paste image below ⬇️)`
     const url = `https://x.com/intent/post?text=${encodeURIComponent(text)}`
     window.open(url, '_blank', 'noopener,noreferrer')
-    triggerConfirmation('twitter')
+    const copied = await copyCardImageToClipboard()
+    if (copied) {
+      triggerConfirmation('twitter')
+      showToast('Copied to clipboard', 'success', 2000)
+    }
   }
 
-  const handlePostToLinkedIn = (): void => {
+  const handlePostToLinkedIn = async (): Promise<void> => {
     const url = 'https://www.linkedin.com/feed/?shareActive=true'
     window.open(url, '_blank', 'noopener,noreferrer')
-    triggerConfirmation('linkedin')
+    const copied = await copyCardImageToClipboard()
+    if (copied) {
+      triggerConfirmation('linkedin')
+      showToast('Copied to clipboard', 'success', 2000)
+    }
   }
 
   if (!isOpen) return null
