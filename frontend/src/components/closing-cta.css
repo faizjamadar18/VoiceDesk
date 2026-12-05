@@ -1,10 +1,10 @@
 /* Closing CTA — "Speak into your apps."
-   Recreated 1:1 from the Aqua Voice closing band. All selectors are scoped to
+   Extracted for the VoiceDesk closing band. All selectors are scoped to
    .vd-closing so nothing else on the page inherits these styles. */
 
 @font-face {
   font-family: "VD Inter Display";
-  src: url("/aqua/fonts/InterDisplay-Latin.woff2") format("woff2");
+  src: url("/voicedesk-closing/fonts/InterDisplay-Latin.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -12,7 +12,7 @@
 
 @font-face {
   font-family: "VD Geist";
-  src: url("/aqua/fonts/Geist-Latin.woff2") format("woff2");
+  src: url("/voicedesk-closing/fonts/Geist-Latin.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -354,3 +354,4 @@
     transition: none;
   }
 }
+

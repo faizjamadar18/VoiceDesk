@@ -78,7 +78,7 @@ function AppCapsule({ steps }: { steps: number[] }) {
             {APPS.map((app, index) => (
               <img
                 key={app}
-                src={`/aqua/app-icons/${app}.webp`}
+                src={`/voicedesk-closing/app-icons/${app}.webp`}
                 alt=""
                 width={320}
                 height={320}
@@ -95,7 +95,7 @@ function AppCapsule({ steps }: { steps: number[] }) {
 }
 
 /**
- * Closing CTA reproduced from the Aqua Voice footer band: headline with the
+ * Closing CTA with the headline with the
  * instant pill and rotating app capsule, platform row, and blue glass CTA.
  */
 export default function ClosingCtaSection() {
@@ -208,3 +208,4 @@ export default function ClosingCtaSection() {
     </section>
   );
 }
+
