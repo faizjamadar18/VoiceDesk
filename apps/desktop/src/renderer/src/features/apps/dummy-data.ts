@@ -31,6 +31,7 @@ export const INITIAL_APPS: AppItem[] = [
     description: 'Have Manus do tasks for you by voice.',
     iconUrl: manusIcon,
     connected: false,
+    soon: true,
     category: 'productivity',
     official: true
   },
@@ -41,6 +42,7 @@ export const INITIAL_APPS: AppItem[] = [
     description: 'Give Claude Code tasks by voice.',
     iconUrl: claudeCodeIcon,
     connected: false,
+    soon: true,
     category: 'developer',
     official: true
   },
@@ -52,6 +54,7 @@ export const INITIAL_APPS: AppItem[] = [
     iconUrl: spotifyIcon,
     connected: false,
     beta: true,
+    soon: true,
     category: 'media',
     official: true
   },
@@ -62,7 +65,6 @@ export const INITIAL_APPS: AppItem[] = [
     description: 'Read and send messages',
     iconUrl: slackIcon,
     connected: false,
-    beta: true,
     category: 'messages',
     official: true
   },
@@ -93,6 +95,7 @@ export const INITIAL_APPS: AppItem[] = [
     description: 'Email, calendar, and contacts in Microsoft 365',
     iconUrl: outlookIcon,
     connected: false,
+    soon: true,
     category: 'email',
     official: true
   },
@@ -113,6 +116,7 @@ export const INITIAL_APPS: AppItem[] = [
     description: 'Create, manage, and track issues',
     iconUrl: linearIcon,
     connected: false,
+    soon: true,
     category: 'productivity',
     official: true
   },
@@ -123,6 +127,7 @@ export const INITIAL_APPS: AppItem[] = [
     description: 'Create, update, search, and manage Jira issues and projects',
     iconUrl: jiraIcon,
     connected: false,
+    soon: true,
     category: 'productivity',
     official: true
   },
@@ -134,6 +139,7 @@ export const INITIAL_APPS: AppItem[] = [
     iconUrl: codexIcon,
     connected: false,
     beta: true,
+    soon: true,
     category: 'developer',
     official: true
   },
@@ -145,6 +151,7 @@ export const INITIAL_APPS: AppItem[] = [
     iconUrl: twitterIcon,
     connected: false,
     beta: true,
+    soon: true,
     category: 'social',
     official: true
   }
