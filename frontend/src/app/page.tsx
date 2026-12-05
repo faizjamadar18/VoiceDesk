@@ -5,15 +5,15 @@ import ProductivityGraphSection from "@/components/ProductivityGraphSection";
 import VoiceToActionSection from "@/components/VoiceToActionSection";
 import StopLookingSection from "@/components/StopLookingSection";
 import StayOnTaskSection from "@/components/StayOnTaskSection";
+import HeroDictationDemo from "@/components/HeroDictationDemo";
 import LocalByDefaultSection from "@/components/LocalByDefaultSection";
-import PrivacySection from "@/components/PrivacySection";
 // import WallOfLoveSection from "@/components/WallOfLoveSection";
-import FaqSection from "@/components/FaqSection";
+import ClosingCtaSection from "@/components/ClosingCtaSection";
 // import PreFooterCtaSection from "@/components/PreFooterCtaSection";
 import Footer from "@/components/Footer";
 
 /**
- * Landing page composing the active VoiceDesk product sections, FAQ, and footer.
+ * Landing page composing the active VoiceDesk product sections and footer.
  */
 export default function Home() {
   return (
@@ -25,10 +25,10 @@ export default function Home() {
       <VoiceToActionSection />
       <StopLookingSection />
       <StayOnTaskSection />
+      <HeroDictationDemo />
       <LocalByDefaultSection />
-      <PrivacySection />
       {/* <WallOfLoveSection /> */}
-      <FaqSection />
+      <ClosingCtaSection />
       {/* <PreFooterCtaSection /> */}
       <Footer />
     </main>
