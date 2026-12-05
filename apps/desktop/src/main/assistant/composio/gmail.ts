@@ -10,6 +10,7 @@
  * surface.
  */
 
+import type { AgentContactEvidence } from '../../../shared/types'
 import type { Tool, ToolOutcome, ToolPreparation } from '../types'
 import type { CallTool } from './support'
 import {
@@ -1017,11 +1018,24 @@ export function createGmailTools(options: GmailToolOptions): Tool[] {
               : ''
       const spoken = `${spokenHead} ${truncate(body, SPOKEN_READ_LIMIT)}`.trim()
 
+      const senderName = detail?.sender.trim() || detail?.senderAddress || ''
+      const contactEvidence: AgentContactEvidence[] | undefined = senderName
+        ? [
+            {
+              platform: 'Gmail',
+              name: senderName,
+              kind: 'person',
+              ...(detail?.senderAddress ? { detail: detail.senderAddress } : {})
+            }
+          ]
+        : undefined
+
       return {
         status: 'ok',
         action,
         message,
-        spokenResponse: truncate(spoken, SPOKEN_LIMIT)
+        spokenResponse: truncate(spoken, SPOKEN_LIMIT),
+        ...(contactEvidence ? { contactEvidence } : {})
       }
     }
   }
@@ -1261,6 +1275,17 @@ export function createGmailTools(options: GmailToolOptions): Tool[] {
 
       // A reply is review-only: the card carries the drafted text so the user
       // can edit and copy it. Nothing is sent from here.
+      const senderName = original.sender.trim() || original.senderAddress || ''
+      const contactEvidence: AgentContactEvidence[] | undefined = senderName
+        ? [
+            {
+              platform: 'Gmail',
+              name: senderName,
+              kind: 'person',
+              ...(original.senderAddress ? { detail: original.senderAddress } : {})
+            }
+          ]
+        : undefined
       return {
         arguments: { ...args },
         outcome: {
@@ -1273,7 +1298,8 @@ export function createGmailTools(options: GmailToolOptions): Tool[] {
             title: 'Reply drafted',
             body,
             threadCount: thread?.count ?? null
-          }
+          },
+          ...(contactEvidence ? { contactEvidence } : {})
         }
       }
     },
