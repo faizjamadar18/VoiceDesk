@@ -1,7 +1,7 @@
 (() => {
   const ORDER = ["messages", "notes", "mail", "slack", "claude-code", "codex"];
   const APP_ICONS = {
-    messages: "/voicedesk-demo/assets/app-icons/messages.webp",
+    messages: "/voicedesk-demo/assets/app-icons/whatsapp.svg",
     notes: "/voicedesk-demo/assets/app-icons/notes.webp",
     mail: "/voicedesk-demo/assets/app-icons/mail.webp",
     slack: "/voicedesk-demo/assets/app-icons/slack.webp",
@@ -82,7 +82,7 @@
       const placeholder = document.createElement("span");
       placeholder.className = "scene-placeholder";
       placeholder.style.color = "var(--app-text-2, rgb(184,184,188))";
-      placeholder.textContent = "iMessage";
+      placeholder.textContent = "Type a message";
       if (field.caret) field.caret.after(placeholder);
       else field.host.appendChild(placeholder);
       field.placeholders.push(placeholder);
