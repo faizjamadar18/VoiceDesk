@@ -202,10 +202,12 @@ export function AppDetailModal({
                 <h3 className="app-detail-title">
                   {app.name}
                 </h3>
-                {app.beta && (
-                  <span className="app-detail-beta-tag">BETA</span>
+                {app.soon ? (
+                  <span className="app-detail-soon-tag">SOON</span>
+                ) : (
+                  app.beta && <span className="app-detail-beta-tag">BETA</span>
                 )}
-                {app.connected && (
+                {app.connected && !app.soon && (
                   <span style={{ marginLeft: 'auto' }}>
                     <AppleSwitch
                       checked={true}
@@ -220,11 +222,16 @@ export function AppDetailModal({
 
               <p className="app-detail-desc">{app.description}</p>
 
-              {!app.connected && (
+              {(!app.connected || app.soon) && (
                 <div className="app-detail-connect-row">
                   <button
                     type="button"
-                    onClick={() => onToggleConnect?.(app.id, true)}
+                    disabled={Boolean(app.soon)}
+                    title={app.soon ? 'Coming soon' : undefined}
+                    onClick={() => {
+                      if (app.soon) return
+                      onToggleConnect?.(app.id, true)
+                    }}
                     className="app-detail-connect-btn"
                   >
                     Connect
