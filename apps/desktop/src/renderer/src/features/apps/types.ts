@@ -16,6 +16,7 @@ export interface AppItem {
   iconUrl: string
   connected: boolean
   beta?: boolean
+  soon?: boolean
   category?: AppCategory
   official?: boolean
 }
