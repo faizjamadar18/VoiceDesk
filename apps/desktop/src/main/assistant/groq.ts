@@ -7,6 +7,7 @@
 
 import {
   getDefaultLanguageModel,
+  type AgentMemoryContext,
   type CustomApiFormat,
   type LanguageModelProviderId
 } from '../../shared/types'
@@ -53,11 +54,12 @@ export class GroqQuotaError extends GroqError {
   }
 }
 
-interface GroqClientOptions {
+export interface GroqClientOptions {
   fetch?: FetchLike
   baseUrl?: string
   model?: string
   clock?: () => Date
+  getMemoryContext?: () => AgentMemoryContext | null
 }
 
 interface ChatMessage {
@@ -89,6 +91,7 @@ export class GroqClient implements LlmClient {
   private readonly apiKey: string
   private readonly fetchImpl: FetchLike
   private readonly clock: () => Date
+  private readonly getMemoryContext?: () => AgentMemoryContext | null
 
   constructor(apiKey: string, options: GroqClientOptions = {}) {
     this.apiKey = apiKey
@@ -97,13 +100,20 @@ export class GroqClient implements LlmClient {
     this.baseUrl = (options.baseUrl ?? DEFAULT_GROQ_BASE_URL).replace(/\/+$/, '')
     this.model = options.model ?? DEFAULT_GROQ_MODEL
     this.clock = options.clock ?? (() => new Date())
+    this.getMemoryContext = options.getMemoryContext
   }
 
-  static fromEnv(options: { fetch?: FetchLike } = {}): GroqClient {
+  static fromEnv(
+    options: {
+      fetch?: FetchLike
+      getMemoryContext?: () => AgentMemoryContext | null
+    } = {}
+  ): GroqClient {
     return new GroqClient(apiKeyFromEnv(), {
       fetch: options.fetch,
       baseUrl: baseUrlFromEnv(),
-      model: process.env.KESTREL_GROQ_MODEL || DEFAULT_GROQ_MODEL
+      model: process.env.KESTREL_GROQ_MODEL || DEFAULT_GROQ_MODEL,
+      getMemoryContext: options.getMemoryContext
     })
   }
 
@@ -112,6 +122,16 @@ export class GroqClient implements LlmClient {
     specs: ToolSpec[],
     history: ChatTurn[] = [],
     selectedText?: string | null
+  ): Promise<LlmReply> {
+    return this.chooseWithMemory(transcript, specs, history, selectedText)
+  }
+
+  async chooseWithMemory(
+    transcript: string,
+    specs: ToolSpec[],
+    history: ChatTurn[] = [],
+    selectedText?: string | null,
+    fallbackMemoryGetter?: () => AgentMemoryContext | null
   ): Promise<LlmReply> {
     const url = `${this.baseUrl}/chat/completions`
     const headers = {
@@ -123,7 +143,13 @@ export class GroqClient implements LlmClient {
     let response: Response | undefined
     let elapsedMs = 0
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const body = this.buildBody(transcript, remaining, history, selectedText)
+      const body = this.buildBody(
+        transcript,
+        remaining,
+        history,
+        selectedText,
+        fallbackMemoryGetter
+      )
       const startedAt = this.clock().getTime()
       response = await this.post(url, headers, body)
       elapsedMs = this.clock().getTime() - startedAt
@@ -217,7 +243,8 @@ export class GroqClient implements LlmClient {
     transcript: string,
     specs: ToolSpec[],
     history: ChatTurn[],
-    selectedText?: string | null
+    selectedText?: string | null,
+    fallbackMemoryGetter?: () => AgentMemoryContext | null
   ): ChatBody {
     const tools: FunctionTool[] = specs.map((spec) => ({
       type: 'function',
@@ -227,12 +254,15 @@ export class GroqClient implements LlmClient {
         parameters: spec.parameters
       }
     }))
+    const memoryContext = readMemoryContextSafely(
+      this.getMemoryContext ?? fallbackMemoryGetter
+    )
     return {
       model: this.model,
       messages: [
         {
           role: 'system',
-          content: buildAssistantSystemPrompt(this.clock)
+          content: buildAssistantSystemPrompt(this.clock, memoryContext)
         },
         ...history.map((turn) => ({ role: turn.role, content: turn.content })),
         {
@@ -298,8 +328,68 @@ export function formatLocalTimestamp(date: Date): string {
   return `${datePart}T${timePart}${offset}`
 }
 
-export function buildAssistantSystemPrompt(clock: () => Date): string {
-  return (
+/** Safely invoke a dynamic memory context getter without throwing into callers. */
+export function readMemoryContextSafely(
+  getMemoryContext?: () => AgentMemoryContext | null
+): AgentMemoryContext | null {
+  if (!getMemoryContext) return null
+  try {
+    return getMemoryContext() ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Format user identity and markdown agent knowledge for Agent Mode system prompts.
+ * Returns an empty string when name and preferencesMd are both empty.
+ */
+export function buildAssistantMemoryContextBlock(
+  memoryContext?: AgentMemoryContext | null
+): string {
+  if (!memoryContext) return ''
+  const firstName =
+    typeof memoryContext.firstName === 'string' ? memoryContext.firstName.trim() : ''
+  const lastName =
+    typeof memoryContext.lastName === 'string' ? memoryContext.lastName.trim() : ''
+  const fullName = [firstName, lastName].filter(Boolean).join(' ')
+  const preferencesMd =
+    typeof memoryContext.preferencesMd === 'string'
+      ? memoryContext.preferencesMd.trim()
+      : ''
+
+  if (!fullName && !preferencesMd) {
+    return ''
+  }
+
+  const sections: string[] = []
+  const nameLines: string[] = []
+  if (fullName) {
+    nameLines.push(`User name: ${fullName}`)
+  }
+  if (firstName) {
+    nameLines.push(`User given name: ${firstName}`)
+  }
+  if (lastName) {
+    nameLines.push(`User family name: ${lastName}`)
+  }
+  if (nameLines.length > 0) {
+    sections.push(nameLines.join('\n'))
+  }
+  if (preferencesMd) {
+    sections.push(`Agent knowledge:\n${preferencesMd}`)
+  }
+  sections.push(
+    'Use this user context and preferences naturally when relevant without inventing facts.'
+  )
+  return sections.join('\n\n')
+}
+
+export function buildAssistantSystemPrompt(
+  clock: () => Date,
+  memoryContext?: AgentMemoryContext | null
+): string {
+  const basePrompt = (
     'You are VoiceDesk, an executive voice assistant on Windows. ' +
     'The user interacts with you via voice and your answers are spoken aloud. ' +
     'Answer conversational questions concisely, warmly, and naturally. ' +
@@ -349,6 +439,8 @@ export function buildAssistantSystemPrompt(clock: () => Date): string {
     'absolute ISO 8601 datetime such as 2026-11-13T15:00:00 to the tool. ' +
     'Never pass a date word to a tool.'
   )
+  const memoryBlock = buildAssistantMemoryContextBlock(memoryContext)
+  return memoryBlock ? `${basePrompt}\n\n${memoryBlock}` : basePrompt
 }
 
 export function buildAssistantUserPrompt(
@@ -565,6 +657,7 @@ export interface ResilientLlmClientOptions {
   cooldown?: number
   clock?: () => number
   sleep?: (seconds: number) => Promise<void>
+  getMemoryContext?: () => AgentMemoryContext | null
 }
 
 export class ResilientLlmClient implements LlmClient {
@@ -575,6 +668,7 @@ export class ResilientLlmClient implements LlmClient {
   private readonly cooldown: number
   private readonly clock: () => number
   private readonly sleep: (seconds: number) => Promise<void>
+  private readonly getMemoryContext?: () => AgentMemoryContext | null
   private readonly skipUntil = new Map<string, number>()
 
   constructor(
@@ -594,6 +688,7 @@ export class ResilientLlmClient implements LlmClient {
         new Promise<void>((resolve) => {
           setTimeout(resolve, seconds * 1000)
         }))
+    this.getMemoryContext = options.getMemoryContext
   }
 
   get models(): string[] {
@@ -642,6 +737,18 @@ export class ResilientLlmClient implements LlmClient {
           if (used > 0) {
             await this.sleep(this.backoff * used)
           }
+          if (
+            this.getMemoryContext &&
+            typeof client.chooseWithMemory === 'function'
+          ) {
+            return await client.chooseWithMemory(
+              transcript,
+              specs,
+              history,
+              selectedText,
+              this.getMemoryContext
+            )
+          }
           return await client.choose(transcript, specs, history, selectedText)
         } catch (error) {
           if (error instanceof GroqQuotaError) {
@@ -671,6 +778,7 @@ export class ResilientLlmClient implements LlmClient {
 export interface ProviderLlmClientOptions {
   fetch?: FetchLike
   clock?: () => Date
+  getMemoryContext?: () => AgentMemoryContext | null
 }
 
 /** Single-model multi-provider planner/synthesis client backed by `language-providers.ts`. */
@@ -681,6 +789,7 @@ export class ProviderLlmClient implements LlmClient {
   private readonly config: ProviderRuntimeConfig
   private readonly fetchImpl: FetchLike
   private readonly clock: () => Date
+  private readonly getMemoryContext?: () => AgentMemoryContext | null
 
   constructor(
     config: ProviderRuntimeConfig,
@@ -692,6 +801,7 @@ export class ProviderLlmClient implements LlmClient {
     this.config = { ...config, model: this.model }
     this.fetchImpl = options.fetch ?? ((url, init) => globalThis.fetch(url, init))
     this.clock = options.clock ?? (() => new Date())
+    this.getMemoryContext = options.getMemoryContext
   }
 
   async choose(
@@ -700,7 +810,10 @@ export class ProviderLlmClient implements LlmClient {
     history: ChatTurn[] = [],
     selectedText?: string | null
   ): Promise<LlmReply> {
-    const systemPrompt = buildAssistantSystemPrompt(this.clock)
+    const systemPrompt = buildAssistantSystemPrompt(
+      this.clock,
+      readMemoryContextSafely(this.getMemoryContext)
+    )
     const userPrompt = buildAssistantUserPrompt(transcript, selectedText)
     const timeoutMs = GROQ_TIMEOUT_SECONDS * 1000
 
@@ -764,12 +877,14 @@ export interface ResilientConfigInput {
   learnedTextOnlyModels?: Record<string, number> | null
   fetch?: FetchLike
   promptClock?: () => Date
+  getMemoryContext?: () => AgentMemoryContext | null
 }
 
 export function resilientForConfig(
   config: ResilientConfigInput,
   options: Omit<ResilientLlmClientOptions, 'clock' | 'sleep'> = {}
 ): ResilientLlmClient | ProviderLlmClient {
+  const getMemoryContext = options.getMemoryContext ?? config.getMemoryContext
   if (config.provider && config.provider !== 'groq') {
     const resolvedModel = config.model?.trim() || getDefaultLanguageModel(config.provider)
     return new ProviderLlmClient(
@@ -794,7 +909,8 @@ export function resilientForConfig(
       },
       {
         fetch: config.fetch,
-        clock: config.promptClock
+        clock: config.promptClock,
+        getMemoryContext
       }
     )
   }
@@ -807,10 +923,14 @@ export function resilientForConfig(
           baseUrl,
           model,
           fetch: config.fetch,
-          clock: config.promptClock
+          clock: config.promptClock,
+          getMemoryContext
         })
     ),
-    options
+    {
+      ...options,
+      getMemoryContext
+    }
   )
 }
 
@@ -823,7 +943,8 @@ export function resilientFromEnv(
     {
       apiKey,
       baseUrl,
-      model: process.env.KESTREL_GROQ_MODEL || DEFAULT_GROQ_MODEL
+      model: process.env.KESTREL_GROQ_MODEL || DEFAULT_GROQ_MODEL,
+      getMemoryContext: options.getMemoryContext
     },
     options
   ) as ResilientLlmClient
