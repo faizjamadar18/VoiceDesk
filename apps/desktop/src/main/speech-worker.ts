@@ -3,6 +3,7 @@ import { KokoroSynthesizerEngine } from './speech-synthesizer'
 
 type InboundMessage =
   | { type: 'warmup' }
+  | { type: 'synthesize'; id: string; text: string; voice?: string; speed?: number }
   | { type: 'stream'; id: string; text: string; voice?: string; speed?: number }
   | { type: 'cancel'; id: string }
 
@@ -24,6 +25,20 @@ async function handleWarmup(): Promise<void> {
     console.warn('[speech-worker] warmup failed:', error)
   }
   post({ type: 'ready' })
+}
+
+async function handleSynthesize(
+  message: Extract<InboundMessage, { type: 'synthesize' }>
+): Promise<void> {
+  try {
+    const audio = await engine.synthesize(message.text, {
+      voice: message.voice,
+      speed: message.speed
+    })
+    post({ type: 'synthesized', id: message.id, audio })
+  } catch (error) {
+    post({ type: 'error', id: message.id, message: toMessage(error) })
+  }
 }
 
 async function handleStream(message: Extract<InboundMessage, { type: 'stream' }>): Promise<void> {
@@ -64,6 +79,9 @@ function handleMessage(message: InboundMessage): void {
   switch (message.type) {
     case 'warmup':
       void handleWarmup()
+      return
+    case 'synthesize':
+      void handleSynthesize(message)
       return
     case 'stream':
       void handleStream(message)
