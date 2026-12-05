@@ -5,17 +5,19 @@ import type {
   SpeechProviderStatus
 } from '../../../../shared/types'
 import {
+  buildSpeechDisconnectToast,
   getReadySpeechFallbackOptions,
   ModelModalShell,
   SpeechDisconnectConfirm,
-  SPEECH_MODEL_LABELS
+  SPEECH_MODEL_LABELS,
+  type SpeechUpdateToast
 } from '../models/ModelShared'
 
 export interface CustomSpeechServerModalProps {
   isOpen: boolean
   status: SpeechProviderStatus
   onClose: () => void
-  onUpdated: (status: SpeechProviderStatus) => void
+  onUpdated: (status: SpeechProviderStatus, toast?: SpeechUpdateToast) => void
   isDarkMode: boolean
   portal?: boolean
 }
@@ -112,7 +114,10 @@ export function CustomSpeechServerModal({
         return
       }
 
-      onUpdated(result.status)
+      onUpdated(result.status, {
+        message: `Successfully connected to "${SPEECH_MODEL_LABELS['custom-server']}"`,
+        duration: 3000
+      })
       onClose()
     } catch (err) {
       setError(
@@ -140,7 +145,10 @@ export function CustomSpeechServerModal({
         setError(result.error ?? 'Failed to disconnect Custom Server.')
         return
       }
-      onUpdated(result.status)
+      onUpdated(
+        result.status,
+        buildSpeechDisconnectToast('custom-server', isActive, selectedFallback)
+      )
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to disconnect Custom Server.')
