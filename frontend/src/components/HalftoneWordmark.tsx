@@ -193,7 +193,7 @@ export default function HalftoneWordmark() {
       for (let row = 0; row < rows; row++) {
         const y = row * step;
         const s = y / height;
-        const topFade = smoothstep(0, 0.28, s);
+        const topFade = smoothstep(0, desktopMedia.matches ? 0.28 : 0.1, s);
         const bottomFade = smoothstep(0, 0.1, 1 - s);
         const rowBase = row * cols;
 
@@ -246,7 +246,7 @@ export default function HalftoneWordmark() {
     const rebuildGrid = () => {
       const isDesktop = desktopMedia.matches;
       const activeImg = isDesktop ? desktopImg : mobileImg;
-      const dotsAcross = isDesktop ? 220 : 64;
+      const dotsAcross = isDesktop ? 220 : 96;
       const width = wrapper.clientWidth;
       const height = wrapper.clientHeight;
       if (width <= 0 || height <= 0) return;
