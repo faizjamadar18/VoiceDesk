@@ -153,12 +153,12 @@ html,
 body,
 #root {
   height: 100%;
+  background: none;
 }
 
 body {
   margin: 0;
   overflow: hidden;
-  background: var(--dashboard-bg);
   color: var(--dashboard-text);
   font-family: var(--dashboard-font);
   font-size: 14px;
@@ -200,7 +200,7 @@ kbd {
   display: flex;
   height: 100vh;
   overflow: hidden;
-  background: var(--dashboard-bg);
+  background: none;
 }
 
 .top-drag-strip {
@@ -260,8 +260,14 @@ kbd {
   flex-direction: column;
   flex-shrink: 0;
   height: 100%;
-  background: #17181c;
+  background: none;
   transition: width 300ms cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+.sidebar.sidebar-vibrancy-dark,
+.dark .sidebar.sidebar-vibrancy-dark,
+html.dark .sidebar.sidebar-vibrancy-dark {
+  background: #1a1d2429;
 }
 
 .sidebar-logo {
@@ -269,9 +275,75 @@ kbd {
   min-height: 90px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   flex-shrink: 0;
   -webkit-app-region: drag;
+}
+
+.sidebar-brand-row {
+  position: relative;
+  width: 100%;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-left: 12.5px;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  user-select: none;
+}
+
+.sidebar-brand-icon {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  border-radius: 7.5px;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    0 1px 1px rgba(0, 0, 0, 0.12);
+}
+
+.sidebar-brand-icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  flex-shrink: 0;
+  display: block;
+}
+
+.sidebar-brand-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+  font-family: "InterVariable", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  color: #171717;
+  opacity: 1;
+  transition: opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1) 90ms;
+}
+
+.dark .sidebar-brand-text,
+html.dark .sidebar-brand-text {
+  color: #f4f4f5;
+}
+
+.sidebar-brand-row.is-collapsed .sidebar-brand-text {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-brand-text {
+    transition: none;
+  }
 }
 
 .sidebar-logo-row {
@@ -3956,6 +4028,29 @@ html:not(.dark) .agent-md-strong,
   flex-shrink: 0;
 }
 
+.app-soon-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-left: 6px;
+  line-height: 1;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.app-row-switch-wrap--soon {
+  cursor: not-allowed;
+}
+
 .app-description {
   font-size: 12px;
   color: rgba(255, 255, 255, 0.45);
@@ -4406,14 +4501,15 @@ html:not(.dark) .voiceos-platform-note,
 /* Dashboard Shell Light Mode */
 html:not(.dark) .dashboard-root,
 .light .dashboard-root {
-  background: var(--dashboard-bg);
+  background: none;
 }
 
 html:not(.dark) .sidebar,
 .light .sidebar {
-  background: #f0f2f5;
+  background: none;
 }
 
+.sidebar.sidebar-vibrancy-light,
 html:not(.dark) .sidebar.sidebar-vibrancy-light,
 .light .sidebar.sidebar-vibrancy-light {
   background: #f5f7fa26;
@@ -4502,12 +4598,12 @@ html:not(.dark) .dashboard-bottom-fade,
 .light .dashboard-bottom-fade {
   background: linear-gradient(
     to top,
-    #f5f6f7 0%,
-    #f5f6f7 5%,
-    rgba(245, 246, 247, 0.98) 15%,
-    rgba(245, 246, 247, 0.85) 35%,
-    rgba(245, 246, 247, 0.5) 60%,
-    rgba(245, 246, 247, 0.2) 80%,
+    #f5f5f5 0%,
+    #f5f5f5 5%,
+    rgba(245, 245, 245, 0.98) 15%,
+    rgba(245, 245, 245, 0.85) 35%,
+    rgba(245, 245, 245, 0.5) 60%,
+    rgba(245, 245, 245, 0.2) 80%,
     transparent 100%
   );
 }
@@ -5400,6 +5496,13 @@ html:not(.dark) .app-beta-chip,
   color: #6b7280;
 }
 
+html:not(.dark) .app-soon-chip,
+.light .app-soon-chip {
+  background: rgba(0, 0, 0, 0.045);
+  border-color: rgba(0, 0, 0, 0.08);
+  color: #6b7280;
+}
+
 html:not(.dark) .app-description,
 .light .app-description {
   color: #6b7280;
@@ -6054,13 +6157,6 @@ html:not(.dark) .settings-key-sublabel,
   line-height: 1.4;
   margin: 0;
   flex: 1;
-}
-
-.voiceos-account-update-status {
-  font-size: 12px;
-  color: #34d399;
-  font-weight: 500;
-  margin: 4px 0 0 0;
 }
 
 .voiceos-account-update-btn {
@@ -6944,6 +7040,18 @@ html:not(.dark) .settings-key-sublabel,
   letter-spacing: 0.04em;
 }
 
+.app-detail-soon-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .app-detail-desc {
   margin: 4px 0 0 0;
   font-size: 14px;
@@ -6972,8 +7080,15 @@ html:not(.dark) .settings-key-sublabel,
   justify-content: center;
 }
 
-.app-detail-connect-btn:hover {
+.app-detail-connect-btn:hover:not(:disabled) {
   background: #007aff;
+}
+
+.app-detail-connect-btn:disabled {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.38);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  cursor: not-allowed;
 }
 
 /* Info Strip */
@@ -7165,6 +7280,20 @@ html:not(.dark) .app-detail-beta-tag,
 .light .app-detail-beta-tag {
   background: rgba(0, 0, 0, 0.06);
   color: #4b5563;
+}
+
+html:not(.dark) .app-detail-soon-tag,
+.light .app-detail-soon-tag {
+  background: rgba(0, 0, 0, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  color: #6b7280;
+}
+
+html:not(.dark) .app-detail-connect-btn:disabled,
+.light .app-detail-connect-btn:disabled {
+  background: rgba(0, 0, 0, 0.06);
+  color: rgba(17, 24, 39, 0.38);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
 }
 
 html:not(.dark) .app-detail-info-strip,
@@ -8089,65 +8218,6 @@ html:not(.dark) .app-action-pill--inactive:hover,
   display: flex;
   flex-direction: column;
   gap: 20px;
-}
-
-.kestrel-models-scope .models-status-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.025);
-  border: 1px solid rgba(0, 0, 0, 0.08);
-}
-
-.kestrel-models-scope.is-dark .models-status-banner,
-.dark .kestrel-models-scope .models-status-banner {
-  background: rgba(255, 255, 255, 0.035);
-  border-color: rgba(255, 255, 255, 0.08);
-}
-
-.kestrel-models-scope .models-status-banner--stacked {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 16px 18px;
-}
-
-.kestrel-models-scope .models-status-banner-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.kestrel-models-scope .models-status-banner-title {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--vx-ink);
-  line-height: 1.35;
-}
-
-.kestrel-models-scope .models-status-banner-desc {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--vx-muted);
-  max-width: 560px;
-}
-
-.kestrel-models-scope .models-toast-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--vx-ok-bg);
-  border: 1px solid color-mix(in srgb, var(--vx-ok) 25%, transparent);
-  color: var(--vx-ok);
-  font-size: 12px;
 }
 
 .kestrel-models-scope .locked-feature-card-icon {
@@ -9146,5 +9216,270 @@ html:not(.dark) .app-action-pill--inactive:hover,
   }
   to {
     transform: translate(320%);
+  }
+}
+
+/* ==========================================================================
+   Floating Toast Notifications (Vowen VX Toast System)
+   ========================================================================== */
+
+.toast-container {
+  --toast-u: 1px;
+  --toast-font: var(--dashboard-font, "InterVariable", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  --toast-fs-meta: calc(12.5 * var(--toast-u));
+  --toast-fs-body: calc(13 * var(--toast-u));
+  --toast-lh-body: calc(19 * var(--toast-u));
+  --toast-r-item: calc(8 * var(--toast-u));
+  --toast-r-pop: calc(12 * var(--toast-u));
+  --toast-r-pill: 999px;
+  --toast-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --toast-dur-glide: 0.34s;
+  --toast-icon: calc(16 * var(--toast-u));
+  --toast-icon-sm: calc(14 * var(--toast-u));
+  --toast-card: #ffffff;
+  --toast-hover: rgba(0, 0, 0, 0.035);
+  --toast-line: #ebebeb;
+  --toast-ink: #171717;
+  --toast-faint: #a3a3a3;
+  --toast-ring-control: 0 0 0 1px var(--toast-line), 0 1px 2px rgba(0, 0, 0, 0.05);
+  --toast-shadow-pop: 0 0 0 1px var(--toast-line), 0 12px 32px -8px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.04);
+
+  position: fixed;
+  top: 44px;
+  right: 20px;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+  transition: all 0.3s ease;
+}
+
+.dark .toast-container,
+html.dark .toast-container,
+body.dark-mode .toast-container {
+  --toast-card: #1b1b1e;
+  --toast-hover: rgba(255, 255, 255, 0.05);
+  --toast-line: #29292d;
+  --toast-ink: #f4f4f5;
+  --toast-faint: #71717a;
+  --toast-ring-control: 0 0 0 1px var(--toast-line), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --toast-shadow-pop: 0 0 0 1px var(--toast-line), 0 16px 40px -8px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.toast {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--toast-u, 1px));
+  min-height: calc(40 * var(--toast-u, 1px));
+  max-width: calc(356 * var(--toast-u, 1px));
+  padding: calc(9 * var(--toast-u, 1px)) calc(12 * var(--toast-u, 1px));
+  border: none;
+  border-radius: var(--toast-r-pop, 12px);
+  background: var(--toast-card, #ffffff);
+  box-shadow: var(--toast-shadow-pop, 0 0 0 1px #ebebeb, 0 12px 32px -8px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.04));
+  font-family: var(--toast-font, var(--dashboard-font));
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  animation: vx-toast-in var(--toast-dur-glide, 0.34s) var(--toast-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.dark .toast::before,
+html.dark .toast::before,
+body.dark-mode .toast::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(160deg, #ffffff40, #ffffff1f 20%, #fff0 50%, #ffffff2e);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.toast.toast-closing {
+  animation: slideOut 0.3s ease-in forwards;
+}
+
+.toast-icon {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.toast-icon svg {
+  width: var(--toast-icon, 16px);
+  height: var(--toast-icon, 16px);
+  stroke-width: 2;
+}
+
+.icon-pop {
+  animation: iconPop 0.5s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+}
+
+.toast-message {
+  flex: 1;
+  font-size: var(--toast-fs-body, 13px);
+  line-height: var(--toast-lh-body, 19px);
+  font-weight: 500;
+  color: var(--toast-ink, #171717);
+  user-select: text;
+}
+
+.toast-action {
+  flex-shrink: 0;
+  height: calc(26 * var(--toast-u, 1px));
+  padding: 0 calc(10 * var(--toast-u, 1px));
+  border: none;
+  border-radius: var(--toast-r-item, 8px);
+  background: var(--toast-card, #ffffff);
+  box-shadow: var(--toast-ring-control, 0 0 0 1px #ebebeb, 0 1px 2px rgba(0, 0, 0, 0.05));
+  font-family: var(--toast-font, var(--dashboard-font));
+  font-size: var(--toast-fs-meta, 12.5px);
+  font-weight: 500;
+  color: var(--toast-ink, #171717);
+  cursor: pointer;
+}
+
+.toast-action:hover {
+  background: var(--toast-hover, rgba(0, 0, 0, 0.035));
+}
+
+.toast-close {
+  flex-shrink: 0;
+  width: calc(32 * var(--toast-u, 1px));
+  height: calc(32 * var(--toast-u, 1px));
+  padding: 0;
+  border: none;
+  border-radius: var(--toast-r-pill, 999px);
+  background: transparent;
+  color: var(--toast-faint, #a3a3a3);
+  cursor: pointer;
+  opacity: 0.5;
+  transition: opacity 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: none;
+  transform: none;
+}
+
+.toast-close:hover {
+  opacity: 1;
+  background: transparent;
+  transform: none;
+}
+
+.toast-close svg {
+  width: var(--toast-icon-sm, 14px);
+  height: var(--toast-icon-sm, 14px);
+  stroke: #6b7280;
+  flex-shrink: 0;
+}
+
+.dark .toast-close svg,
+html.dark .toast-close svg,
+body.dark-mode .toast-close svg {
+  stroke: #f0f0f080;
+}
+
+.toast-info .toast-icon    { color: #3b82f6; }
+.toast-success .toast-icon { color: #10b981; }
+.toast-error .toast-icon   { color: #ef4444; }
+.toast-warning .toast-icon { color: #f59e0b; }
+.toast-loading .toast-icon { color: #8b5cf6; }
+
+.dark .toast-info .toast-icon,
+html.dark .toast-info .toast-icon,
+body.dark-mode .toast-info .toast-icon    { color: #60a5fa; }
+
+.dark .toast-success .toast-icon,
+html.dark .toast-success .toast-icon,
+body.dark-mode .toast-success .toast-icon { color: #34d399; }
+
+.dark .toast-error .toast-icon,
+html.dark .toast-error .toast-icon,
+body.dark-mode .toast-error .toast-icon   { color: #f87171; }
+
+.dark .toast-warning .toast-icon,
+html.dark .toast-warning .toast-icon,
+body.dark-mode .toast-warning .toast-icon { color: #fbbf24; }
+
+.dark .toast-loading .toast-icon,
+html.dark .toast-loading .toast-icon,
+body.dark-mode .toast-loading .toast-icon { color: #a78bfa; }
+
+.toast-spinner {
+  animation: rotate 1s linear infinite;
+}
+
+@keyframes vx-toast-in {
+  0% {
+    opacity: 0;
+    translate: 0 calc(8 * var(--toast-u, 1px));
+    scale: 0.98;
+  }
+  to {
+    opacity: 1;
+    translate: none;
+    scale: none;
+  }
+}
+
+@keyframes slideOut {
+  0% {
+    transform: translate(0);
+    opacity: 1;
+  }
+  to {
+    transform: translate(350px);
+    opacity: 0;
+  }
+}
+
+@keyframes iconPop {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(1.4);
+  }
+  50% {
+    transform: scale(0.9);
+  }
+  70% {
+    transform: scale(1.2);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes rotate {
+  0% {
+    transform: rotate(0);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-container,
+  .toast,
+  .toast.toast-closing,
+  .icon-pop,
+  .toast-spinner {
+    transition: none;
+    animation: none;
   }
 }
