@@ -1,0 +1,75 @@
+/* Scoped styles for HalftoneWordmark so responsive visibility and padding are never overridden by legacy CSS layers. */
+
+.vd-halftone {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 1248px;
+  margin-inline: auto;
+  aspect-ratio: 5 / 4;
+  padding: 0;
+  color: #0f0f0f;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.vd-halftone__canvas {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.6;
+  transition: opacity 0.35s ease;
+}
+
+.vd-halftone:hover .vd-halftone__canvas {
+  opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vd-halftone__canvas {
+    transition: none;
+  }
+}
+
+.vd-halftone__img {
+  pointer-events: none;
+  height: auto;
+  opacity: 0;
+}
+
+@media (scripting: none) {
+  .vd-halftone__img {
+    opacity: 1;
+  }
+}
+
+.vd-halftone__img--desktop {
+  display: none;
+  width: 100%;
+  margin-inline: auto;
+}
+
+.vd-halftone__img--mobile {
+  display: block;
+  width: 80%;
+}
+
+@media (min-width: 640px) {
+  .vd-halftone {
+    display: block;
+    aspect-ratio: auto;
+    padding: 6% 8% 5%;
+  }
+
+  .vd-halftone__img--desktop {
+    display: block;
+  }
+
+  .vd-halftone__img--mobile {
+    display: none;
+  }
+}
