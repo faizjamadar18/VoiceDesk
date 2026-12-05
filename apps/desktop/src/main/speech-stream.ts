@@ -4,10 +4,10 @@ import {
   type SpeechStreamDonePayload,
   type SpeechStreamErrorPayload
 } from '../shared/types'
-import type { SpeechChunk } from './speech-synthesizer'
+import type { SpeechChunk, SynthesizeOptions } from './speech-synthesizer'
 
 export interface SpeechStreamBridgeOptions {
-  synthesizeStream: (text: string) => AsyncIterable<SpeechChunk>
+  synthesizeStream: (text: string, options?: SynthesizeOptions) => AsyncIterable<SpeechChunk>
   send: (channel: string, payload: unknown) => void
 }
 
@@ -35,12 +35,12 @@ export class SpeechStreamBridge {
     this.send = options.send
   }
 
-  start(requestId: string, text: string): void {
+  start(requestId: string, text: string, options?: SynthesizeOptions): void {
     this.stopActive()
 
     let iterator: AsyncIterator<SpeechChunk>
     try {
-      iterator = this.synthesizeStream(text)[Symbol.asyncIterator]()
+      iterator = this.synthesizeStream(text, options)[Symbol.asyncIterator]()
     } catch (error) {
       this.emit(IPC.speechStreamError, {
         requestId,
