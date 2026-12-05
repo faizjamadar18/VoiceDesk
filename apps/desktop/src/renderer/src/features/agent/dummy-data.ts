@@ -1,3 +1,11 @@
+import {
+  AGENT_VOICE_OPTIONS,
+  AGENT_VOICE_SPEED_PRESETS,
+  DEFAULT_AGENT_VOICE_ID,
+  DEFAULT_AGENT_VOICE_SPEED,
+  getAgentVoiceOptionById,
+  getAgentVoiceSpeedPreset
+} from '../../../../shared/agent-voices'
 import type {
   AgentActionItem,
   AgentSettings,
@@ -11,50 +19,21 @@ export interface AgentSpeedOption {
   speed: number
 }
 
-export const AGENT_SPEED_OPTIONS: AgentSpeedOption[] = [
-  { id: 'slow', label: 'Slow', speed: 0.85 },
-  { id: 'normal', label: 'Normal', speed: 1.2 },
-  { id: 'fast', label: 'Fast', speed: 2.0 }
-]
+const SPEED_LABELS: Record<AgentSpeedPreset, string> = {
+  slow: 'Slow',
+  normal: 'Normal',
+  fast: 'Fast'
+}
 
-export const AGENT_VOICE_OPTIONS: AgentVoiceOption[] = [
-  {
-    id: 'gemini-live-zephyr',
-    name: 'Sky',
-    description: 'Warm and friendly',
-    cloudTone: 'blue',
-    previewText: 'I can help you communicate clearly and naturally.'
-  },
-  {
-    id: 'gemini-live-umbriel',
-    name: 'Dawn',
-    description: 'Energetic and upbeat',
-    cloudTone: 'orange',
-    previewText: "I'll keep things moving and make the next step feel easy."
-  },
-  {
-    id: 'gemini-live-laomedeia',
-    name: 'Dusk',
-    description: 'Smooth and balanced',
-    cloudTone: 'pink',
-    previewText: "I'll keep the tone steady while I work through the details."
-  },
-  {
-    id: 'gemini-live-midnight',
-    name: 'Midnight',
-    description: 'Deep and steady',
-    cloudTone: 'darkBlue',
-    previewText: "I'll keep watch on the details while you focus."
-  },
-  {
-    id: 'xai-leo',
-    name: 'Jarvis',
-    description: 'Authoritative and strong',
-    cloudTone: 'darkBlue',
-    isCustomIcon: true,
-    previewText: "Right away, sir. I'll see to the details and keep you informed."
-  }
-]
+export const AGENT_SPEED_OPTIONS: AgentSpeedOption[] = AGENT_VOICE_SPEED_PRESETS.map(
+  (preset) => ({
+    id: preset.id,
+    label: SPEED_LABELS[preset.id],
+    speed: preset.speed
+  })
+)
+
+export { AGENT_VOICE_OPTIONS }
 
 export const INITIAL_ACTIONS: AgentActionItem[] = [
   {
@@ -100,11 +79,11 @@ export const INITIAL_ACTIONS: AgentActionItem[] = [
 ]
 
 export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
-  voiceId: 'gemini-live-zephyr',
-  voiceSpeed: 'normal',
+  voiceId: DEFAULT_AGENT_VOICE_ID,
+  voiceSpeed: getAgentVoiceSpeedPreset(DEFAULT_AGENT_VOICE_SPEED).id,
   voiceConfirmationEnabled: true,
   userProfile: {
-    firstName: 'Faiz',
+    firstName: '',
     lastName: '',
     preferencesMd: '',
     hasPreviousPreferences: false
@@ -116,8 +95,6 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   actions: INITIAL_ACTIONS
 }
 
-export function getVoiceById(id: string): AgentVoiceOption {
-  return (
-    AGENT_VOICE_OPTIONS.find((v) => v.id === id) ?? AGENT_VOICE_OPTIONS[0]
-  )
+export function getVoiceById(id?: string | null): AgentVoiceOption {
+  return getAgentVoiceOptionById(id)
 }
