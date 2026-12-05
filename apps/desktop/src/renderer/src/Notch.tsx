@@ -5,11 +5,16 @@ import {
   formatFileModified,
   formatFileSize
 } from '../../shared/file-display'
+import {
+  DEFAULT_AGENT_VOICE_ID,
+  DEFAULT_AGENT_VOICE_SPEED
+} from '../../shared/agent-voices'
 import { splitSpeechText } from '../../shared/speech'
 import {
   HOTKEY_LABEL,
   hotkeyLabel,
   type HistoryRestorePayload,
+  type KestrelSettings,
   type NotchCard,
   type NotchDecision,
   type NotchDecisionAction,
@@ -18,8 +23,14 @@ import {
   type NotchPhase,
   type SpeechChunkPayload,
   type SpeechStreamDonePayload,
-  type SpeechStreamErrorPayload
+  type SpeechStreamErrorPayload,
+  type SpeechSynthesizeOptions
 } from '../../shared/types'
+import {
+  getNotchSpeechPlan,
+  resolveNotchAgentVoiceSettings,
+  toggleNotchAgentVoice
+} from './notch-voice'
 import { SpeechPlayer } from './voice/speech-player'
 import { WebAudioSink } from './voice/web-audio-sink'
 import { GmailComposeCard } from './components/GmailComposeCard'
@@ -351,6 +362,7 @@ function fallbackSpeechSynthesis(
 function playFullSpeech(
   text: string,
   run: number,
+  options?: SpeechSynthesizeOptions,
   onReady?: () => void,
   onStart?: () => void,
   onEnd?: () => void
@@ -375,7 +387,7 @@ function playFullSpeech(
     window.api?.synthesizeSpeech ?? window.kestrel?.synthesizeSpeech
 
   if (typeof synthFn === 'function') {
-    synthFn(text)
+    synthFn(text, options)
       .then((audioBytes) => {
         if (run !== speechRun) {
           safeReady()
@@ -406,7 +418,11 @@ function playFullSpeech(
 }
 
 interface SpeechStreamApi {
-  startSpeechStream: (requestId: string, text: string) => void
+  startSpeechStream: (
+    requestId: string,
+    text: string,
+    options?: SpeechSynthesizeOptions
+  ) => void
   cancelSpeechStream: (requestId: string) => void
   onSpeechChunk: (callback: (payload: SpeechChunkPayload) => void) => () => void
   onSpeechStreamDone: (callback: (payload: SpeechStreamDonePayload) => void) => () => void
@@ -451,13 +467,14 @@ function getSpeechStreamApi(): SpeechStreamApi | null {
 function streamSpeech(
   text: string,
   run: number,
+  options?: SpeechSynthesizeOptions,
   onReady?: () => void,
   onStart?: () => void,
   onEnd?: () => void
 ): void {
   const api = getSpeechStreamApi()
   if (api === null) {
-    playFullSpeech(text, run, onReady, onStart, onEnd)
+    playFullSpeech(text, run, options, onReady, onStart, onEnd)
     return
   }
 
@@ -598,7 +615,7 @@ function streamSpeech(
   }, SPEECH_STREAM_START_MS)
 
   try {
-    api.startSpeechStream(requestId, text)
+    api.startSpeechStream(requestId, text, options)
   } catch (error) {
     fallToWebSpeech(error instanceof Error ? error.message : 'speech stream failed')
   }
@@ -610,6 +627,7 @@ function streamSpeech(
  */
 function playSpeech(
   text: string | null | undefined,
+  options?: SpeechSynthesizeOptions,
   onReady?: () => void,
   onStart?: () => void,
   onEnd?: () => void
@@ -628,7 +646,7 @@ function playSpeech(
   const run = ++speechRun
 
   notifySpeech(true)
-  streamSpeech(trimmed, run, onReady, onStart, onEnd)
+  streamSpeech(trimmed, run, options, onReady, onStart, onEnd)
 }
 
 /** Mirrors MAX_SESSION_SECONDS in the main process (notch-controller.ts). */
@@ -775,6 +793,11 @@ export default function Notch(): JSX.Element {
   const [isSynthesizing, setIsSynthesizing] = useState(false)
   const [isDismissing, setIsDismissing] = useState(false)
   const [hotkeyKeys, setHotkeyKeys] = useState<string[]>(() => [...HOTKEY_LABEL])
+  const [agentVoiceId, setAgentVoiceId] = useState<string>(DEFAULT_AGENT_VOICE_ID)
+  const [agentVoiceEnabled, setAgentVoiceEnabled] = useState<boolean>(true)
+  const agentVoiceIdRef = useRef<string>(DEFAULT_AGENT_VOICE_ID)
+  const agentVoiceSpeedRef = useRef<number>(DEFAULT_AGENT_VOICE_SPEED)
+  const agentVoiceEnabledRef = useRef<boolean>(true)
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null)
   const [surface, setSurface] = useState({ width: 0, height: 0 })
   const [isEditingText, setIsEditingText] = useState(false)
@@ -1065,15 +1088,33 @@ export default function Notch(): JSX.Element {
       if (labels.length > 0) setHotkeyKeys(labels)
     }
 
+    const applySettings = (
+      loaded: Partial<KestrelSettings> | null | undefined
+    ): void => {
+      if (!loaded || disposed) return
+      applyHotkey(loaded.hotkey)
+      const voice = resolveNotchAgentVoiceSettings(loaded)
+      agentVoiceIdRef.current = voice.voiceId
+      agentVoiceSpeedRef.current = voice.speed
+      const wasEnabled = agentVoiceEnabledRef.current
+      agentVoiceEnabledRef.current = voice.enabled
+      setAgentVoiceId(voice.voiceId)
+      setAgentVoiceEnabled(voice.enabled)
+      if (wasEnabled && !voice.enabled) {
+        cancelSpeech(() => setIsSpeaking(false))
+        setIsSynthesizing(false)
+      }
+    }
+
     void api
       ?.getSettings?.()
       ?.then((loaded) => {
-        if (!disposed) applyHotkey(loaded?.hotkey)
+        applySettings(loaded)
       })
       .catch(() => undefined)
 
     const offSettings = api?.onSettingsChanged?.((next) => {
-      applyHotkey(next?.hotkey)
+      applySettings(next)
     })
 
     const offStart = api.onNotchStart(({ sessionId }) => {
@@ -1139,10 +1180,17 @@ export default function Notch(): JSX.Element {
         setRowError(null)
         setOpeningId(null)
       }
-      if (state.spoken) {
+      const speechPlan = getNotchSpeechPlan({
+        spoken: state.spoken,
+        voiceId: agentVoiceIdRef.current,
+        speed: agentVoiceSpeedRef.current,
+        enabled: agentVoiceEnabledRef.current
+      })
+      if (speechPlan.shouldSpeak) {
         setIsSynthesizing(true)
         playSpeech(
-          state.spoken,
+          speechPlan.text,
+          speechPlan.options,
           () => setIsSynthesizing(false),
           () => setIsSpeaking(true),
           () => setIsSpeaking(false)
@@ -1274,6 +1322,24 @@ export default function Notch(): JSX.Element {
 
   const startDismissAnimation = (): void => {
     dismissAnimatorRef.current?.start()
+  }
+
+  const handleToggleVoice = (event?: {
+    preventDefault?: () => void
+    stopPropagation?: () => void
+  }): void => {
+    event?.preventDefault?.()
+    event?.stopPropagation?.()
+    const nextEnabled = toggleNotchAgentVoice({
+      currentEnabled: agentVoiceEnabledRef.current,
+      stopSpeech: () => {
+        cancelSpeech(() => setIsSpeaking(false))
+        setIsSynthesizing(false)
+      },
+      saveSettings: window.kestrel?.saveSettings
+    })
+    agentVoiceEnabledRef.current = nextEnabled
+    setAgentVoiceEnabled(nextEnabled)
   }
 
   const decide = (action: NotchDecisionAction, edits?: NotchDecisionEdits): void => {
@@ -1448,10 +1514,13 @@ export default function Notch(): JSX.Element {
       mode={presentation.mode}
       expanded={presentation.expanded}
       volumeRef={audioLevelRef}
+      voiceId={agentVoiceId}
+      agentVoiceEnabled={agentVoiceEnabled}
       speaking={isSpeaking}
       showCancel={presentation.showCancel}
       onCancel={startDismissAnimation}
       onActivate={handleStartTypingFromIdle}
+      onToggleVoice={handleToggleVoice}
       remainingSeconds={remainingSeconds}
       bandAccessory={
         phase === 'listening' && selectedTextItems.length > 0 ? (
