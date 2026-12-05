@@ -1,15 +1,17 @@
 import { useEffect, useState, type JSX, type KeyboardEvent } from 'react'
 import { LanguageModelsIcon } from '../../components/dashboard-icons'
+import { useToast } from '../../components/Toast'
 import { useSystemTheme } from '../../context/ThemeContext'
 import {
   GROQ_LANGUAGE_MODELS,
+  LANGUAGE_MODEL_PROVIDER_META,
   LANGUAGE_MODEL_PROVIDERS,
   type LanguageModelOption,
   type LanguageModelProviderId,
   type LanguageModelStatus,
   type LanguageProviderStatusEntry
 } from '../../../../shared/types'
-import { ActiveCheckTag, CloseXIcon, GearIcon, ProviderLogo } from '../models/ProviderLogos'
+import { ActiveCheckTag, GearIcon, ProviderLogo } from '../models/ProviderLogos'
 import { isLanguageProviderConnected, LanguageProviderModal } from './LanguageProviderModal'
 
 function buildDefaultProviders(): Record<string, LanguageProviderStatusEntry> {
@@ -163,6 +165,7 @@ export function LanguageModelsPage({
 }: LanguageModelsPageProps): JSX.Element {
   const { isDarkMode: contextIsDarkMode } = useSystemTheme()
   const isDarkMode = propIsDarkMode ?? contextIsDarkMode
+  const { showToast } = useToast()
 
   const [status, setStatus] = useState<LanguageModelStatus>(
     initialStatus ?? DEFAULT_LANGUAGE_MODEL_STATUS
@@ -174,8 +177,6 @@ export function LanguageModelsPage({
   const [openRouterModelsLoading, setOpenRouterModelsLoading] = useState<boolean>(() =>
     Boolean(typeof window !== 'undefined' && window.kestrel?.fetchOpenRouterModels)
   )
-  const [statusToast, setStatusToast] = useState<string | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -188,7 +189,11 @@ export function LanguageModelsPage({
         }
       } catch (err) {
         if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : 'Failed to load language model status.')
+          showToast(
+            err instanceof Error ? err.message : 'Failed to load language model status.',
+            'error',
+            4000
+          )
         }
       }
     }
@@ -207,7 +212,7 @@ export function LanguageModelsPage({
       cancelled = true
       unsubscribe?.()
     }
-  }, [initialStatus])
+  }, [initialStatus, showToast])
 
   useEffect(() => {
     let cancelled = false
@@ -249,21 +254,24 @@ export function LanguageModelsPage({
     provider: LanguageModelProviderId,
     displayName: string
   ): Promise<void> => {
-    setLoadError(null)
     try {
       const result = await window.kestrel?.switchLanguageModel?.(provider)
       if (!result) {
-        setLoadError('Language model controls are unavailable.')
+        showToast('Language model controls are unavailable.', 'error', 4000)
         return
       }
       if (!result.ok) {
-        setLoadError(result.error ?? `Failed to switch to ${displayName}.`)
+        showToast(result.error ?? `Failed to switch to ${displayName}.`, 'error', 4000)
         return
       }
       setStatus(result.status)
-      setStatusToast(result.message ?? `Switched to ${displayName}`)
+      showToast(result.message ?? `Switched to ${displayName}`, 'success', 2000)
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : `Failed to switch to ${displayName}.`)
+      showToast(
+        err instanceof Error ? err.message : `Failed to switch to ${displayName}.`,
+        'error',
+        4000
+      )
     }
   }
 
@@ -286,34 +294,6 @@ export function LanguageModelsPage({
           </div>
         </div>
 
-        {loadError && (
-          <div role="alert" className="ai-error-container" style={{ marginTop: 0, marginBottom: 16 }}>
-            <span className="test-result error">{loadError}</span>
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={() => setLoadError(null)}
-              className="ai-error-dismiss-btn"
-            >
-              <CloseXIcon size={14} />
-            </button>
-          </div>
-        )}
-
-        {statusToast && (
-          <div role="status" className="models-toast-banner">
-            <span className="font-medium">{statusToast}</span>
-            <button
-              type="button"
-              onClick={() => setStatusToast(null)}
-              className="vx-btn vx-btn--text vx-btn--tiny"
-              style={{ color: 'var(--vx-ok)' }}
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
         <div className="apps-sections-container">
           <section className="apps-section mgr-section" aria-labelledby="language-providers-heading">
             <h3 id="language-providers-heading" className="apps-section-title">
@@ -321,9 +301,11 @@ export function LanguageModelsPage({
             </h3>
 
             <div className="mgr-list-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
-              {providerCards.map((item) => {
+              {providerCards.map((item, index) => {
                 const isActive = status.connected && status.provider === item.id
                 const isConnected = isLanguageProviderConnected(status, item.id) || isActive
+                const lastRowStart =
+                  providerCards.length - (providerCards.length % 2 === 0 ? 2 : 1)
 
                 return (
                   <LanguageProviderCard
@@ -332,6 +314,7 @@ export function LanguageModelsPage({
                     isConnected={isConnected}
                     isActive={isActive}
                     isDarkMode={isDarkMode}
+                    showSeparator={index < lastRowStart}
                     onCardClick={() => {
                       if (modalProviderId === item.id) return
                       if (isConnected && !isActive) {
@@ -357,14 +340,26 @@ export function LanguageModelsPage({
         isLoadingOpenRouter={openRouterModelsLoading}
         onClose={() => setModalProviderId(null)}
         onConnected={(nextStatus, message) => {
-          setLoadError(null)
           setStatus(nextStatus)
-          setStatusToast(message)
+          const activeMeta = modalProviderId
+            ? LANGUAGE_MODEL_PROVIDER_META[modalProviderId]
+            : LANGUAGE_MODEL_PROVIDER_META[nextStatus.provider]
+          const displayName = activeMeta?.name ?? nextStatus.provider
+          showToast(
+            message || `Successfully connected to "${displayName} - ${nextStatus.model}"`,
+            'success',
+            3000
+          )
         }}
         onDisconnected={(nextStatus, message) => {
-          setLoadError(null)
           setStatus(nextStatus)
-          setStatusToast(message)
+          const disconnectedMeta = modalProviderId
+            ? LANGUAGE_MODEL_PROVIDER_META[modalProviderId]
+            : null
+          const fallbackMessage = disconnectedMeta
+            ? `Disconnected ${disconnectedMeta.name}`
+            : 'Disconnected provider'
+          showToast(message || fallbackMessage, 'success', 2000)
         }}
         isDarkMode={isDarkMode}
         portal={portal}
