@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { JSX } from 'react'
 import { BlocksIcon } from '../../components/dashboard-icons'
+import { useToast } from '../../components/Toast'
 import type { IntegrationId, IntegrationsStatus, KestrelApi } from '../../../../shared/types'
 import { AppDetailModal } from './AppDetailModal'
 import { AppRow } from './AppRow'
@@ -20,6 +21,18 @@ const INTEGRATION_IDS: readonly IntegrationId[] = [
 const NO_KEY_MESSAGE = 'Paste your Composio key above first, then connect an app.'
 const CONNECT_FAILED_MESSAGE = 'Could not start the connection. Please try again.'
 const DISCONNECT_FAILED_MESSAGE = 'Could not disconnect the app. Please try again.'
+
+/** Display order for the Coming Soon section. */
+const COMING_SOON_ORDER: readonly string[] = [
+  'claude-code',
+  'codex',
+  'spotify',
+  'twitter',
+  'linear',
+  'jira',
+  'outlook',
+  'manus'
+]
 
 function isIntegrationId(id: string): id is IntegrationId {
   return (INTEGRATION_IDS as readonly string[]).includes(id)
@@ -41,7 +54,11 @@ export function resolveApps(apps: AppItem[], status: IntegrationsStatus | null):
 }
 
 export interface IntegrationToggleOutcome {
-  /** The line to show under the app store header. */
+  /** Whether the integration action succeeded or initiated cleanly. */
+  ok: boolean
+  /** Toast variant matching the toggle outcome. */
+  toastType: 'info' | 'success' | 'warning' | 'error'
+  /** The notification message to display to the user. */
   message: string
   /** True when the caller should ask the main process to refresh the status. */
   refresh: boolean
@@ -65,29 +82,61 @@ export async function runIntegrationToggle(
 ): Promise<IntegrationToggleOutcome> {
   if (!connected) {
     if (!kestrel?.disconnectIntegration) {
-      return { message: DISCONNECT_FAILED_MESSAGE, refresh: false }
+      return {
+        ok: false,
+        toastType: 'error',
+        message: DISCONNECT_FAILED_MESSAGE,
+        refresh: false
+      }
     }
     try {
       const result = await kestrel.disconnectIntegration(id)
-      return { message: result.message, refresh: result.ok }
+      return {
+        ok: result.ok,
+        toastType: result.ok ? 'success' : 'error',
+        message: result.message || DISCONNECT_FAILED_MESSAGE,
+        refresh: result.ok
+      }
     } catch (err) {
       return {
+        ok: false,
+        toastType: 'error',
         message: err instanceof Error ? err.message : String(err),
         refresh: false
       }
     }
   }
   if (status?.hasKey !== true) {
-    return { message: NO_KEY_MESSAGE, refresh: false }
+    return {
+      ok: false,
+      toastType: 'warning',
+      message: NO_KEY_MESSAGE,
+      refresh: false
+    }
   }
   try {
     const result = await kestrel?.connectIntegration(id)
     if (!result || !result.ok) {
-      return { message: result?.message ?? CONNECT_FAILED_MESSAGE, refresh: false }
+      return {
+        ok: false,
+        toastType: 'error',
+        message: result?.message ?? CONNECT_FAILED_MESSAGE,
+        refresh: false
+      }
     }
-    return { message: result.message, refresh: true }
+    return {
+      ok: true,
+      toastType: 'info',
+      message: result.message,
+      refresh: true
+    }
   } catch (err) {
-    return { message: err instanceof Error ? err.message : String(err), refresh: false }
+    return {
+      ok: false,
+      toastType: 'error',
+      message: err instanceof Error ? err.message : String(err),
+      refresh: false
+    }
   }
 }
 
@@ -95,8 +144,8 @@ export function AppsPage({
   initialApps,
   onToggleApp
 }: AppsPageProps): JSX.Element {
+  const { showToast } = useToast()
   const [status, setStatus] = useState<IntegrationsStatus | null>(null)
-  const [connectError, setConnectError] = useState<string | null>(null)
   const [appOverrides, setAppOverrides] = useState<Record<string, boolean>>({})
   const [selectedApp, setSelectedApp] = useState<AppItem | null>(null)
 
@@ -134,6 +183,10 @@ export function AppsPage({
   )
 
   const handleToggle = (id: string, connected: boolean): void => {
+    const app = apps.find((entry) => entry.id === id)
+    if (app?.soon) {
+      return
+    }
     if (!isIntegrationId(id)) {
       // Non-integration apps keep their existing local behaviour.
       setAppOverrides((prev) => ({ ...prev, [id]: connected }))
@@ -142,10 +195,10 @@ export function AppsPage({
       return
     }
 
-    setConnectError(null)
     void (async () => {
       const outcome = await runIntegrationToggle(id, connected, status, window.kestrel)
-      setConnectError(outcome.message)
+      const duration = outcome.toastType === 'success' ? 3000 : 4000
+      showToast(outcome.message, outcome.toastType, duration)
       if (outcome.refresh) {
         try {
           await window.kestrel?.refreshIntegrations?.()
@@ -156,8 +209,18 @@ export function AppsPage({
     })()
   }
 
-  const connectedApps = apps.filter((app) => app.connected)
-  const availableApps = apps.filter((app) => !app.connected)
+  const availableApps = apps.filter((app) => !app.soon)
+  const comingSoonApps = apps
+    .filter((app) => app.soon)
+    .sort((a, b) => {
+      const aIndex = COMING_SOON_ORDER.indexOf(a.id)
+      const bIndex = COMING_SOON_ORDER.indexOf(b.id)
+      return (aIndex === -1 ? COMING_SOON_ORDER.length : aIndex) -
+        (bIndex === -1 ? COMING_SOON_ORDER.length : bIndex)
+    })
+
+  const showRowSeparator = (index: number, count: number): boolean =>
+    index < count - (count % 2 === 0 ? 2 : 1)
 
   return (
     <div className="apps-page @container w-full min-w-0">
@@ -176,33 +239,17 @@ export function AppsPage({
           </div>
         </div>
 
-        <ComposioKeyCard status={status} onSaved={setStatus} />
-
-        {connectError && (
-          <p className="composio-key-card-error" role="status">
-            {connectError}
-          </p>
-        )}
+        <ComposioKeyCard
+          status={status}
+          onSaved={(next) => {
+            setStatus(next)
+            if (next.hasKey && !next.error) {
+              showToast('Composio API key saved', 'success', 2000)
+            }
+          }}
+        />
 
         <div className="apps-sections-container">
-          {connectedApps.length > 0 && (
-            <section className="apps-section" aria-labelledby="connected-heading">
-              <h3 id="connected-heading" className="apps-section-title">
-                Connected
-              </h3>
-              <div className="apps-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
-                {connectedApps.map((app) => (
-                  <AppRow
-                    key={app.id}
-                    app={app}
-                    onToggle={handleToggle}
-                    onSelect={(selected) => setSelectedApp(selected)}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
           {availableApps.length > 0 && (
             <section className="apps-section" aria-labelledby="available-heading">
               <h3 id="available-heading" className="apps-section-title">
@@ -215,7 +262,26 @@ export function AppsPage({
                     app={app}
                     onToggle={handleToggle}
                     onSelect={(selected) => setSelectedApp(selected)}
-                    showSeparator={index < availableApps.length - 2}
+                    showSeparator={showRowSeparator(index, availableApps.length)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {comingSoonApps.length > 0 && (
+            <section className="apps-section" aria-labelledby="private-beta-heading">
+              <h3 id="private-beta-heading" className="apps-section-title">
+                Private Beta
+              </h3>
+              <div className="apps-grid md:grid md:grid-cols-2 md:gap-x-12 @[600px]:grid-cols-2 @[600px]:gap-x-12">
+                {comingSoonApps.map((app, index) => (
+                  <AppRow
+                    key={app.id}
+                    app={app}
+                    onToggle={handleToggle}
+                    onSelect={(selected) => setSelectedApp(selected)}
+                    showSeparator={showRowSeparator(index, comingSoonApps.length)}
                   />
                 ))}
               </div>
