@@ -1,7 +1,7 @@
 (() => {
   const ORDER = ["messages", "notes", "mail", "slack", "claude-code", "codex"];
   const APP_ICONS = {
-    messages: "/voicedesk-demo/assets/app-icons/whatsapp.svg",
+    messages: "/logos/color/apps/whatsapp-tile.webp",
     notes: "/voicedesk-demo/assets/app-icons/notion.svg",
     mail: "/voicedesk-demo/assets/app-icons/gmail.svg",
     slack: "/voicedesk-demo/assets/app-icons/slack.webp",
