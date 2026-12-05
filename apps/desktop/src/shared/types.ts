@@ -15,6 +15,14 @@ export const HOTKEY_LABEL = hotkeyLabel(HOTKEY)
 
 export type AsrMode = 'nemo' | 'fake'
 
+export type AppearanceTheme = 'system' | 'light' | 'dark'
+export type EffectiveTheme = 'light' | 'dark'
+
+/** Normalize any stored or caller-supplied appearance theme to `'system' | 'light' | 'dark'`. */
+export function normalizeAppearanceTheme(value: unknown): AppearanceTheme {
+  return value === 'light' || value === 'dark' ? value : 'system'
+}
+
 export const WHISPER_LOCAL_SPEECH_MODEL_IDS = [
   'tiny.en',
   'base.en',
@@ -710,13 +718,84 @@ export interface LanguageModelSettings {
   learnedTextOnlyModels: Record<string, number>
 }
 
+export const AGENT_MEMORY_MAX_CHARS = 4_000
+
+export interface AgentMemorySettings {
+  firstName: string
+  lastName: string
+  preferencesMd: string
+  previousPreferencesMd: string | null
+  updatedAt: string | null
+}
+
+export interface AgentProfileUpdateInput {
+  firstName: string
+  lastName: string
+}
+
+export interface AgentContactEvidence {
+  platform: string
+  name: string
+  kind?: string
+  detail?: string
+}
+
+export interface AgentMemoryContext {
+  firstName: string
+  lastName: string
+  preferencesMd: string
+}
+
+export const DEFAULT_AGENT_MEMORY_SETTINGS: AgentMemorySettings = {
+  firstName: '',
+  lastName: '',
+  preferencesMd: '',
+  previousPreferencesMd: null,
+  updatedAt: null
+}
+
+/** Normalize persisted or caller-supplied agent memory metadata cleanly. */
+export function normalizeAgentMemorySettings(raw: unknown): AgentMemorySettings {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { ...DEFAULT_AGENT_MEMORY_SETTINGS }
+  }
+  const source = raw as Record<string, unknown>
+  const firstName = typeof source.firstName === 'string' ? source.firstName.trim() : ''
+  const lastName = typeof source.lastName === 'string' ? source.lastName.trim() : ''
+  const preferencesMd =
+    typeof source.preferencesMd === 'string'
+      ? source.preferencesMd.replace(/\r\n/g, '\n')
+      : ''
+  const previousPreferencesMd =
+    typeof source.previousPreferencesMd === 'string'
+      ? source.previousPreferencesMd.replace(/\r\n/g, '\n')
+      : null
+  const updatedAt =
+    typeof source.updatedAt === 'string' && source.updatedAt.trim().length > 0
+      ? source.updatedAt.trim()
+      : null
+
+  return {
+    firstName,
+    lastName,
+    preferencesMd,
+    previousPreferencesMd,
+    updatedAt
+  }
+}
+
 export interface KestrelSettings {
   hotkey: string
   dictationHotkey?: string
   asrMode: AsrMode
+  appearanceTheme?: AppearanceTheme
+  agentVoiceId?: string
+  agentVoiceSpeed?: number
+  agentVoiceEnabled?: boolean
   dictation: DictationSettings
   speech: SpeechSettings
   languageModel: LanguageModelSettings
+  agentMemory: AgentMemorySettings
 }
 
 
@@ -734,6 +813,8 @@ export const IPC = {
   getSettings: 'kestrel:get-settings',
   saveSettings: 'kestrel:save-settings',
   settingsChanged: 'kestrel:settings-changed',
+  getSystemTheme: 'kestrel:get-system-theme',
+  systemThemeChanged: 'kestrel:system-theme-changed',
   getDictationState: 'kestrel:get-dictation-state',
   dictationState: 'kestrel:dictation-state',
   dictationStart: 'kestrel:dictation-start',
@@ -831,6 +912,10 @@ export const IPC = {
   languageModelConnectGroq: 'kestrel:language-model-connect-groq',
   languageModelDisconnectGroq: 'kestrel:language-model-disconnect-groq',
   languageModelChanged: 'kestrel:language-model-changed',
+  agentMemoryGet: 'kestrel:agent-memory:get',
+  agentMemoryUpdateProfile: 'kestrel:agent-memory:update-profile',
+  agentMemorySavePreferences: 'kestrel:agent-memory:save-preferences',
+  agentMemoryUndoPreferences: 'kestrel:agent-memory:undo-preferences',
   navigateTab: 'kestrel:navigate-tab'
 } as const
 
@@ -1359,6 +1444,11 @@ export type AuthState =
   | { status: 'authenticated'; user: AuthUser; tokens: AuthTokens }
   | { status: 'error'; message: string }
 
+export interface SpeechSynthesizeOptions {
+  voice?: string
+  speed?: number
+}
+
 export interface SpeechChunkPayload {
   requestId: string
   index: number
@@ -1581,6 +1671,8 @@ export interface KestrelApi {
   closeWindow: () => void
   onState: (callback: (state: KestrelRuntimeState) => void) => () => void
   onSettingsChanged: (callback: (settings: KestrelSettings) => void) => () => void
+  getSystemTheme?: () => Promise<EffectiveTheme>
+  onSystemThemeChanged?: (callback: (theme: EffectiveTheme) => void) => () => void
   onNotchShow: (callback: () => void) => () => void
   onNotchHide: (callback: () => void) => () => void
   onNotchDismiss: (callback: () => void) => () => void
@@ -1628,8 +1720,12 @@ export interface KestrelApi {
   setSidebarRegion: (region: SidebarInteractiveRegion | null) => void
   onSidebarCollapse: (callback: () => void) => () => void
   onSidebarPointer: (callback: (payload: SidebarPointerPayload) => void) => () => void
-  synthesizeSpeech: (text: string) => Promise<Uint8Array | null>
-  startSpeechStream: (requestId: string, text: string) => void
+  synthesizeSpeech: (text: string, options?: SpeechSynthesizeOptions) => Promise<Uint8Array | null>
+  startSpeechStream: (
+    requestId: string,
+    text: string,
+    options?: SpeechSynthesizeOptions
+  ) => void
   cancelSpeechStream: (requestId: string) => void
   onSpeechChunk: (callback: (payload: SpeechChunkPayload) => void) => () => void
   onSpeechStreamDone: (callback: (payload: SpeechStreamDonePayload) => void) => () => void
@@ -1701,6 +1797,10 @@ export interface KestrelApi {
   ) => Promise<LanguageModelActionResult>
   disconnectGroqLanguageModel?: () => Promise<LanguageModelActionResult>
   onLanguageModelChanged?: (callback: (status: LanguageModelStatus) => void) => () => void
+  getAgentMemory: () => Promise<AgentMemorySettings>
+  updateAgentProfile: (input: AgentProfileUpdateInput) => Promise<AgentMemorySettings>
+  saveAgentMemory: (preferencesMd: string) => Promise<AgentMemorySettings>
+  undoAgentMemory: () => Promise<AgentMemorySettings>
   onNavigateTab?: (callback: (tab: SettingsNavigationTab) => void) => () => void
 }
 
