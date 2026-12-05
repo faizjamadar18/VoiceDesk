@@ -34,6 +34,29 @@ export const SPEECH_MODEL_LABELS: Record<SpeechModelId, string> = {
   'custom-server': 'Custom Server'
 }
 
+export interface SpeechUpdateToast {
+  message: string
+  duration?: number
+}
+
+/** Build the success toast shown after disconnecting a cloud or custom speech provider. */
+export function buildSpeechDisconnectToast(
+  modelId: SpeechModelId,
+  isActive: boolean,
+  selectedFallback: SpeechModelId | ''
+): SpeechUpdateToast {
+  if (isActive && selectedFallback) {
+    return {
+      message: `Switched to ${SPEECH_MODEL_LABELS[selectedFallback]}`,
+      duration: 2000
+    }
+  }
+  return {
+    message: `Disconnected ${SPEECH_MODEL_LABELS[modelId]}`,
+    duration: 2000
+  }
+}
+
 /**
  * Resolve a cloud BYOK speech model's status entry from `status.cloud`, falling back
  * to legacy Groq/Deepgram fields when a partial mock omits `status.cloud`.
