@@ -7,17 +7,16 @@
 }
 
 .hero-dictation-heading {
-  margin: 0 auto 32px;
+  margin: 0 auto 20px;
   max-width: 1100px;
   padding-inline: 24px;
   color: #6b6b6b;
   font-family: "VD Inter Display", "Inter Display", ui-sans-serif, system-ui, sans-serif;
-  font-size: clamp(2.125rem, 1.614rem + 2.095vw, 3.5rem);
+  font-size: clamp(1.5rem, 0.75rem + 1.8vw, 2.25rem);
   font-weight: 400;
-  line-height: 1.07;
-  letter-spacing: -0.024em;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
   text-align: center;
-  text-wrap: balance;
   overflow-wrap: break-word;
   font-feature-settings: normal;
 }
@@ -32,15 +31,22 @@
   font-weight: 450;
 }
 
+@media (max-width: 1023px) {
+  .hero-dictation-heading {
+    font-size: clamp(1.875rem, 0.75rem + 1.8vw, 2.25rem);
+  }
+}
+
 @media (min-width: 640px) {
   .hero-dictation-heading {
-    margin-bottom: 40px;
+    margin-bottom: 24px;
     padding-inline: 24px;
   }
 }
 
 @media (min-width: 1024px) {
   .hero-dictation-heading {
+    margin-bottom: 40px;
     padding-inline: 0;
   }
 }

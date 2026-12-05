@@ -12,8 +12,8 @@ export default function HeroDictationDemo() {
   return (
     <section className="hero-dictation-demo w-full bg-transparent pt-28 md:pt-36 pb-16 md:pb-24" aria-label="Voice dictation demo">
       <p className="hero-dictation-heading">
-        <span>Built-in dictation types the words it hears.</span>
-        <b>VoiceDesk types the sentence you meant.</b>
+        <span>That was agent mode. This is dictation, each on its own keystroke.</span>
+        <b>It knows where you are currently living, so the words fit the app.</b>
       </p>
       <div className="mx-auto w-full max-w-[1100px] px-4 md:px-0">
         <div className="relative mx-auto w-full overflow-hidden" style={{ height: IFRAME_HEIGHT }}>
