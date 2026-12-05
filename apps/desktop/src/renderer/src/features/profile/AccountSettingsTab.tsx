@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import type { DeleteAccountResult } from '../../../../shared/types'
+import { useToast } from '../../components/Toast'
 import { Card } from './Card'
 import {
   ExternalLinkIcon,
@@ -57,6 +58,7 @@ export function AccountSettingsTab({
   userName = 'Faiz .',
   onSignOut
 }: AccountSettingsTabProps): JSX.Element {
+  const { showToast } = useToast()
   const initialFirst = userName.split(' ')[0] || 'Faiz'
   const initialLast = userName.split(' ').slice(1).join(' ') || ''
   const [firstName, setFirstName] = useState(initialFirst)
@@ -65,11 +67,19 @@ export function AccountSettingsTab({
   const [editFirstName, setEditFirstName] = useState(initialFirst)
   const [editLastName, setEditLastName] = useState(initialLast)
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false)
-  const [updateStatus, setUpdateStatus] = useState<string | null>(null)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const updateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (updateTimerRef.current) {
+        clearTimeout(updateTimerRef.current)
+      }
+    }
+  }, [])
 
   const handleStartEdit = () => {
     setEditFirstName(firstName)
@@ -90,11 +100,14 @@ export function AccountSettingsTab({
   }
 
   const handleCheckUpdate = () => {
+    if (updateTimerRef.current) {
+      clearTimeout(updateTimerRef.current)
+    }
     setIsCheckingUpdate(true)
-    setUpdateStatus(null)
-    setTimeout(() => {
+    updateTimerRef.current = setTimeout(() => {
+      updateTimerRef.current = null
       setIsCheckingUpdate(false)
-      setUpdateStatus("You're up to date.")
+      showToast("You're up to date.", 'success', 3000)
     }, 1200)
   }
 
@@ -225,14 +238,9 @@ export function AccountSettingsTab({
 
           {/* Row 2: Update Control */}
           <div className="voiceos-account-update-row">
-            <div>
-              <p className="voiceos-account-update-desc">
-                Check for a new version. Downloads start only when you click Update.
-              </p>
-              {updateStatus && (
-                <p className="voiceos-account-update-status">{updateStatus}</p>
-              )}
-            </div>
+            <p className="voiceos-account-update-desc">
+              Check for a new version. Downloads start only when you click Update.
+            </p>
             <button
               type="button"
               onClick={handleCheckUpdate}
