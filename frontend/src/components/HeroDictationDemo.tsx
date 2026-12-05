@@ -5,46 +5,16 @@ import "./hero-dictation-demo.css";
 
 const DESIGN_WIDTH = 1100;
 const MIN_IFRAME_WIDTH = 810;
-const IFRAME_HEIGHT = 900;
-const CROP_HEIGHT = 568;
-
-function resolveDemoOrigin() {
-  const configured = process.env.NEXT_PUBLIC_AQUA_DEMO_ORIGIN;
-  if (configured) return configured;
-  if (typeof window === "undefined") return null;
-
-  const url = new URL(window.location.href);
-  if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
-    url.hostname = "aqua.localtest.me";
-  } else if (/^\d+\.\d+\.\d+\.\d+$/.test(url.hostname)) {
-    url.hostname = "aqua.localtest.me";
-  } else {
-    url.hostname = `aqua.${url.hostname.replace(/^www\./, "")}`;
-  }
-  url.pathname = "/";
-  url.search = "vd=3";
-  url.hash = "";
-  return url.toString();
-}
+const IFRAME_HEIGHT = 680;
+const CROP_HEIGHT = 680;
 
 /**
- * Renders the live Aqua hero deck in an isolated document. The proxy serves the
- * real page at a subdomain so its own React animation runs untouched, while an
- * injected stylesheet strips the page chrome and background.
- *
- * Dev uses `aqua.localtest.me`. In production map `aqua.<your-domain>` to this
- * same deployment, or set NEXT_PUBLIC_AQUA_DEMO_ORIGIN to a deployed proxy origin.
+ * Renders the self-contained VoiceDesk dictation deck with its own scene
+ * styles and animation. No external runtime or third-party origin is used.
  */
 export default function HeroDictationDemo() {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const [layout, setLayout] = useState({ width: DESIGN_WIDTH, scale: 1 });
-  const [src, setSrc] = useState<string | null>(null);
-
-  useEffect(() => {
-    // The demo origin depends on window.location, so it can only be resolved after mount.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSrc(resolveDemoOrigin());
-  }, []);
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -73,25 +43,23 @@ export default function HeroDictationDemo() {
           className="relative mx-auto w-full overflow-hidden"
           style={{ height: CROP_HEIGHT * layout.scale }}
         >
-          {src ? (
-            <iframe
-              src={src}
-              title="Voice dictation demo"
-              loading="lazy"
-              scrolling="no"
-              style={{
-                position: "absolute",
-                top: 0,
-                left: "50%",
-                width: layout.width,
-                height: IFRAME_HEIGHT,
-                transform: `translateX(-50%) scale(${layout.scale})`,
-                transformOrigin: "top center",
-                border: 0,
-                background: "transparent",
-              }}
-            />
-          ) : null}
+          <iframe
+            src="/voicedesk-demo/index.html"
+            title="Voice dictation demo"
+            loading="lazy"
+            scrolling="no"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: "50%",
+              width: layout.width,
+              height: IFRAME_HEIGHT,
+              transform: `translateX(-50%) scale(${layout.scale})`,
+              transformOrigin: "top center",
+              border: 0,
+              background: "transparent",
+            }}
+          />
         </div>
       </div>
     </section>
