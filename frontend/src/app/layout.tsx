@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   description:
     "VoiceDesk is a voice operating system and AI voice assistant for Windows that turns voice to action: dictate, send messages, search the web, and automate tasks across apps with your voice.",
   icons: {
-    icon: "/favicon.png",
+    icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
     apple: "/apple-touch-icon.png",
   },
   openGraph: {
