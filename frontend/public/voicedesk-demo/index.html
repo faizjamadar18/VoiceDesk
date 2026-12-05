@@ -27,6 +27,31 @@
   .msg-compose { left: 12px !important; }
   .vd-app-orb { width: 13px; height: 13px; }
   .vd-app-orb img { left: calc(-100% * 100 / 824); top: calc(-100% * 100 / 824); width: calc(100% * 1024 / 824); height: calc(100% * 1024 / 824); max-width: none; border-radius: 22%; }
+  @media (max-width: 809.98px) {
+    .hero-stage.hero-deck-desk .hero-deck-lens {
+      position: absolute !important;
+      inset: 82px 16px 169px !important;
+      height: auto !important;
+      pointer-events: none !important;
+    }
+    .hero-stage.hero-deck-desk .hero-deck {
+      --hero-zoom: 1 !important;
+      --deck-room: 100% !important;
+      --deck-gap: 16px !important;
+      --deck-rise-min: 0px !important;
+      --deck-rise: 0px !important;
+      --deck-h: 429px !important;
+      --deck-w: 100% !important;
+    }
+    .hero-stage.hero-deck-desk .hero-deck-card {
+      transform: none !important;
+      transition: opacity 0.28s ease !important;
+    }
+    .hero-stage.hero-deck-desk .hero-deck-card:not([data-place="0"]) {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+  }
 </style>
 </head>
 <body data-vd-web="portal" data-vd-stone="" class="stone-site __variable_9e2301" style="--rs-face-head:&quot;Stone Inter Display&quot;;--rs-face-body:&quot;Stone Geist&quot;;--rs-face-code:ui-monospace, &quot;SF Mono&quot;, Menlo;--rs-w-title:450;--rs-w-heading:500;--rs-w-body:400;--rs-w-bold:550;--rs-k:1;--rs-title:42;--rs-heading:22;--rs-sub:18;--rs-body:16;--rs-small:14;--rs-code:14;--rs-lh-title:1.2;--rs-lh-heading:1.7;--rs-lh-sub:1.54;--rs-lh-body:1.65;--rs-ls-title:-0.022em;--rs-ls-heading:-0.015em;--rs-ls-body:0em;--rs-c-head:hsl(var(--text-ink));--rs-c-body:hsl(40 6% 3%);--rs-c-muted:hsl(var(--muted-foreground));--rs-c-link:hsl(var(--text-ink));--rs-link-line:underline;--rs-ground:var(--stone-grain), linear-gradient(#fff, #fff);--rs-sheet-pad:52;--rs-measure:690;--rs-gap-p:20;--rs-gap-above:56;--rs-gap-below:8;--rs-gap-li:8;--rs-gap-block:32;--rs-gap-top:64;--rs-gap-title:48;--rs-side-w:224;--rs-side-gap:48;--rs-row-pad:12;--rs-header-h:56;--rs-logo:0.8;--rs-link-size:13;--rs-radius:16;--rs-code-pad:16;--rs-side-size:14;--rs-list-title:17;--rs-date:14;--rs-tiles:3;--rs-thumb:128;--rs-side-label:12;--rs-side-row:32;--rs-side-section:28;--rs-article-title:48;--rs-cover-w:820;--rs-cover-radius:28;--rs-meta-gap:12" data-rs-button="small" data-rs-list="rows">
