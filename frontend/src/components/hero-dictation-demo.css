@@ -1,0 +1,46 @@
+@font-face {
+  font-family: "VD Inter Display";
+  src: url("/aqua/fonts/InterDisplay-Latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+.hero-dictation-heading {
+  margin: 0 auto 32px;
+  max-width: 1100px;
+  padding-inline: 24px;
+  color: #6b6b6b;
+  font-family: "VD Inter Display", "Inter Display", ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(2.125rem, 1.614rem + 2.095vw, 3.5rem);
+  font-weight: 400;
+  line-height: 1.07;
+  letter-spacing: -0.024em;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  font-feature-settings: normal;
+}
+
+.hero-dictation-heading > span,
+.hero-dictation-heading > b {
+  display: block;
+}
+
+.hero-dictation-heading b {
+  color: #090b0c;
+  font-weight: 450;
+}
+
+@media (min-width: 640px) {
+  .hero-dictation-heading {
+    margin-bottom: 40px;
+    padding-inline: 24px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .hero-dictation-heading {
+    padding-inline: 0;
+  }
+}
