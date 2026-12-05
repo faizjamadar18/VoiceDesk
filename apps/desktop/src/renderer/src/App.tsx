@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import type { JSX, MouseEvent } from 'react'
-import voiceOsWordmarkWhite from './assets/voiceos-wordmark.png'
-import voiceOsWordmarkBlack from './assets/voiceos-wordmark-black.png'
-import voiceOsLogoWhite from './assets/voiceOsLogoWhite.png'
-import voiceOsLogoBlack from './assets/voiceOsLogoBlack.png'
+import voiceDeskLogo from '../../../../../assets/logo.svg'
 import lensOverlay from './voiceos-notch/assets/lens.png'
 import { AgentThinkingOrb } from './voiceos-notch/orb'
+import {
+  DEFAULT_AGENT_VOICE_ID,
+  getAgentVoiceCustomIcon,
+  getAgentVoiceOptionById
+} from './voiceos-notch/voices'
 import { HistoryPage } from './features/history/HistoryPage'
-import type { HistoryRecord } from '../../shared/types'
+import type { HistoryRecord, KestrelSettings } from '../../shared/types'
 import { DictationPage } from './features/dictation/DictationPage'
 import { AgentPage } from './features/agent/AgentPage'
 import { AppsPage } from './features/apps/AppsPage'
@@ -32,6 +34,7 @@ import {
   SpeechModelsIcon
 } from './components/dashboard-icons'
 import { ThemeProvider, useSystemTheme } from './context/ThemeContext'
+import { ToastProvider } from './components/Toast'
 import { LoginPage } from './features/auth/LoginPage'
 import { useAuth } from './features/auth/useAuth'
 import { OnboardingFlow } from './features/onboarding/OnboardingFlow'
@@ -201,11 +204,14 @@ function SidebarNavItem({
 
 export function DashboardApp(): JSX.Element {
   const { user, signOut } = useAuth()
-  const userName = user?.name || user?.email?.split('@')[0] || 'Faiz'
+  const [profileFirstName, setProfileFirstName] = useState<string>('')
+  const fallbackUserName = user?.name || user?.email?.split('@')[0] || 'Faiz'
+  const userName = profileFirstName || fallbackUserName
   const userEmail = user?.email || 'faiz@voicedesk.app'
   const { isDarkMode, systemTheme } = useSystemTheme()
   const greeting = getGreeting(new Date().getHours())
   const [activeTab, setActiveTab] = useState<TabId>('dashboard')
+  const [agentVoiceId, setAgentVoiceId] = useState<string>(DEFAULT_AGENT_VOICE_ID)
   const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([])
   const { data: insightsData, isLoading: isInsightsLoading } = useInsightsData()
 
@@ -274,8 +280,48 @@ export function DashboardApp(): JSX.Element {
     []
   )
 
+  useEffect(() => {
+    let disposed = false
+    const applySettings = (
+      loaded: Partial<KestrelSettings> | null | undefined
+    ): void => {
+      if (!loaded || disposed) return
+      if ('agentVoiceId' in loaded) {
+        setAgentVoiceId(getAgentVoiceOptionById(loaded.agentVoiceId).id)
+      }
+      if (loaded.agentMemory !== undefined) {
+        setProfileFirstName(
+          typeof loaded.agentMemory?.firstName === 'string'
+            ? loaded.agentMemory.firstName.trim()
+            : ''
+        )
+      }
+    }
+
+    const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
+    if (typeof kestrel?.getSettings === 'function') {
+      void Promise.resolve(kestrel.getSettings())
+        .then(applySettings)
+        .catch(() => undefined)
+    }
+    const unsubscribe = kestrel?.onSettingsChanged?.((next) => {
+      applySettings(next)
+    })
+
+    return () => {
+      disposed = true
+      unsubscribe?.()
+    }
+  }, [])
+
+  const selectedAgentVoice = getAgentVoiceOptionById(agentVoiceId)
+  const selectedAgentVoiceCustomIcon = getAgentVoiceCustomIcon(selectedAgentVoice.id)
+
   return (
-    <div className="dashboard-root">
+    <div
+      className="dashboard-root"
+      style={{ backgroundColor: 'transparent', overflow: 'hidden' }}
+    >
       <div
         className="top-drag-strip transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1.0)]"
         style={{
@@ -309,7 +355,7 @@ export function DashboardApp(): JSX.Element {
         }}
       >
         <div
-          className="sidebar-logo px-4 pt-10 pb-4 flex items-center justify-center relative"
+          className="sidebar-logo px-4 pt-10 pb-4 flex items-center justify-start relative"
           onMouseEnter={() => setShowCollapseArrow(true)}
           onMouseLeave={() => setShowCollapseArrow(false)}
           style={
@@ -320,51 +366,23 @@ export function DashboardApp(): JSX.Element {
           }
         >
           <div
-            className="relative flex items-center justify-center z-20 cursor-pointer"
-            style={
-              {
-                width: '100%',
-                height: '40px',
-                WebkitAppRegion: 'no-drag'
-              } as React.CSSProperties
-            }
+            className={`sidebar-brand-row z-20 cursor-pointer${isSidebarCollapsed ? ' is-collapsed' : ''}`}
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             onClick={() => setIsSidebarCollapsed((prev) => !prev)}
           >
-            {/* Collapsed square icon */}
-            <div
-              className="absolute inset-0 flex items-center justify-center"
-              style={{
-                opacity: isSidebarCollapsed ? 1 : 0,
-                transform: isSidebarCollapsed ? 'scale(1)' : 'scale(0.97)',
-                pointerEvents: isSidebarCollapsed ? 'auto' : 'none',
-                transition: 'opacity 150ms ease-out, transform 200ms ease-out',
-                paddingTop: '8px'
-              }}
-            >
+            <div className="sidebar-brand-icon">
               <img
-                src={isDarkMode ? voiceOsLogoWhite : voiceOsLogoBlack}
+                src={voiceDeskLogo}
                 alt="VoiceDesk Logo"
-                className="w-10 h-10 object-contain"
+                className="sidebar-brand-icon-img"
               />
             </div>
-
-            {/* Expanded wordmark */}
-            <div
-              className="absolute inset-0 flex items-center justify-start"
-              style={{
-                opacity: isSidebarCollapsed ? 0 : 1,
-                transform: isSidebarCollapsed ? 'translateX(-4px)' : 'translateX(0)',
-                pointerEvents: isSidebarCollapsed ? 'none' : 'auto',
-                paddingLeft: '8px',
-                transition: 'opacity 150ms ease-out, transform 200ms ease-out'
-              }}
+            <span
+              className="sidebar-brand-text"
+              aria-hidden={isSidebarCollapsed}
             >
-              <img
-                src={isDarkMode ? voiceOsWordmarkWhite : voiceOsWordmarkBlack}
-                alt="VoiceDesk"
-                className="h-[22px] object-contain"
-              />
-            </div>
+              VoiceDesk
+            </span>
           </div>
         </div>
 
@@ -564,7 +582,11 @@ export function DashboardApp(): JSX.Element {
                     <div className="dashboard-home-header relative z-[80] flex flex-wrap items-center justify-between gap-4 mb-6">
                       <div className="greeting flex min-w-0 flex-1 items-center gap-4">
                         <div className="orb" role="img" aria-label="Incredible orb">
-                          <AgentThinkingOrb size={30} />
+                          <AgentThinkingOrb
+                            size={30}
+                            cloudTone={selectedAgentVoice.cloudTone}
+                            customIcon={selectedAgentVoiceCustomIcon}
+                          />
                         </div>
                         <h1 className="min-w-0 break-words text-[1.7rem] @max-[480px]:text-[1.4rem] font-semibold">
                           {greeting}, {userName}
@@ -736,7 +758,9 @@ function AuthenticatedRouter(): JSX.Element {
 export default function App(): JSX.Element {
   return (
     <ThemeProvider>
-      <AuthenticatedRouter />
+      <ToastProvider>
+        <AuthenticatedRouter />
+      </ToastProvider>
     </ThemeProvider>
   )
 }
