@@ -1,4 +1,10 @@
-export type AgentSpeedPreset = 'slow' | 'normal' | 'fast'
+import type {
+  AgentVoiceCloudTone,
+  AgentVoiceOption,
+  AgentVoiceSpeedPresetId
+} from '../../../../shared/agent-voices'
+
+export type AgentSpeedPreset = AgentVoiceSpeedPresetId
 
 export type AgentActionId =
   | 'insertText'
@@ -16,16 +22,9 @@ export type AgentActionGlyph =
   | 'music'
   | 'appLaunch'
 
-export type AgentCloudTone = 'blue' | 'orange' | 'pink' | 'darkBlue'
+export type AgentCloudTone = AgentVoiceCloudTone
 
-export interface AgentVoiceOption {
-  id: string
-  name: string
-  description: string
-  cloudTone: AgentCloudTone
-  isCustomIcon?: boolean
-  previewText: string
-}
+export type { AgentVoiceOption }
 
 export interface UserProfile {
   firstName: string
