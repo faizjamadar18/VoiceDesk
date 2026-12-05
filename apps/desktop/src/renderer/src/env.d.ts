@@ -2,15 +2,20 @@ import type {
   KestrelApi,
   SpeechChunkPayload,
   SpeechStreamDonePayload,
-  SpeechStreamErrorPayload
+  SpeechStreamErrorPayload,
+  SpeechSynthesizeOptions
 } from '../../shared/types'
 
 declare global {
   interface Window {
     kestrel: KestrelApi
     api?: {
-      synthesizeSpeech: (text: string) => Promise<Uint8Array | null>
-      startSpeechStream: (requestId: string, text: string) => void
+      synthesizeSpeech: (text: string, options?: SpeechSynthesizeOptions) => Promise<Uint8Array | null>
+      startSpeechStream: (
+        requestId: string,
+        text: string,
+        options?: SpeechSynthesizeOptions
+      ) => void
       cancelSpeechStream: (requestId: string) => void
       onSpeechChunk: (callback: (payload: SpeechChunkPayload) => void) => () => void
       onSpeechStreamDone: (callback: (payload: SpeechStreamDonePayload) => void) => () => void
