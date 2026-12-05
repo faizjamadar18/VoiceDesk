@@ -1,12 +1,23 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import {
+  DEFAULT_AGENT_VOICE_ID,
+  DEFAULT_AGENT_VOICE_SPEED,
+  getAgentVoiceOptionById,
+  normalizeAgentVoiceSpeed
+} from '../shared/agent-voices'
 import { DEFAULT_DICTATION_SETTINGS, normalizeDictationSettings } from '../shared/dictation'
 import {
+  DEFAULT_AGENT_MEMORY_SETTINGS,
   DEFAULT_DICTATION_HOTKEY,
   getDefaultLanguageModel,
   isCloudByokSpeechModelId,
   isLanguageModelProviderId,
   isSpeechModelId,
+  normalizeAgentMemorySettings,
+  normalizeAppearanceTheme,
+  type AgentMemorySettings,
+  type AppearanceTheme,
   type AsrMode,
   type CloudByokSpeechModelId,
   type CloudSpeechModelConfig,
@@ -20,7 +31,8 @@ import {
 import { DEFAULT_GROQ_MODEL } from './assistant/groq'
 import { parseHotkey } from './hotkey'
 
-export type { AsrMode, KestrelSettings }
+export { DEFAULT_AGENT_MEMORY_SETTINGS }
+export type { AgentMemorySettings, AppearanceTheme, AsrMode, KestrelSettings }
 
 export const DEFAULT_SPEECH_SETTINGS: SpeechSettings = {
   activeModelId: null,
@@ -43,9 +55,14 @@ export const DEFAULT_SETTINGS: KestrelSettings = {
   hotkey: 'Control+Alt',
   dictationHotkey: DEFAULT_DICTATION_HOTKEY,
   asrMode: 'nemo',
+  appearanceTheme: 'system',
+  agentVoiceId: DEFAULT_AGENT_VOICE_ID,
+  agentVoiceSpeed: DEFAULT_AGENT_VOICE_SPEED,
+  agentVoiceEnabled: true,
   dictation: DEFAULT_DICTATION_SETTINGS,
   speech: DEFAULT_SPEECH_SETTINGS,
-  languageModel: DEFAULT_LANGUAGE_MODEL_SETTINGS
+  languageModel: DEFAULT_LANGUAGE_MODEL_SETTINGS,
+  agentMemory: DEFAULT_AGENT_MEMORY_SETTINGS
 }
 
 /**
@@ -260,13 +277,24 @@ export class SettingsStore {
         ? raw.dictationHotkey
         : DEFAULT_SETTINGS.dictationHotkey
     const asrMode: AsrMode = raw.asrMode === 'fake' ? 'fake' : DEFAULT_SETTINGS.asrMode
+    const appearanceTheme = normalizeAppearanceTheme(raw.appearanceTheme)
+    const agentVoiceId = getAgentVoiceOptionById(
+      typeof raw.agentVoiceId === 'string' ? raw.agentVoiceId : undefined
+    ).id
+    const agentVoiceSpeed = normalizeAgentVoiceSpeed(raw.agentVoiceSpeed)
+    const agentVoiceEnabled = raw.agentVoiceEnabled !== false
     return {
       hotkey,
       ...(dictationHotkey ? { dictationHotkey } : {}),
       asrMode,
+      appearanceTheme,
+      agentVoiceId,
+      agentVoiceSpeed,
+      agentVoiceEnabled,
       dictation: normalizeDictationSettings(raw.dictation),
       speech: normalizeSpeechSettings(raw.speech),
-      languageModel: normalizeLanguageModelSettings(raw.languageModel)
+      languageModel: normalizeLanguageModelSettings(raw.languageModel),
+      agentMemory: normalizeAgentMemorySettings(raw.agentMemory)
     }
   }
 }
