@@ -6,9 +6,11 @@ import { Screen1Permissions } from './Screen1Permissions'
 import { Screen2AgentKeyTester } from './Screen2AgentKeyTester'
 import { Screen3DictationIntro } from './Screen3DictationIntro'
 import { Screen4DictationKeyTester } from './Screen4DictationKeyTester'
+import { useDocumentThemeOverride } from '../../context/ThemeContext'
 import { useAuth } from '../auth/useAuth'
 
 export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element {
+  useDocumentThemeOverride('light')
   const [currentStep, setCurrentStep] = useState<OnboardingStep>(1)
   const [screenPermissionGranted, setScreenPermissionGranted] = useState(false)
   const [isMuted, setIsMuted] = useState(false)
