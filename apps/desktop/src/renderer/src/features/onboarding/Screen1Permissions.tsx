@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { JSX } from 'react'
+import type { SystemPermissionSnapshot } from '../../../../shared/types'
 import { OnboardingLayout } from './OnboardingLayout'
 import { PermissionCard } from './PermissionCard'
 import { LiquidGlassButton } from './LiquidGlassButton'
@@ -16,14 +17,91 @@ export function Screen1Permissions({
   screenPermissionGranted,
   onGrantScreenPermission
 }: Screen1PermissionsProps): JSX.Element {
+  const [status, setStatus] = useState<SystemPermissionSnapshot | null>(null)
+  const [checkingMicrophone, setCheckingMicrophone] = useState(false)
+  const [checkingAccessibility, setCheckingAccessibility] = useState(false)
   const [checkingScreen, setCheckingScreen] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  const handleAllowScreen = (): void => {
-    setCheckingScreen(true)
-    setTimeout(() => {
-      onGrantScreenPermission()
-      setCheckingScreen(false)
-    }, 200)
+  useEffect(() => {
+    let cancelled = false
+
+    const readStatus = async (): Promise<void> => {
+      const read = window.kestrel?.getSystemPermissions
+      if (typeof read !== 'function') return
+      try {
+        const next = await read()
+        if (cancelled) return
+        setStatus(next)
+        if (next.screen === 'granted') {
+          onGrantScreenPermission()
+        }
+      } catch (error) {
+        console.warn('Failed to read system permissions:', error)
+      }
+    }
+
+    void readStatus()
+    const interval = window.setInterval(() => {
+      void readStatus()
+    }, 2000)
+    const handleFocus = (): void => {
+      void readStatus()
+    }
+    window.addEventListener('focus', handleFocus)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+      window.removeEventListener('focus', handleFocus)
+    }
+  }, [onGrantScreenPermission])
+
+  const microphoneGranted = status ? status.microphone === 'granted' : true
+  const accessibilityGranted = status ? status.accessibility === 'granted' : true
+  const screenGranted = screenPermissionGranted || status?.screen === 'granted'
+  const allGranted = microphoneGranted && accessibilityGranted && screenGranted
+
+  const requestPermission = async (
+    kind: 'microphone' | 'accessibility' | 'screen'
+  ): Promise<void> => {
+    const api = window.kestrel
+    const request =
+      kind === 'microphone'
+        ? api?.requestMicrophonePermission
+        : kind === 'accessibility'
+          ? api?.requestAccessibilityPermission
+          : api?.requestScreenPermission
+
+    if (typeof request !== 'function') {
+      if (kind === 'screen') onGrantScreenPermission()
+      return
+    }
+
+    const setChecking =
+      kind === 'microphone'
+        ? setCheckingMicrophone
+        : kind === 'accessibility'
+          ? setCheckingAccessibility
+          : setCheckingScreen
+    setChecking(true)
+    setErrorMessage(null)
+    try {
+      const result = await request()
+      setStatus(result.status)
+      if (kind === 'screen' && result.granted) {
+        onGrantScreenPermission()
+      }
+      if (!result.granted && result.message) {
+        setErrorMessage(result.message)
+      }
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Could not check permission.'
+      )
+    } finally {
+      setChecking(false)
+    }
   }
 
   return (
