@@ -447,10 +447,71 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   }, [state.mode])
 
   useEffect(() => {
+    if (state.mode !== 'recording') {
+      setHoveredControl(null)
+      clearHandsFreeHint()
+      clearSpaceHint()
+      clearTimeLimitWarning()
+    } else if (state.handsFree) {
+      clearHandsFreeHint()
+    }
+  }, [state.mode, state.handsFree])
+
+  useEffect(() => {
+    void preloadSounds()
+
     const kestrel = window.kestrel
     if (!kestrel) return
 
+    const applyHotkeyFromSettings = (settings: Partial<KestrelSettings> | null | undefined): void => {
+      const configured = settings?.dictationHotkeys?.find((key) => key.trim().length > 0)
+      if (configured) {
+        setPrimaryHotkey(configured)
+      }
+    }
+
+    void kestrel
+      .getSettings?.()
+      ?.then((loaded) => applyHotkeyFromSettings(loaded))
+      .catch(() => undefined)
+
+    const unsubSettings = kestrel.onSettingsChanged?.((nextSettings) => {
+      applyHotkeyFromSettings(nextSettings)
+    })
+
     const unsubState = kestrel.onPillState?.((nextState) => {
+      const wasRecording = lastSoundModeRef.current === 'recording'
+      const isRecordingNext = nextState.mode === 'recording'
+      lastSoundModeRef.current = nextState.mode
+
+      if (!wasRecording && isRecordingNext) {
+        micAudioSentRef.current = false
+        soundGateRef.current = reduceSoundGate(soundGateRef.current, {
+          type: 'recording-state',
+          ownedElsewhere: false,
+          isRecording: true,
+          skipSound: Boolean(nextState.skipSound),
+          soundEligible: true
+        }).state
+      } else if (wasRecording && !isRecordingNext) {
+        micAudioSentRef.current = false
+        const gate = reduceSoundGate(soundGateRef.current, {
+          type: 'recording-state',
+          ownedElsewhere: false,
+          isRecording: false,
+          skipSound: Boolean(nextState.skipSound),
+          soundEligible: true
+        })
+        soundGateRef.current = gate.state
+        if (gate.play === 'toggleOff') {
+          playSound('toggleOff')
+        }
+      }
+
+      if (nextState.mode === 'error') {
+        playSound('error')
+      }
+
       setState(nextState)
     })
 
@@ -460,11 +521,66 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       pushVolume(level)
     })
 
+    const unsubHandsFreeHint = kestrel.onPillHandsFreeHint?.((payload) => {
+      clearHandsFreeHint()
+      setHandsFreeHint(payload)
+      handsFreeHintTimeoutRef.current = setTimeout(() => {
+        handsFreeHintTimeoutRef.current = null
+        setHandsFreeHint(null)
+      }, HANDS_FREE_HINT_DURATION)
+    })
+
+    const unsubSpaceHint = kestrel.onPillSpaceHandsFreeHint?.((payload) => {
+      clearSpaceHint()
+      setSpaceHandsFreeHint(payload)
+      spaceHintTimeoutRef.current = setTimeout(() => {
+        spaceHintTimeoutRef.current = null
+        setSpaceHandsFreeHint(null)
+      }, SPACE_HANDS_FREE_HINT_DURATION)
+    })
+
+    const unsubTimeWarning = kestrel.onPillTimeLimitWarning?.(({ remainingSeconds }) => {
+      clearTimeLimitWarning()
+      playSound('alert')
+      const clamped = Math.max(0, Math.ceil(remainingSeconds))
+      if (clamped <= 0) return
+      const deadline = Date.now() + clamped * 1000
+      setTimeLimitCountdown(clamped)
+      timeLimitIntervalRef.current = setInterval(() => {
+        const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+        if (remaining <= 0) {
+          clearTimeLimitWarning()
+          return
+        }
+        setTimeLimitCountdown(remaining)
+      }, 1000)
+    })
+
+    const unsubAutoEnded = kestrel.onPillAutoEnded?.(() => {
+      clearAutoEnded()
+      playSound('alert')
+      setAutoEndedRunId((id) => id + 1)
+      setShowAutoEnded(true)
+      autoEndedTimeoutRef.current = setTimeout(() => {
+        autoEndedTimeoutRef.current = null
+        setShowAutoEnded(false)
+      }, DICTATION_AUTO_ENDED_DURATION)
+    })
+
     kestrel.notifyPillReady?.()
 
     return () => {
+      unsubSettings?.()
       unsubState?.()
       unsubAudio?.()
+      unsubHandsFreeHint?.()
+      unsubSpaceHint?.()
+      unsubTimeWarning?.()
+      unsubAutoEnded?.()
+      clearHandsFreeHint()
+      clearSpaceHint()
+      clearTimeLimitWarning()
+      clearAutoEnded()
     }
   }, [])
 
