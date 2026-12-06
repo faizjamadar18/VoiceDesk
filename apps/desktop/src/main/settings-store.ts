@@ -58,7 +58,12 @@ export const DEFAULT_LANGUAGE_MODEL_SETTINGS: LanguageModelSettings = {
 
 export const DEFAULT_SETTINGS: KestrelSettings = {
   hotkey: 'Control+Alt',
+  agentHotkeys: ['Control+Alt'],
   dictationHotkey: DEFAULT_DICTATION_HOTKEY,
+  dictationHotkeys: [DEFAULT_DICTATION_HOTKEY],
+  handsFreeHotkey: DEFAULT_HANDS_FREE_HOTKEY,
+  dictationDoubleTapEnabled: true,
+  agentDoubleTapEnabled: true,
   asrMode: 'nemo',
   appearanceTheme: 'system',
   agentVoiceId: DEFAULT_AGENT_VOICE_ID,
@@ -67,7 +72,8 @@ export const DEFAULT_SETTINGS: KestrelSettings = {
   dictation: DEFAULT_DICTATION_SETTINGS,
   speech: DEFAULT_SPEECH_SETTINGS,
   languageModel: DEFAULT_LANGUAGE_MODEL_SETTINGS,
-  agentMemory: DEFAULT_AGENT_MEMORY_SETTINGS
+  agentMemory: DEFAULT_AGENT_MEMORY_SETTINGS,
+  integrationActionPermissions: {}
 }
 
 /**
