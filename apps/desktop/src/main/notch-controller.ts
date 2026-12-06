@@ -122,6 +122,7 @@ interface PendingDecision {
 
 interface ActiveSession {
   id: number
+  handsFree: boolean
   turn: LiveTurn | null
   sampleRate: number
   totalSamples: number
@@ -224,22 +225,37 @@ export class NotchController {
     return this.options.dictationCapture
   }
 
-  async startDictation(): Promise<void> {
-    if (this.disposed) return
-    if (this.session !== null) return
+  async startDictation(options?: { handsFree?: boolean }): Promise<boolean> {
+    if (this.disposed) return false
+    if (this.session !== null) return false
     if (this.options.ensureSpeechReady && !this.options.ensureSpeechReady()) {
       this.showSpeechNotReadyError()
-      return
+      return false
     }
-    await this.options.dictationCoordinator?.start()
+    if (options !== undefined) {
+      await this.options.dictationCoordinator?.start(options)
+    } else {
+      await this.options.dictationCoordinator?.start()
+    }
+    const state = this.options.dictationCoordinator?.getState?.()
+    return state !== undefined ? state !== 'idle' : true
+  }
+
+  enterDictationHandsFree(): void {
+    if (this.disposed) return
+    this.options.dictationCoordinator?.enterHandsFree()
   }
 
   async stopDictation(): Promise<string | null> {
     return (await this.options.dictationCoordinator?.stop()) ?? null
   }
 
-  async cancelDictation(): Promise<void> {
-    await this.options.dictationCoordinator?.cancel()
+  async cancelDictation(options?: { skipSound?: boolean }): Promise<void> {
+    if (options !== undefined) {
+      await this.options.dictationCoordinator?.cancel(options)
+    } else {
+      await this.options.dictationCoordinator?.cancel()
+    }
   }
 
 
