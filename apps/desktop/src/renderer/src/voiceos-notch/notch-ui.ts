@@ -79,7 +79,8 @@ export function deriveNotchPresentation({
       isSynthesizing,
       isSpeaking,
       isDismissing
-    })
+    }),
+    showHandsFreeLock: phase === 'listening' && Boolean(handsFree)
   }
 }
 
