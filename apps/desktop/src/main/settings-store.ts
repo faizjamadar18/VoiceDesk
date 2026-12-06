@@ -577,7 +577,10 @@ export class SettingsStore {
       dictation: normalizeDictationSettings(raw.dictation),
       speech: normalizeSpeechSettings(raw.speech),
       languageModel: normalizeLanguageModelSettings(raw.languageModel),
-      agentMemory: normalizeAgentMemorySettings(raw.agentMemory)
+      agentMemory: normalizeAgentMemorySettings(raw.agentMemory),
+      integrationActionPermissions: normalizeIntegrationActionPermissions(
+        raw.integrationActionPermissions
+      )
     }
   }
 }
