@@ -1398,6 +1398,9 @@ export interface NotchStatePayload {
    * notch pins it as a chip; the agent receives it as edit context.
    */
   selectedText?: string[] | null
+  handsFree?: boolean
+  skipSound?: boolean
+  remainingSeconds?: number | null
   at: number
 }
 
@@ -1417,6 +1420,18 @@ export interface NotchActivity {
 
 export interface NotchStartPayload {
   sessionId: number
+  handsFree?: boolean
+  skipSound?: boolean
+}
+
+export interface NotchStopPayload {
+  handsFree?: boolean
+  skipSound?: boolean
+}
+
+export interface NotchCancelPayload {
+  handsFree?: boolean
+  skipSound?: boolean
 }
 
 export interface NotchAudioPayload {
