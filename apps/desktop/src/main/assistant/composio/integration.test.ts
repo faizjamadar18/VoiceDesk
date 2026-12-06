@@ -184,16 +184,21 @@ function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
 
 const directories: string[] = []
 
-function makeStore(): ComposioKeyStore {
+function makeStore(options: { allowEnvFallback?: boolean } = {}): {
+  store: ComposioKeyStore
+  baseFile: string
+} {
   const directory = mkdtempSync(join(tmpdir(), 'kestrel-composio-int-'))
   directories.push(directory)
-  const store = new ComposioKeyStore(join(directory, 'composio-key.json'), {
+  const baseFile = join(directory, 'composio-key.json')
+  const store = new ComposioKeyStore(baseFile, {
     encrypt: (plain) => Buffer.from(`enc:${plain}`, 'utf8').toString('base64'),
     decrypt: (cipher) =>
-      Buffer.from(cipher, 'base64').toString('utf8').replace(/^enc:/, '')
+      Buffer.from(cipher, 'base64').toString('utf8').replace(/^enc:/, ''),
+    ...options
   })
   store.setAccountId('user-1')
-  return store
+  return { store, baseFile }
 }
 
 interface Harness {
@@ -201,13 +206,15 @@ interface Harness {
   client: FakeComposioClient
   mcp: FakeMcpClient
   store: ComposioKeyStore
+  baseFile: string
   statuses: ComposioStatus[]
 }
 
 function makeHarness(
-  providers: readonly ComposioProviderSpec[] = COMPOSIO_PROVIDERS
+  providers: readonly ComposioProviderSpec[] = COMPOSIO_PROVIDERS,
+  storeOptions: { allowEnvFallback?: boolean } = {}
 ): Harness {
-  const store = makeStore()
+  const { store, baseFile } = makeStore(storeOptions)
   const client = new FakeComposioClient()
   const mcp = new FakeMcpClient()
   const statuses: ComposioStatus[] = []
