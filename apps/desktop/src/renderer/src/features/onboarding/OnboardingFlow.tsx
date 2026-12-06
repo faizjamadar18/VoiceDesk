@@ -75,24 +75,31 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
           <Screen1Permissions
             onNext={() => setCurrentStep(2)}
             screenPermissionGranted={screenPermissionGranted}
-            onGrantScreenPermission={() => setScreenPermissionGranted(true)}
+            onGrantScreenPermission={handleGrantScreenPermission}
           />
         )}
 
         {currentStep === 2 && (
-          <Screen2AgentKeyTester
+          <Screen2LocalModel
             onNext={() => setCurrentStep(3)}
-            onSignOut={signOut}
+            backHandlerRef={modelBackHandlerRef}
           />
         )}
 
         {currentStep === 3 && (
-          <Screen3DictationIntro
+          <Screen2AgentKeyTester
             onNext={() => setCurrentStep(4)}
+            onSignOut={signOut}
           />
         )}
 
         {currentStep === 4 && (
+          <Screen3DictationIntro
+            onNext={() => setCurrentStep(5)}
+          />
+        )}
+
+        {currentStep === 5 && (
           <Screen4DictationKeyTester
             onComplete={handleFinishOnboarding}
             onSignOut={signOut}
@@ -100,58 +107,16 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
         )}
       </div>
 
-      {/* Bottom-left Back button (visible on steps 2, 3, 4) */}
+      {/* Bottom-left Back button (visible on steps 2–5) */}
       {currentStep > 1 && (
         <button
           type="button"
           onClick={handleBack}
-          className="onboarding-back-button onboarding-navigation-back-button fixed bottom-6 left-6 z-[70] cursor-pointer"
+          className="fixed bottom-6 left-6 z-[70] cursor-pointer bg-transparent p-0 text-[10px] font-medium text-gray-500 transition-colors hover:text-gray-900"
         >
           Back
         </button>
       )}
-
-      {/* Bottom-right sound/volume button */}
-      <button
-        type="button"
-        onClick={() => setIsMuted((prev) => !prev)}
-        aria-label={isMuted ? 'Unmute' : 'Mute'}
-        title={isMuted ? 'Unmute' : 'Mute'}
-        className="onboarding-back-button onboarding-navigation-back-button onboarding-music-button fixed bottom-6 right-6 z-[70] cursor-pointer"
-      >
-        {isMuted ? (
-          <svg
-            width="17"
-            height="17"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-            <line x1="23" y1="9" x2="17" y2="15" />
-            <line x1="17" y1="9" x2="23" y2="15" />
-          </svg>
-        ) : (
-          <svg
-            width="17"
-            height="17"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-            <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07" />
-          </svg>
-        )}
-      </button>
     </main>
   )
 }
