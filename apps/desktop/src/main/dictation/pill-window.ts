@@ -228,6 +228,11 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
     if (this.ready) {
       this.send(IPC.pillState, payload)
     }
+    if (this.shouldEnablePointer()) {
+      this.startInteractionPolling()
+    } else {
+      this.clearInteraction()
+    }
   }
 
   setAudioLevel(level: number): void {
@@ -237,11 +242,111 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
     }
   }
 
+  setRegion(region: NotchInteractiveRegion | null): void {
+    this.interactiveRegion = region
+    if (region === null) {
+      this.stopInteractionPolling()
+      this.setInteractive(false)
+      return
+    }
+    if (this.shouldEnablePointer() && this.win.isVisible()) {
+      this.startInteractionPolling()
+      this.syncPointer()
+    }
+  }
+
+  sendHandsFreeHint(payload: HandsFreeHintPayload): void {
+    if (this.ready) this.send(IPC.pillHandsFreeHint, payload)
+  }
+
+  sendSpaceHandsFreeHint(payload: SpaceHandsFreeHintPayload): void {
+    if (this.ready) this.send(IPC.pillSpaceHandsFreeHint, payload)
+  }
+
+  sendTimeLimitWarning(payload: TimeLimitWarningPayload): void {
+    if (this.ready) this.send(IPC.pillTimeLimitWarning, payload)
+  }
+
+  sendAutoEnded(): void {
+    if (this.ready) this.send(IPC.pillAutoEnded)
+  }
+
   dispose(): void {
     this.disposed = true
+    this.stopInteractionPolling()
     screen.removeListener?.('display-metrics-changed', this.onDisplayMetricsChanged)
     screen.removeListener?.('display-added', this.onDisplayMetricsChanged)
     screen.removeListener?.('display-removed', this.onDisplayMetricsChanged)
+  }
+
+  private shouldEnablePointer(): boolean {
+    return (
+      this.lastState?.mode === 'recording' &&
+      this.lastState.handsFree === true &&
+      this.interactiveRegion !== null
+    )
+  }
+
+  private setInteractive(interactive: boolean): void {
+    if (this.disposed || this.win.isDestroyed()) return
+    const next = interactive && this.win.isVisible()
+    if (next === this.interactive) return
+    this.interactive = next
+    if (process.platform === 'win32') {
+      this.win.setIgnoreMouseEvents(!next)
+    } else if (!next) {
+      this.win.setIgnoreMouseEvents(true, { forward: true })
+    } else {
+      this.win.setIgnoreMouseEvents(false)
+    }
+    if (next) {
+      if (typeof this.win.moveTop === 'function') {
+        this.win.moveTop()
+      }
+      if (typeof this.win.setAlwaysOnTop === 'function') {
+        this.win.setAlwaysOnTop(true, 'screen-saver')
+      }
+    }
+  }
+
+  private clearInteraction(): void {
+    this.stopInteractionPolling()
+    this.interactiveRegion = null
+    this.setInteractive(false)
+  }
+
+  private startInteractionPolling(): void {
+    if (this.interactionTimer !== null) return
+    this.interactionTimer = setInterval(() => this.syncPointer(), PILL_INTERACTION_POLL_MS)
+    this.syncPointer()
+  }
+
+  private stopInteractionPolling(): void {
+    if (this.interactionTimer !== null) clearInterval(this.interactionTimer)
+    this.interactionTimer = null
+  }
+
+  private syncPointer(): void {
+    if (
+      this.disposed ||
+      this.win.isDestroyed() ||
+      !this.win.isVisible() ||
+      !this.shouldEnablePointer() ||
+      this.interactiveRegion === null
+    ) {
+      this.setInteractive(false)
+      return
+    }
+    const content: ScreenBounds =
+      typeof this.win.getContentBounds === 'function'
+        ? this.win.getContentBounds()
+        : this.win.getBounds()
+    const isInside = pointInInteractiveRegion(
+      screen.getCursorScreenPoint(),
+      content,
+      this.interactiveRegion
+    )
+    this.setInteractive(isInside)
   }
 
   /**
