@@ -1892,6 +1892,12 @@ export interface KestrelApi {
   disconnectIntegration: (id: IntegrationId) => Promise<IntegrationDisconnectResult>
   refreshIntegrations: () => Promise<IntegrationsStatus>
   onIntegrationsChanged: (callback: (status: IntegrationsStatus) => void) => () => void
+  getIntegrationActionPermissions?: () => Promise<Record<string, boolean>>
+  setIntegrationActionPermission?: (
+    appId: IntegrationId,
+    actionId: string,
+    asksFirst: boolean
+  ) => Promise<Record<string, boolean>>
   listHistory: () => Promise<HistoryRecord[]>
   deleteHistory: (id: string) => Promise<HistoryRecord[]>
   onHistoryChanged: (callback: () => void) => () => void
@@ -1919,6 +1925,13 @@ export interface KestrelApi {
   onPillState?: (callback: (state: PillStatePayload) => void) => () => void
   onPillAudioWave?: (callback: (level: number) => void) => () => void
   notifyPillReady?: () => void
+  stopPillHandsFree?: () => void
+  cancelPillHandsFree?: () => void
+  setPillRegion?: (region: NotchInteractiveRegion | null) => void
+  onPillHandsFreeHint?: (callback: (payload: HandsFreeHintPayload) => void) => () => void
+  onPillSpaceHandsFreeHint?: (callback: (payload: SpaceHandsFreeHintPayload) => void) => () => void
+  onPillTimeLimitWarning?: (callback: (payload: TimeLimitWarningPayload) => void) => () => void
+  onPillAutoEnded?: (callback: () => void) => () => void
   slackFetchMessages: (
     channelId: string,
     threadTs?: string
