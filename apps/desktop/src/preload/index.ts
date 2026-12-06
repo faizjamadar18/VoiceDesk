@@ -154,6 +154,19 @@ const api: KestrelApi = {
     ipcRenderer.invoke(IPC.integrationsRefresh) as Promise<IntegrationsStatus>,
   onIntegrationsChanged: (callback) =>
     subscribe<IntegrationsStatus>(IPC.integrationsChanged, callback),
+  getIntegrationActionPermissions: () =>
+    ipcRenderer.invoke(IPC.integrationsGetActionPermissions) as Promise<Record<string, boolean>>,
+  setIntegrationActionPermission: (
+    appId: IntegrationId,
+    actionId: string,
+    asksFirst: boolean
+  ) =>
+    ipcRenderer.invoke(
+      IPC.integrationsSetActionPermission,
+      appId,
+      actionId,
+      asksFirst
+    ) as Promise<Record<string, boolean>>,
   listHistory: () => ipcRenderer.invoke(IPC.historyList) as Promise<HistoryRecord[]>,
   deleteHistory: (id) => ipcRenderer.invoke(IPC.historyDelete, id) as Promise<HistoryRecord[]>,
   onHistoryChanged: (callback) => subscribeEvent(IPC.historyChanged, callback),
@@ -190,6 +203,16 @@ const api: KestrelApi = {
   onPillState: (callback) => subscribe<PillStatePayload>(IPC.pillState, callback),
   onPillAudioWave: (callback) => subscribe<number>(IPC.pillAudioWave, callback),
   notifyPillReady: () => ipcRenderer.send(IPC.pillReady),
+  stopPillHandsFree: () => ipcRenderer.send(IPC.pillStopHandsFree),
+  cancelPillHandsFree: () => ipcRenderer.send(IPC.pillCancelHandsFree),
+  setPillRegion: (region) => ipcRenderer.send(IPC.pillRegion, region),
+  onPillHandsFreeHint: (callback) =>
+    subscribe<HandsFreeHintPayload>(IPC.pillHandsFreeHint, callback),
+  onPillSpaceHandsFreeHint: (callback) =>
+    subscribe<SpaceHandsFreeHintPayload>(IPC.pillSpaceHandsFreeHint, callback),
+  onPillTimeLimitWarning: (callback) =>
+    subscribe<TimeLimitWarningPayload>(IPC.pillTimeLimitWarning, callback),
+  onPillAutoEnded: (callback) => subscribeEvent(IPC.pillAutoEnded, callback),
   slackFetchMessages: (channelId: string, threadTs?: string) =>
     ipcRenderer.invoke(IPC.slackFetchMessages, channelId, threadTs) as Promise<{
       success: boolean
