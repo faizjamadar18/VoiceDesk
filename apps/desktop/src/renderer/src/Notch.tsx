@@ -975,15 +975,15 @@ export default function Notch(): JSX.Element {
       releaseStream()
     }
 
-    const stopLocalMedia = (): void => {
+    const stopLocalMedia = (options?: { skipSound?: boolean }): void => {
       cancelSpeech(() => setIsSpeaking(false))
       setIsSynthesizing(false)
-      stopCaptureResources()
+      stopCaptureResources(options)
     }
     stopLocalMediaRef.current = stopLocalMedia
 
-    const teardown = (sendEnd: boolean): void => {
-      stopLocalMedia()
+    const teardown = (sendEnd: boolean, options?: { skipSound?: boolean }): void => {
+      stopLocalMedia(options)
 
       if (sendEnd) window.kestrel?.sendNotchAudioEnd()
     }
@@ -1116,32 +1116,34 @@ export default function Notch(): JSX.Element {
       applySettings(next)
     })
 
-    const offStart = api.onNotchStart(({ sessionId }) => {
+    const offStart = api.onNotchStart(({ sessionId, handsFree: startHandsFree, skipSound }) => {
       dismissAnimator.cancel()
       setIsDismissing(false)
       setIsEditingText(false)
       setTypedDraft('')
       window.kestrel?.setNotchFocusable(false)
-      teardown(false)
+      teardown(false, { skipSound: true })
       sessionRef.current = sessionId
       setSessionKey((key) => key + 1)
       setPhase('listening')
+      setHandsFree(Boolean(startHandsFree))
       resetContent()
       setSelectedText([])
       micAudioSentRef.current = false
       errorSoundRef.current = false
       completionSoundRef.current = false
-      armSoundGate()
-      startCountdown()
+      armSoundGate(Boolean(skipSound))
       void startCapture(sessionId)
     })
 
-    const offStop = api.onNotchStop(() => {
-      teardown(true)
+    const offStop = api.onNotchStop((payload) => {
+      setHandsFree(false)
+      teardown(true, { skipSound: Boolean(payload?.skipSound) })
     })
 
-    const offCancel = api.onNotchCancel(() => {
-      teardown(false)
+    const offCancel = api.onNotchCancel((payload) => {
+      setHandsFree(false)
+      teardown(false, { skipSound: Boolean(payload?.skipSound) })
       if (!dismissAnimator.isActive()) {
         resetContent()
       }
