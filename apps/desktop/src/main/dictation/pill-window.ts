@@ -472,9 +472,28 @@ export class PillWindowController {
     }, ERROR_AUTO_HIDE_MS)
   }
 
-  cancel(): void {
+  showHandsFreeHint(payload: HandsFreeHintPayload): void {
+    this.presenter.sendHandsFreeHint?.(payload)
+  }
+
+  showSpaceHandsFreeHint(payload: SpaceHandsFreeHintPayload): void {
+    this.presenter.sendSpaceHandsFreeHint?.(payload)
+  }
+
+  showTimeLimitWarning(remainingSeconds: number): void {
+    this.presenter.sendTimeLimitWarning?.({ remainingSeconds })
+  }
+
+  showAutoEnded(): void {
+    this.presenter.sendAutoEnded?.()
+  }
+
+  cancel(options?: { skipSound?: boolean }): void {
     this.clearAutoHide()
-    this.state = { mode: 'idle' }
+    this.state = {
+      mode: 'idle',
+      ...(options?.skipSound !== undefined ? { skipSound: options.skipSound } : {})
+    }
     this.presenter.hide()
     this.presenter.update(this.state)
   }
