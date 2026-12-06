@@ -667,61 +667,43 @@ describe('AppsPage floating toasts', () => {
     )
   })
 
-  it('shows success toast when Composio API key is saved and keeps invalid-key errors inline', async () => {
+  it('allows opening setup from Connect Composio banner, saves key with success toast, and supports disconnecting key', async () => {
     const noKeyStatus: IntegrationsStatus = { ...MOCK_STATUS, hasKey: false, keySource: null }
-    const setIntegrationsKey = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ...MOCK_STATUS,
-        hasKey: true,
-        error: 'Consumer key rejected'
-      })
-      .mockResolvedValueOnce({
-        ...MOCK_STATUS,
-        hasKey: true,
-        error: null
-      })
+    const readyStatus: IntegrationsStatus = { ...MOCK_STATUS, hasKey: true, keySource: 'stored', error: null }
+    const setIntegrationsKey = vi.fn().mockResolvedValueOnce(readyStatus)
+    const clearIntegrationsKey = vi.fn().mockResolvedValueOnce(noKeyStatus)
 
     ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel = {
       getIntegrationsStatus: vi.fn(async () => noKeyStatus),
       onIntegrationsChanged: vi.fn(() => () => {}),
       setIntegrationsKey,
-      refreshIntegrations: vi.fn(async () => MOCK_STATUS)
+      clearIntegrationsKey,
+      refreshIntegrations: vi.fn(async () => readyStatus)
     }
 
     const body = await renderAppsWithToast()
 
-    const keyInput = findNode(container, (n) => getAttr(n, 'id') === 'composio-key-input')!
-    const saveBtn = findNode(
+    // Even if initial status had an error from a stale stored key, no initial red error box appears on the page
+    const bannerBtn = findNode(
       container,
-      (n) => isTag(n, 'button') && getNodeText(n) === 'Save key'
+      (n) => isTag(n, 'button') && getNodeText(n) === 'Connect Composio'
+    )!
+    expect(bannerBtn).not.toBeNull()
+
+    await clickNode(bannerBtn)
+    const modal = findNode(body, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(modal).not.toBeNull()
+
+    const keyInput = findNode(modal, (n) => getAttr(n, 'id') === 'composio-key-input')!
+    const saveBtn = findNode(
+      modal,
+      (n) => isTag(n, 'button') && getNodeText(n).startsWith('Save')
     )!
 
-    // First attempt: invalid key -> inline error stays, no saved toast
     await act(async () => {
       const props = getProps(keyInput)
       ;(props?.onChange as (e: { target: { value: string } }) => void)({
-        target: { value: 'ck_bad' }
-      })
-    })
-    await clickNode(saveBtn)
-    await act(async () => {
-      await Promise.resolve()
-    })
-
-    const inlineError = findNode(
-      container,
-      (n) => hasClass(n, 'composio-key-card-error') && getAttr(n, 'role') === 'alert'
-    )
-    expect(inlineError).not.toBeNull()
-    expect(getNodeText(inlineError)).toBe('Consumer key rejected')
-    expect(findAllNodes(body, (n) => hasClass(n, 'toast'))).toHaveLength(0)
-
-    // Second attempt: valid key -> toast shown (2000ms)
-    await act(async () => {
-      const props = getProps(keyInput)
-      ;(props?.onChange as (e: { target: { value: string } }) => void)({
-        target: { value: 'ak_valid_123' }
+        target: { value: 'valid_project_key' }
       })
     })
     await clickNode(saveBtn)
@@ -733,7 +715,450 @@ describe('AppsPage floating toasts', () => {
     expect(toast).not.toBeNull()
     expect(hasClass(toast!, 'toast-success')).toBe(true)
     expect(getNodeText(findNode(toast!, (n) => hasClass(n, 'toast-message')))).toBe(
-      'Composio API key saved'
+      'Composio connected'
+    )
+
+    // Header/status now shows Manage button allowing disconnect
+    const manageBtn = findNode(
+      container,
+      (n) => isTag(n, 'button') && getNodeText(n) === 'Manage'
+    )!
+    expect(manageBtn).not.toBeNull()
+    await clickNode(manageBtn)
+
+    const manageModal = findNode(body, (n) => getAttr(n, 'role') === 'dialog')!
+    const disconnectBtn = findNode(
+      manageModal,
+      (n) => isTag(n, 'button') && getNodeText(n) === 'Disconnect'
+    )!
+    await clickNode(disconnectBtn)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(clearIntegrationsKey).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides initial red error alert and shows Setup state when initial status carries a stale stored key error', async () => {
+    const staleBrokenStatus: IntegrationsStatus = {
+      ...MOCK_STATUS,
+      hasKey: true,
+      keySource: 'stored',
+      error:
+        'That looks like a Composio consumer key rather than a Project API key. In Composio Dashboard, open Settings → Project Settings → API Keys and copy your Project API key.'
+    }
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel = {
+      getIntegrationsStatus: vi.fn(async () => staleBrokenStatus),
+      onIntegrationsChanged: vi.fn(() => () => {}),
+      refreshIntegrations: vi.fn(async () => staleBrokenStatus)
+    }
+
+    await renderAppsWithToast()
+
+    expect(
+      findNode(
+        container,
+        (n) => hasClass(n, 'composio-key-card-error') || hasClass(n, 'ai-error-container')
+      )
+    ).toBeNull()
+    const text = getNodeText(container)
+    expect(text).not.toContain('Fix your Composio key')
+    expect(text).not.toContain('ak_')
+    expect(text).not.toContain('ck_')
+    expect(
+      findNode(container, (n) => isTag(n, 'button') && getNodeText(n) === 'Connect Composio')
+    ).not.toBeNull()
+    const slackRow = findRowByAppName(container, 'Slack')
+    expect(findNode(slackRow, (n) => isTag(n, 'button') && getNodeText(n) === 'Setup')).not.toBeNull()
+  })
+})
+
+function findActionRow(modalRoot: MockDomNode, actionTitle: string): MockDomNode | null {
+  const rows = findAllNodes(modalRoot, (n) => hasClass(n, 'app-action-row'))
+  return (
+    rows.find((row) => {
+      const title = findNode(row, (n) => hasClass(n, 'app-action-title'))
+      return getNodeText(title) === actionTitle
+    }) ?? null
+  )
+}
+
+function findActionPill(modalRoot: MockDomNode, actionTitle: string): MockDomNode | null {
+  const row = findActionRow(modalRoot, actionTitle)
+  if (!row) return null
+  return findNode(row, (n) => isTag(n, 'button') && hasClass(n, 'app-action-pill'))
+}
+
+describe('APP_ACTIONS_CATALOG & integration action contract', () => {
+  it('aligns wired integration catalogs with INTEGRATION_ACTIONS and removes unsupported/orphan entries', () => {
+    expect('canvas' in APP_ACTIONS_CATALOG).toBe(false)
+    expect('obsidian' in APP_ACTIONS_CATALOG).toBe(false)
+    expect(getAppActions('canvas')).toEqual([])
+    expect(getAppActions('obsidian')).toEqual([])
+
+    const expectedCounts: Record<keyof typeof INTEGRATION_ACTIONS, number> = {
+      slack: 5,
+      gmail: 4,
+      googlecalendar: 4,
+      googlesuper: 4,
+      notion: 3
+    }
+
+    for (const [appId, expectedCount] of Object.entries(expectedCounts) as Array<
+      [keyof typeof INTEGRATION_ACTIONS, number]
+    >) {
+      const canonical = INTEGRATION_ACTIONS[appId]
+      const catalogItems = APP_ACTIONS_CATALOG[appId]
+      const resolvedItems = getAppActions(appId)
+
+      expect(catalogItems).toHaveLength(expectedCount)
+      expect(resolvedItems).toHaveLength(expectedCount)
+      expect(resolvedItems.map((item) => item.id)).toEqual(canonical.map((item) => item.id))
+
+      for (const expectedAction of canonical) {
+        const catalogEntry = catalogItems.find((entry) => entry.id === expectedAction.id)
+        const resolvedEntry = resolvedItems.find((entry) => entry.id === expectedAction.id)
+
+        expect(catalogEntry).toBeDefined()
+        expect(resolvedEntry).toBeDefined()
+        expect(Boolean(catalogEntry?.confirmable)).toBe(expectedAction.confirmable)
+        expect(Boolean(resolvedEntry?.confirmable)).toBe(expectedAction.confirmable)
+        expect(Boolean(catalogEntry?.pinned)).toBe(expectedAction.pinned)
+        expect(Boolean(resolvedEntry?.pinned)).toBe(expectedAction.pinned)
+        if (expectedAction.confirmable) {
+          expect(resolvedEntry?.asksFirst).toBe(true)
+        } else {
+          expect(resolvedEntry?.asksFirst).toBeUndefined()
+        }
+      }
+    }
+
+    const gmailReply = getAppActions('gmail').find((item) => item.id === 'reply')
+    expect(gmailReply).toMatchObject({
+      id: 'reply',
+      name: 'Draft a reply',
+      description: 'Draft a reply to an existing email for you to review and copy.',
+      confirmable: false
+    })
+
+    const gmailDraft = getAppActions('gmail').find((item) => item.id === 'draft')
+    expect(gmailDraft).toMatchObject({
+      id: 'draft',
+      description: 'Save an email draft without sending it.',
+      confirmable: true,
+      asksFirst: true
+    })
+
+    const calendarDelete = getAppActions('googlecalendar').find((item) => item.id === 'delete')
+    expect(calendarDelete).toMatchObject({
+      id: 'delete',
+      confirmable: true,
+      asksFirst: true,
+      pinned: true
+    })
+
+    const driveDelete = getAppActions('googlesuper').find((item) => item.id === 'drive-delete')
+    expect(driveDelete).toMatchObject({
+      id: 'drive-delete',
+      confirmable: true,
+      asksFirst: true,
+      pinned: true
+    })
+  })
+})
+
+describe('AppDetailModal action permissions', () => {
+  let container: MockDomNode
+  let root: Root
+
+  beforeEach(() => {
+    const doc = minDocument as unknown as {
+      body: MockDomNode & { appendChild: (n: MockDomNode) => void; removeChild: (n: MockDomNode) => void }
+      createElement: (tag: string) => MockDomNode
+    }
+    container = doc.createElement('div')
+    doc.body.appendChild(container)
+    root = createRoot(container as unknown as HTMLElement)
+  })
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount()
+    })
+    const doc = minDocument as unknown as {
+      body: MockDomNode & { removeChild: (n: MockDomNode) => void }
+    }
+    while (doc.body.childNodes && doc.body.childNodes.length > 0) {
+      doc.body.removeChild(doc.body.childNodes[0])
+    }
+  })
+
+  it('initializes pills from actionPermissions, hides pills for non-confirmable actions, and calls onToggleActionPermission', async () => {
+    const onToggleActionPermission = vi.fn()
+    const gmail = INITIAL_APPS.find((entry) => entry.id === 'gmail')!
+
+    await act(async () => {
+      root.render(
+        createElement(AppDetailModal, {
+          app: gmail,
+          onClose: () => {},
+          actionPermissions: {
+            'gmail:send': false,
+            'gmail:draft': true
+          },
+          onToggleActionPermission,
+          portal: false
+        })
+      )
+    })
+
+    const sendPill = findActionPill(container, 'Send an email')
+    const draftPill = findActionPill(container, 'Draft an email')
+    const replyRow = findActionRow(container, 'Draft a reply')
+    const replyPill = findActionPill(container, 'Draft a reply')
+    const readPill = findActionPill(container, 'Read and search mail')
+
+    expect(sendPill).not.toBeNull()
+    expect(getNodeText(sendPill)).toBe("Don't ask")
+    expect(getAttr(sendPill!, 'aria-pressed')).toBe('false')
+    expect(isDisabled(sendPill!)).toBe(false)
+
+    expect(draftPill).not.toBeNull()
+    expect(getNodeText(draftPill)).toBe('Ask permission')
+    expect(getAttr(draftPill!, 'aria-pressed')).toBe('true')
+
+    expect(replyRow).not.toBeNull()
+    expect(replyPill).toBeNull()
+    expect(readPill).toBeNull()
+
+    await clickNode(sendPill!)
+    expect(onToggleActionPermission).toHaveBeenCalledWith('gmail', 'send', true)
+    expect(getNodeText(findActionPill(container, 'Send an email'))).toBe('Ask permission')
+  })
+
+  it('keeps pinned destructive delete actions locked and ignores clicks even with stale false overrides', async () => {
+    const onToggleActionPermission = vi.fn()
+    const calendar = INITIAL_APPS.find((entry) => entry.id === 'googlecalendar')!
+    const drive = INITIAL_APPS.find((entry) => entry.id === 'googlesuper')!
+
+    await act(async () => {
+      root.render(
+        createElement(AppDetailModal, {
+          app: calendar,
+          onClose: () => {},
+          actionPermissions: { 'googlecalendar:delete': false },
+          onToggleActionPermission,
+          portal: false
+        })
+      )
+    })
+
+    const calDeletePill = findActionPill(container, 'Delete an event')
+    expect(calDeletePill).not.toBeNull()
+    expect(isDisabled(calDeletePill!)).toBe(true)
+    expect(hasClass(calDeletePill!, 'app-action-pill--locked')).toBe(true)
+    expect(getAttr(calDeletePill!, 'title')).toBe(
+      'Always asks permission for destructive actions'
+    )
+    expect(getAttr(calDeletePill!, 'aria-pressed')).toBe('true')
+    expect(getNodeText(calDeletePill)).toBe('Ask permission')
+
+    await clickNode(calDeletePill!)
+    expect(onToggleActionPermission).not.toHaveBeenCalled()
+    expect(getNodeText(findActionPill(container, 'Delete an event'))).toBe('Ask permission')
+
+    await act(async () => {
+      root.render(
+        createElement(AppDetailModal, {
+          app: drive,
+          onClose: () => {},
+          actionPermissions: { 'googlesuper:drive-delete': false },
+          onToggleActionPermission,
+          portal: false
+        })
+      )
+    })
+
+    const driveDeletePill = findActionPill(container, 'Delete a file or folder')
+    expect(driveDeletePill).not.toBeNull()
+    expect(isDisabled(driveDeletePill!)).toBe(true)
+    expect(hasClass(driveDeletePill!, 'app-action-pill--locked')).toBe(true)
+    expect(getAttr(driveDeletePill!, 'title')).toBe(
+      'Always asks permission for destructive actions'
+    )
+    expect(getAttr(driveDeletePill!, 'aria-pressed')).toBe('true')
+    expect(getNodeText(driveDeletePill)).toBe('Ask permission')
+
+    await clickNode(driveDeletePill!)
+    expect(onToggleActionPermission).not.toHaveBeenCalled()
+  })
+
+  it('still toggles confirmable pills locally in standalone mode without actionPermissions', async () => {
+    const slack = INITIAL_APPS.find((entry) => entry.id === 'slack')!
+
+    await act(async () => {
+      root.render(
+        createElement(AppDetailModal, {
+          app: slack,
+          onClose: () => {},
+          portal: false
+        })
+      )
+    })
+
+    const sendPill = findActionPill(container, 'Send a message')!
+    expect(getNodeText(sendPill)).toBe('Ask permission')
+    await clickNode(sendPill)
+    expect(getNodeText(findActionPill(container, 'Send a message'))).toBe("Don't ask")
+  })
+})
+
+describe('AppsPage action permission persistence', () => {
+  let container: MockDomNode
+  let root: Root
+
+  beforeEach(() => {
+    const doc = minDocument as unknown as {
+      body: MockDomNode & { appendChild: (n: MockDomNode) => void; removeChild: (n: MockDomNode) => void }
+      createElement: (tag: string) => MockDomNode
+    }
+    container = doc.createElement('div')
+    doc.body.appendChild(container)
+    root = createRoot(container as unknown as HTMLElement)
+  })
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount()
+    })
+    const doc = minDocument as unknown as {
+      body: MockDomNode & { removeChild: (n: MockDomNode) => void }
+    }
+    while (doc.body.childNodes && doc.body.childNodes.length > 0) {
+      doc.body.removeChild(doc.body.childNodes[0])
+    }
+    delete (globalThis.window as unknown as { kestrel?: unknown }).kestrel
+  })
+
+  async function renderPage(): Promise<MockDomNode> {
+    await act(async () => {
+      root.render(createElement(ToastProvider, { portal: false, children: createElement(AppsPage) }))
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    return (minDocument as unknown as { body: MockDomNode }).body
+  }
+
+  it('loads persisted permissions on mount, persists toggles, keeps state across modal reopen, and syncs live on onSettingsChanged', async () => {
+    let settingsChangedListener: ((settings: KestrelSettings) => void) | undefined
+    const getIntegrationActionPermissions = vi.fn(async () => ({ 'gmail:send': false }))
+    const setIntegrationActionPermission = vi.fn(
+      async (_appId, actionId, asksFirst) => ({
+        'gmail:send': false,
+        [`gmail:${actionId}`]: asksFirst
+      })
+    )
+    const onSettingsChanged = vi.fn((cb: (settings: KestrelSettings) => void) => {
+      settingsChangedListener = cb
+      return () => {
+        settingsChangedListener = undefined
+      }
+    })
+
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel = {
+      getIntegrationsStatus: vi.fn(async () => MOCK_STATUS),
+      onIntegrationsChanged: vi.fn(() => () => {}),
+      refreshIntegrations: vi.fn(async () => MOCK_STATUS),
+      getIntegrationActionPermissions,
+      setIntegrationActionPermission,
+      onSettingsChanged
+    }
+
+    const body = await renderPage()
+    expect(getIntegrationActionPermissions).toHaveBeenCalledTimes(1)
+
+    // Open Gmail modal -> Send an email starts as "Don't ask"
+    await clickNode(findRowByAppName(container, 'Gmail'))
+    let modal = findNode(body, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(modal).not.toBeNull()
+    expect(getNodeText(findActionPill(modal, 'Send an email'))).toBe("Don't ask")
+    expect(getNodeText(findActionPill(modal, 'Draft an email'))).toBe('Ask permission')
+
+    // Toggle Draft an email -> calls backend and updates to "Don't ask"
+    await clickNode(findActionPill(modal, 'Draft an email')!)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(setIntegrationActionPermission).toHaveBeenCalledWith('gmail', 'draft', false)
+    expect(getNodeText(findActionPill(modal, 'Draft an email'))).toBe("Don't ask")
+
+    // Close and reopen Gmail modal -> persisted "Don't ask" state stays intact
+    await clickNode(findNode(modal, (n) => hasClass(n, 'app-detail-close'))!)
+    expect(findNode(body, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+
+    await clickNode(findRowByAppName(container, 'Gmail'))
+    modal = findNode(body, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(getNodeText(findActionPill(modal, 'Send an email'))).toBe("Don't ask")
+    expect(getNodeText(findActionPill(modal, 'Draft an email'))).toBe("Don't ask")
+
+    // Live account switch / external settings change updates open modal immediately
+    await act(async () => {
+      settingsChangedListener?.({
+        hotkey: 'Alt+Space',
+        asrMode: 'nemo',
+        dictation: {} as KestrelSettings['dictation'],
+        speech: {} as KestrelSettings['speech'],
+        languageModel: {} as KestrelSettings['languageModel'],
+        agentMemory: {} as KestrelSettings['agentMemory'],
+        integrationActionPermissions: {
+          'gmail:send': true,
+          'slack:send': false
+        }
+      })
+    })
+    expect(getNodeText(findActionPill(modal, 'Send an email'))).toBe('Ask permission')
+    expect(getNodeText(findActionPill(modal, 'Draft an email'))).toBe('Ask permission')
+
+    // Close Gmail and open Slack -> Slack reflects updated integrationActionPermissions
+    await clickNode(findNode(modal, (n) => hasClass(n, 'app-detail-close'))!)
+    await clickNode(findRowByAppName(container, 'Slack'))
+    const slackModal = findNode(body, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(getNodeText(findActionPill(slackModal, 'Send a message'))).toBe("Don't ask")
+  })
+
+  it('reverts optimistic toggle and shows an error toast if setIntegrationActionPermission fails', async () => {
+    const setIntegrationActionPermission = vi.fn(async () => {
+      throw new Error('Could not save permission')
+    })
+
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel = {
+      getIntegrationsStatus: vi.fn(async () => MOCK_STATUS),
+      onIntegrationsChanged: vi.fn(() => () => {}),
+      refreshIntegrations: vi.fn(async () => MOCK_STATUS),
+      getIntegrationActionPermissions: vi.fn(async () => ({})),
+      setIntegrationActionPermission,
+      onSettingsChanged: vi.fn(() => () => {})
+    }
+
+    const body = await renderPage()
+    await clickNode(findRowByAppName(container, 'Gmail'))
+    const modal = findNode(body, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(getNodeText(findActionPill(modal, 'Send an email'))).toBe('Ask permission')
+
+    await clickNode(findActionPill(modal, 'Send an email')!)
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(setIntegrationActionPermission).toHaveBeenCalledWith('gmail', 'send', false)
+    expect(getNodeText(findActionPill(modal, 'Send an email'))).toBe('Ask permission')
+
+    const toast = findNode(body, (n) => hasClass(n, 'toast'))
+    expect(toast).not.toBeNull()
+    expect(hasClass(toast!, 'toast-error')).toBe(true)
+    expect(getNodeText(findNode(toast!, (n) => hasClass(n, 'toast-message')))).toBe(
+      'Could not save permission'
     )
   })
 })
