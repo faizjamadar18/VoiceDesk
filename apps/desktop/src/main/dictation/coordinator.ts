@@ -381,14 +381,18 @@ export class DictationCoordinator {
           ...(dictionary ? { dictionary } : {}),
           ...(settings ? { replacements: settings.replacementEntries } : {})
         })
+        if (generation !== this.sessionGeneration) return null
         if (candidate && candidate.trim()) {
           draft = candidate
           polishedBy = 'llm'
         }
       } catch {
+        if (generation !== this.sessionGeneration) return null
         // Keep the raw transcript; the rule layer still runs.
       }
     }
+
+    if (generation !== this.sessionGeneration) return null
 
     const ruleOptions: PolishOptions = {
       ...this.polishOptions,
@@ -418,10 +422,12 @@ export class DictationCoordinator {
       if (polished) {
         await this.pasteService.paste(polished)
       }
+      if (generation !== this.sessionGeneration) return null
       this.session.dispatch({ type: 'paste-success' })
       this.onStateChange?.(this.session.state)
       this.pillController?.showSuccess()
     } catch (err) {
+      if (generation !== this.sessionGeneration) return null
       const error = err instanceof Error ? err : new Error(String(err))
       this.releaseFailure(error)
       this.onError?.(error)
