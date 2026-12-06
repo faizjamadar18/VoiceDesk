@@ -801,8 +801,10 @@ export default function Notch(): JSX.Element {
   const [typedDraft, setTypedDraft] = useState('')
   const isEditingTextRef = useRef(false)
   isEditingTextRef.current = isEditingText
-  const stopLocalMediaRef = useRef<(() => void) | null>(null)
+  const stopLocalMediaRef = useRef<((options?: { skipSound?: boolean }) => void) | null>(null)
   const cancelEditRef = useRef<(() => void) | null>(null)
+  const phaseRef = useRef<NotchPhase>('listening')
+  phaseRef.current = phase
 
   const streamRef = useRef<MediaStream | null>(null)
   const contextRef = useRef<AudioContext | null>(null)
@@ -880,32 +882,31 @@ export default function Notch(): JSX.Element {
 
     /* ---- Sound gate (bundle 246798-246824): arm on the recording edge, play
        the open chirp on the first real mic frame, the close chirp on stop. ---- */
-    const armSoundGate = (): void => {
+    const armSoundGate = (skipSound = false): void => {
       soundGateRef.current = reduceSoundGate(soundGateRef.current, {
         type: 'recording-state',
         ownedElsewhere: false,
         isRecording: true,
-        skipSound: false,
+        skipSound,
         soundEligible: true
       }).state
     }
 
-    const endSoundGate = (): void => {
+    const endSoundGate = (skipSound = false): void => {
       const outcome = reduceSoundGate(soundGateRef.current, {
         type: 'recording-state',
         ownedElsewhere: false,
         isRecording: false,
-        skipSound: false,
+        skipSound,
         soundEligible: true
       })
       soundGateRef.current = outcome.state
       if (outcome.play === 'toggleOff') playSound('toggleOff')
     }
 
-    /* ---- Recording time limit: VoiceOS shows a countdown and sounds the
-       `alert` chirp during the final minute before the cap (bundle
-       263742-263833, 267966). The cap itself lives in the main process; the
-       renderer mirrors it to drive the same warning affordance. ---- */
+    /* ---- Recording time limit: main-process shortcut engine owns the 20-minute
+       cap and emits `onNotchTimeLimitWarning` + `onNotchAutoEnded`. We drive the
+       final-minute countdown and `alert` chirp from those events. ---- */
     const clearCountdown = (): void => {
       if (countdownRef.current !== null) {
         clearInterval(countdownRef.current)
