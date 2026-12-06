@@ -4302,78 +4302,6 @@ html:not(.dark) .agent-md-strong,
 }
 
 /* Light mode overrides for settings, cards, and dashboard shell */
-html:not(.dark) .settings-modal,
-.light .settings-modal {
-  background: #f5f5f5;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  box-shadow: 0 24px 64px -20px rgba(0, 0, 0, 0.2);
-}
-
-html:not(.dark) .settings-sidebar,
-.light .settings-sidebar {
-  background: rgba(0, 0, 0, 0.02);
-  border-right: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-html:not(.dark) .settings-sidebar-title,
-.light .settings-sidebar-title {
-  color: #111827;
-}
-
-html:not(.dark) .settings-nav-item,
-.light .settings-nav-item {
-  color: rgba(0, 0, 0, 0.5);
-}
-
-html:not(.dark) .settings-nav-item:hover,
-.light .settings-nav-item:hover {
-  background: rgba(0, 0, 0, 0.04);
-  color: rgba(0, 0, 0, 0.7);
-}
-
-html:not(.dark) .settings-nav-item--active,
-.light .settings-nav-item--active {
-  background: linear-gradient(
-    -75deg,
-    rgba(230, 245, 255, 0.08),
-    rgba(255, 255, 255, 0.2),
-    rgba(230, 245, 255, 0.08)
-  );
-  border: 1px solid transparent;
-  box-shadow:
-    inset 0 2px 2px 0 rgba(0, 0, 0, 0.05),
-    inset 0 -2px 2px 0 rgba(255, 255, 255, 0.5),
-    0 4px 2px -2px rgba(30, 30, 30, 0.15),
-    inset 0 0 1.6px 4px rgba(210, 235, 255, 0.2);
-  color: rgba(0, 0, 0, 0.9);
-}
-
-html:not(.dark) .settings-content-wrapper,
-.light .settings-content-wrapper {
-  background: #f5f5f5;
-}
-
-html:not(.dark) .settings-top-bar,
-.light .settings-top-bar {
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-html:not(.dark) .settings-top-title,
-.light .settings-top-title {
-  color: #111827;
-}
-
-html:not(.dark) .settings-close-btn,
-.light .settings-close-btn {
-  color: rgba(0, 0, 0, 0.45);
-}
-
-html:not(.dark) .modal-close-btn:hover,
-.light .modal-close-btn:hover {
-  background: rgba(0, 0, 0, 0.06);
-  color: #000000;
-}
-
 html:not(.dark) .voiceos-card,
 .light .voiceos-card {
   background: linear-gradient(165deg, rgb(252, 252, 252), rgb(248, 248, 248));
@@ -5599,53 +5527,6 @@ html:not(.dark) .profile-drawer-item:hover .profile-drawer-item-icon,
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-.settings-key-tile {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 35px;
-  height: 35px;
-  padding: 2px 8px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 4px rgba(0, 0, 0, 0.25);
-  user-select: none;
-}
-
-.settings-key-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.95);
-  line-height: 1.1;
-}
-
-.settings-key-sublabel {
-  font-size: 8px;
-  font-weight: 400;
-  color: rgba(255, 255, 255, 0.45);
-  margin-top: 1px;
-  line-height: 1;
-}
-
-html:not(.dark) .settings-key-tile,
-.light .settings-key-tile {
-  background: #ffffff;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  box-shadow: inset 0 1px 0 #ffffff, 0 2px 4px rgba(0, 0, 0, 0.08);
-}
-
-html:not(.dark) .settings-key-label,
-.light .settings-key-label {
-  color: #111827;
-}
-
-html:not(.dark) .settings-key-sublabel,
-.light .settings-key-sublabel {
-  color: rgba(0, 0, 0, 0.5);
 }
 
 /* Appearance Preview Tiles */
