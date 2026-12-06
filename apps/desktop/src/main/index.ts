@@ -607,29 +607,24 @@ async function captureHighlightedText(): Promise<void> {
   }
 }
 
-async function ensureKeyHook(): Promise<boolean> {
-  stopKeyHook()
+async function ensureUnifiedKeyHook(): Promise<boolean> {
   hookError = null
-
-  const chord = parseHotkey(settings.hotkey)
-  if (!chord) {
-    hookError = `The shortcut "${settings.hotkey}" is not valid.`
+  if (unifiedKeyHook !== null) {
+    syncShortcutEngineConfig()
     broadcastState()
-    return false
+    return true
   }
 
   try {
-    keyHook = await startKeyHook(
-      chord,
+    unifiedKeyHook = await startUnifiedKeyHook(
       {
-        onPress: () => {
-          pushToTalk?.press()
-          void captureHighlightedText()
+        onKeyEvent: (event) => {
+          if (!shortcutCaptureEnabled) {
+            shortcutEngine?.handleKeyEvent(event)
+          }
         },
-        onRelease: () => pushToTalk?.release(),
-        onCancel: () => pushToTalk?.cancel(),
-        onEscape: () => notchController?.requestEscapeDismiss(),
         onMouseDown: () => {
+          if (shortcutCaptureEnabled) return
           const cursor = screen.getCursorScreenPoint()
           const insideNotch = notchPresenter?.isPointInside(cursor.x, cursor.y) ?? false
           const insideSidebar = sidebarWindow?.isPointInside(cursor.x, cursor.y) ?? false
@@ -646,68 +641,128 @@ async function ensureKeyHook(): Promise<boolean> {
       { isEventSuppressed: () => selectionCapture.isInjecting() }
     )
     hookError = null
-    console.log(`[hotkey] hook started for ${formatHotkey(chord)}`)
+    syncShortcutEngineConfig()
+    console.log(
+      `[hotkey] unified hook started (agent=[${resolveAgentHotkeys(settings).join(', ')}], dictation=[${resolveDictationHotkeys(settings).join(', ')}], handsFree=${resolveHandsFreeHotkey(settings)})`
+    )
   } catch (error) {
-    keyHook = null
+    unifiedKeyHook = null
     hookError = error instanceof Error ? error.message : String(error)
-    console.error('[hotkey] hook failed', hookError)
+    console.error('[hotkey] unified hook failed', hookError)
   }
 
   broadcastState()
-  return keyHook !== null
+  return unifiedKeyHook !== null
 }
 
 /**
- * Register and apply a shortcut. Registration is attempted before the old
- * chord is released, so a conflict leaves the current shortcut intact.
- * Returns a user-facing error when Windows refuses the chord.
+ * Apply Agent Mode, Dictation Mode, and hands-free shortcut changes together as one
+ * transaction, rolling back globalShortcut, hooks, and settings on any failure.
  */
-async function applyHotkey(nextHotkey: string): Promise<{ ok: boolean; error: string | null }> {
-  if (hotkeyChanging) return { ok: false, error: 'The shortcut is already being changed.' }
-
-  const chord = parseHotkey(nextHotkey)
-  if (!chord) {
-    return {
-      ok: false,
-      error: 'Use a key combination, for example Control+Alt or Alt+F8.'
-    }
+async function applyHotkeysTransaction(
+  previousAgent: readonly string[],
+  previousDictation: readonly string[],
+  previousHandsFree: string,
+  nextAgent: readonly string[],
+  nextDictation: readonly string[],
+  nextHandsFree: string
+): Promise<{ ok: boolean; error: string | null }> {
+  if (hotkeyChanging) {
+    return { ok: false, error: 'The shortcut is already being changed.' }
   }
 
-  const canonical = formatHotkey(chord)
-  const accelerator = isElectronAccelerator(canonical)
-  const previous = settings.hotkey
-  const changing = canonical !== previous
+  let canonicalAgent: string[]
+  let canonicalDictation: string[]
+  let canonicalHandsFree: string
+  try {
+    canonicalAgent = canonicalizeHotkeyList(nextAgent, 'Agent Mode')
+    canonicalDictation = canonicalizeHotkeyList(nextDictation, 'Dictation Mode')
+    const parsedHandsFree = canonicalizeHotkey(nextHandsFree)
+    if (!parsedHandsFree) {
+      throw new Error('Use a key combination, for example Control+Shift+Space.')
+    }
+    canonicalHandsFree = parsedHandsFree
+  } catch (error) {
+    return { ok: false, error: shellErrorMessage(error) }
+  }
+
   hotkeyChanging = true
 
   try {
-    if (accelerator && (changing || !globalShortcut.isRegistered(canonical))) {
-      if (!registerChord(canonical)) {
-        hotkeyRegistered = false
-        hotkeyError = `Windows would not reserve ${hotkeyLabel(canonical).join('+')}. Another app may be using it. Choose a different shortcut.`
-        broadcastState()
-        return { ok: false, error: hotkeyError }
+    const ensureHookResult = async () => {
+      const ok = await ensureUnifiedKeyHook()
+      syncShortcutEngineConfig()
+      return { ok, error: ok ? null : (hookError ?? 'The keyboard hook could not start.') }
+    }
+
+    const result = await applyCrossModeHotkeys(
+      {
+        agentHotkeys: previousAgent,
+        dictationHotkeys: previousDictation,
+        handsFreeHotkey: previousHandsFree
+      },
+      {
+        agentHotkeys: canonicalAgent,
+        dictationHotkeys: canonicalDictation,
+        handsFreeHotkey: canonicalHandsFree
+      },
+      {
+        ...shortcutRegistry,
+        isCaptureActive: () => shortcutCaptureEnabled,
+        applyState: (state) => {
+          settings = {
+            ...settings,
+            hotkey: state.agentHotkeys[0],
+            agentHotkeys: state.agentHotkeys,
+            dictationHotkey: state.dictationHotkeys[0],
+            dictationHotkeys: state.dictationHotkeys,
+            ...(state.handsFreeHotkey !== undefined
+              ? { handsFreeHotkey: state.handsFreeHotkey }
+              : {})
+          }
+          hotkeyRegistered = state.hotkeyRegistered
+          hotkeyError = state.hotkeyError
+          if (state.handsFreeHotkeyRegistered !== undefined) {
+            handsFreeHotkeyRegistered = state.handsFreeHotkeyRegistered
+          }
+          if (state.handsFreeHotkeyError !== undefined) {
+            handsFreeHotkeyError = state.handsFreeHotkeyError
+          }
+          syncShortcutEngineConfig()
+        },
+        restartAgentHook: ensureHookResult,
+        restartDictationHook: ensureHookResult,
+        restartHandsFreeHook: ensureHookResult
       }
-    }
-
-    if (changing) safeUnregisterChord(previous)
-    settings = { ...settings, hotkey: canonical }
-    hotkeyRegistered = accelerator ? globalShortcut.isRegistered(canonical) : true
-    hotkeyError = null
-
-    const hookOk = await ensureKeyHook()
-    if (!hookOk && changing) {
-      // Keep the working shortcut rather than leaving the user with no hook.
-      safeUnregisterChord(canonical)
-      settings = { ...settings, hotkey: previous }
-      registerChord(previous)
-      hotkeyRegistered = isElectronAccelerator(previous) ? globalShortcut.isRegistered(previous) : true
-      await ensureKeyHook()
-      return { ok: false, error: hookError ?? 'The keyboard hook could not start.' }
-    }
+    )
 
     updateTray()
     broadcastState()
-    return { ok: hookOk, error: hookOk ? null : hookError }
+    return result
+  } finally {
+    hotkeyChanging = false
+  }
+}
+
+async function retryAgentHotkeys(): Promise<void> {
+  if (hotkeyChanging) return
+  hotkeyChanging = true
+  try {
+    const restored = restoreShortcutsAfterCapture(
+      {
+        agentHotkeys: resolveAgentHotkeys(settings),
+        dictationHotkeys: resolveDictationHotkeys(settings),
+        handsFreeHotkey: resolveHandsFreeHotkey(settings)
+      },
+      shortcutRegistry
+    )
+    hotkeyRegistered = restored.hotkeyRegistered
+    hotkeyError = restored.hotkeyError
+    handsFreeHotkeyRegistered = restored.handsFreeHotkeyRegistered ?? true
+    handsFreeHotkeyError = restored.handsFreeHotkeyError ?? null
+    await ensureUnifiedKeyHook()
+    updateTray()
+    broadcastState()
   } finally {
     hotkeyChanging = false
   }
