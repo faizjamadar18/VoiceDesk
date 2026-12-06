@@ -378,6 +378,8 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
 
 export interface StartRecordingOptions {
   targetApp?: PillTargetApp | null
+  handsFree?: boolean
+  skipSound?: boolean
 }
 
 export class PillWindowController {
@@ -398,10 +400,26 @@ export class PillWindowController {
     this.state = {
       mode: 'recording',
       targetApp: options?.targetApp ?? null,
-      error: null
+      error: null,
+      handsFree: Boolean(options?.handsFree),
+      ...(options?.skipSound !== undefined ? { skipSound: options.skipSound } : {})
     }
     this.presenter.show()
     this.presenter.update(this.state)
+  }
+
+  setHandsFree(handsFree: boolean): void {
+    if (this.state.mode !== 'recording') return
+    this.state = {
+      ...this.state,
+      handsFree,
+      skipSound: true
+    }
+    this.presenter.update(this.state)
+  }
+
+  setRegion(region: NotchInteractiveRegion | null): void {
+    this.presenter.setRegion?.(region)
   }
 
   setAudioLevel(level: number): void {
