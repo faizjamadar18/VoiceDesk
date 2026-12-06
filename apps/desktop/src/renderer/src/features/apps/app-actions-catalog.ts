@@ -24,30 +24,9 @@ export const APP_ACTIONS_CATALOG: Record<string, AppActionItem[]> = {
       "confirmable": false
     },
     {
-      "id": "labels",
-      "name": "Organize with labels",
-      "description": "Label a message, and see which labels you already have.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "trash",
-      "name": "Move to trash",
-      "description": "Trash a message or a whole thread, or pull one back out.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "delete",
-      "name": "Delete permanently",
-      "description": "Erase a message or thread for good — no undo.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "contacts",
-      "name": "Look up contacts",
-      "description": "Find someone's address from the contacts on your account.",
+      "id": "reply",
+      "name": "Draft a reply",
+      "description": "Draft a reply to an existing email for you to review and copy.",
       "confirmable": false
     }
   ],
@@ -60,28 +39,15 @@ export const APP_ACTIONS_CATALOG: Record<string, AppActionItem[]> = {
       "asksFirst": true
     },
     {
-      "id": "quick-add",
-      "name": "Create an all-day event",
-      "description": "Add something that takes the whole day.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
       "id": "read",
       "name": "See your schedule",
       "description": "Read what's on, and find one event in particular.",
       "confirmable": false
     },
     {
-      "id": "free-slots",
-      "name": "Find open time",
-      "description": "Look for gaps you could book something into.",
-      "confirmable": false
-    },
-    {
       "id": "update",
       "name": "Update an event",
-      "description": "Change the time, the title, or who's invited.",
+      "description": "Change the time or title of an existing event.",
       "confirmable": true,
       "asksFirst": true
     },
