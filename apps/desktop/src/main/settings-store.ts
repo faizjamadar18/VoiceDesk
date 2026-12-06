@@ -535,15 +535,25 @@ export class SettingsStore {
   }
 
   private normalize(raw: Partial<KestrelSettings>): KestrelSettings {
-    const storedHotkey = typeof raw.hotkey === 'string' ? migrateHotkey(raw.hotkey) : null
-    const hotkey =
-      storedHotkey !== null && parseHotkey(storedHotkey) !== null
-        ? storedHotkey
-        : DEFAULT_SETTINGS.hotkey
-    const dictationHotkey =
-      typeof raw.dictationHotkey === 'string' && parseHotkey(raw.dictationHotkey) !== null
-        ? raw.dictationHotkey
-        : DEFAULT_SETTINGS.dictationHotkey
+    const storedAgentList = normalizeHotkeyList(raw.agentHotkeys)
+    const storedHotkey =
+      typeof raw.hotkey === 'string' ? canonicalizeHotkey(migrateHotkey(raw.hotkey)) : null
+    const fallbackAgentHotkey = storedHotkey ?? DEFAULT_SETTINGS.hotkey
+    const agentHotkeys = storedAgentList.length > 0 ? storedAgentList : [fallbackAgentHotkey]
+    const hotkey = agentHotkeys[0]
+
+    const storedDictationList = normalizeHotkeyList(raw.dictationHotkeys)
+    const storedDictationHotkey =
+      typeof raw.dictationHotkey === 'string' ? canonicalizeHotkey(raw.dictationHotkey) : null
+    const fallbackDictationHotkey = storedDictationHotkey ?? DEFAULT_DICTATION_HOTKEY
+    const dictationHotkeys =
+      storedDictationList.length > 0 ? storedDictationList : [fallbackDictationHotkey]
+    const dictationHotkey = dictationHotkeys[0]
+
+    const handsFreeHotkey = normalizeHandsFreeHotkey(raw.handsFreeHotkey)
+    const dictationDoubleTapEnabled = raw.dictationDoubleTapEnabled !== false
+    const agentDoubleTapEnabled = raw.agentDoubleTapEnabled !== false
+
     const asrMode: AsrMode = raw.asrMode === 'fake' ? 'fake' : DEFAULT_SETTINGS.asrMode
     const appearanceTheme = normalizeAppearanceTheme(raw.appearanceTheme)
     const agentVoiceId = getAgentVoiceOptionById(
@@ -553,7 +563,12 @@ export class SettingsStore {
     const agentVoiceEnabled = raw.agentVoiceEnabled !== false
     return {
       hotkey,
+      agentHotkeys,
       ...(dictationHotkey ? { dictationHotkey } : {}),
+      dictationHotkeys,
+      handsFreeHotkey,
+      dictationDoubleTapEnabled,
+      agentDoubleTapEnabled,
       asrMode,
       appearanceTheme,
       agentVoiceId,
