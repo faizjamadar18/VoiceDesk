@@ -130,7 +130,8 @@ describe('SettingsStore', () => {
       dictation: DEFAULT_SETTINGS.dictation,
       speech: DEFAULT_SETTINGS.speech,
       languageModel: DEFAULT_SETTINGS.languageModel,
-      agentMemory: DEFAULT_SETTINGS.agentMemory
+      agentMemory: DEFAULT_SETTINGS.agentMemory,
+      integrationActionPermissions: DEFAULT_SETTINGS.integrationActionPermissions
     })
     expect(store.exists()).toBe(true)
     expect(createStore(file).load()).toEqual(saved)
@@ -840,5 +841,356 @@ describe('SettingsStore', () => {
       DEFAULT_SETTINGS.agentVoiceId
     )
     expect(createStore(file, 'account-a').load().hotkey).toBe('Alt+F8')
+  })
+
+  it('persists and reloads up to 5 agentHotkeys and dictationHotkeys and keeps singular fields in sync', () => {
+    const { file } = setup()
+    const store = createStore(file)
+
+    const agentList = ['Ctrl+Alt', 'Alt+F8', 'Alt+F9', 'Control+Space', 'Meta+J']
+    const dictationList = ['Ctrl+Shift', 'Alt+F10', 'Alt+F11', 'Shift+F12', 'Meta+K']
+
+    const saved = store.save({
+      agentHotkeys: agentList,
+      dictationHotkeys: dictationList
+    })
+
+    expect(saved.agentHotkeys).toEqual([
+      'Control+Alt',
+      'Alt+F8',
+      'Alt+F9',
+      'Control+Space',
+      'Meta+J'
+    ])
+    expect(saved.hotkey).toBe('Control+Alt')
+    expect(saved.dictationHotkeys).toEqual([
+      'Control+Shift',
+      'Alt+F10',
+      'Alt+F11',
+      'Shift+F12',
+      'Meta+K'
+    ])
+    expect(saved.dictationHotkey).toBe('Control+Shift')
+
+    const reloaded = createStore(file).load()
+    expect(reloaded.agentHotkeys).toEqual(saved.agentHotkeys)
+    expect(reloaded.hotkey).toBe('Control+Alt')
+    expect(reloaded.dictationHotkeys).toEqual(saved.dictationHotkeys)
+    expect(reloaded.dictationHotkey).toBe('Control+Shift')
+  })
+
+  it('normalizes, deduplicates equivalent shortcuts, and caps at 5 on load', () => {
+    const { file } = setup()
+    writeFileSync(
+      file,
+      JSON.stringify({
+        agentHotkeys: [
+          'Ctrl+Alt',
+          'Control+Alt',
+          'Alt+Ctrl',
+          'bad-key',
+          'Alt+F8',
+          'Alt+F9',
+          'Alt+F10',
+          'Alt+F11',
+          'Alt+F12'
+        ],
+        dictationHotkeys: ['Shift+Ctrl', 'Control+Shift', 'Alt+Shift']
+      }),
+      'utf8'
+    )
+
+    const loaded = createStore(file).load()
+    expect(loaded.agentHotkeys).toEqual([
+      'Control+Alt',
+      'Alt+F8',
+      'Alt+F9',
+      'Alt+F10',
+      'Alt+F11'
+    ])
+    expect(loaded.hotkey).toBe('Control+Alt')
+    expect(loaded.dictationHotkeys).toEqual(['Control+Shift', 'Alt+Shift'])
+    expect(loaded.dictationHotkey).toBe('Control+Shift')
+  })
+
+  it('rejects duplicate equivalent shortcuts, empty lists, and lists exceeding 5 shortcuts without writing', () => {
+    const { file } = setup()
+    const store = createStore(file)
+    store.save({ agentHotkeys: ['Alt+F8'], dictationHotkeys: ['Alt+F9'] })
+
+    expect(() => store.save({ agentHotkeys: ['Ctrl+Alt', 'Control+Alt'] })).toThrow(/more than once/i)
+    expect(() => store.save({ agentHotkeys: [] })).toThrow(/at least one/i)
+    expect(() => store.save({ dictationHotkeys: [] })).toThrow(/at least one/i)
+    expect(() =>
+      store.save({
+        agentHotkeys: ['Alt+F1', 'Alt+F2', 'Alt+F3', 'Alt+F4', 'Alt+F5', 'Alt+F6']
+      })
+    ).toThrow(/up to 5/i)
+    expect(() =>
+      store.save({
+        dictationHotkeys: ['Alt+F1', 'Alt+F2', 'Alt+F3', 'Alt+F4', 'Alt+F5', 'Alt+F6']
+      })
+    ).toThrow(/up to 5/i)
+
+    const loaded = createStore(file).load()
+    expect(loaded.agentHotkeys).toEqual(['Alt+F8'])
+    expect(loaded.dictationHotkeys).toEqual(['Alt+F9'])
+  })
+
+  it('rejects cross-mode shortcut collisions across lists, aliases, and legacy singular values', () => {
+    const { file } = setup()
+    const store = createStore(file)
+    store.save({ agentHotkeys: ['Control+Alt', 'Alt+F8'], dictationHotkeys: ['Alt+F9'] })
+
+    expect(() => store.save({ dictationHotkeys: ['Ctrl+Alt'] })).toThrow(
+      /cannot use the same shortcut/i
+    )
+    expect(() => store.save({ dictationHotkeys: ['Alt+F10', 'Alt+F8'] })).toThrow(
+      /cannot use the same shortcut/i
+    )
+    expect(() => store.save({ hotkey: 'Alt+F9' })).toThrow(/cannot use the same shortcut/i)
+
+    // Legacy JSON containing non-canonical singular hotkey still prevents collision
+    const legacySetup = setup()
+    writeFileSync(
+      legacySetup.file,
+      JSON.stringify({ hotkey: 'Ctrl+Alt', dictationHotkey: 'Ctrl+Shift' }),
+      'utf8'
+    )
+    const legacyStore = createStore(legacySetup.file)
+    expect(() => legacyStore.save({ dictationHotkeys: ['Control+Alt'] })).toThrow(
+      /cannot use the same shortcut/i
+    )
+
+    // Swapping shortcuts across modes in a single save succeeds
+    const swapped = store.save({ agentHotkeys: ['Alt+F9'], dictationHotkeys: ['Alt+F8'] })
+    expect(swapped.agentHotkeys).toEqual(['Alt+F9'])
+    expect(swapped.dictationHotkeys).toEqual(['Alt+F8'])
+  })
+
+  it('maintains backward compatibility for legacy singular hotkey and dictationHotkey', () => {
+    const { file } = setup()
+    writeFileSync(
+      file,
+      JSON.stringify({ hotkey: 'Ctrl+Alt', dictationHotkey: 'Ctrl+Shift' }),
+      'utf8'
+    )
+
+    const legacyLoaded = createStore(file).load()
+    expect(legacyLoaded.hotkey).toBe('Control+Alt')
+    expect(legacyLoaded.agentHotkeys).toEqual(['Control+Alt'])
+    expect(legacyLoaded.dictationHotkey).toBe('Control+Shift')
+    expect(legacyLoaded.dictationHotkeys).toEqual(['Control+Shift'])
+
+    const store = createStore(file)
+    store.save({ agentHotkeys: ['Alt+F8', 'Alt+F9'], dictationHotkeys: ['Alt+F10', 'Alt+F11'] })
+
+    const updatedSingularAgent = store.save({ hotkey: 'Alt+F12' })
+    expect(updatedSingularAgent.hotkey).toBe('Alt+F12')
+    expect(updatedSingularAgent.agentHotkeys).toEqual(['Alt+F12'])
+
+    const updatedSingularDictation = store.save({ dictationHotkey: 'Alt+F7' })
+    expect(updatedSingularDictation.dictationHotkey).toBe('Alt+F7')
+    expect(updatedSingularDictation.dictationHotkeys).toEqual(['Alt+F7'])
+  })
+
+  it('defaults handsFreeHotkey, dictationDoubleTapEnabled, and agentDoubleTapEnabled and shares them per device', () => {
+    const { file } = setup()
+    const accountA = createStore(file, 'account-a')
+
+    expect(DEFAULT_SETTINGS.handsFreeHotkey).toBe(DEFAULT_HANDS_FREE_HOTKEY)
+    expect(DEFAULT_SETTINGS.dictationDoubleTapEnabled).toBe(true)
+    expect(DEFAULT_SETTINGS.agentDoubleTapEnabled).toBe(true)
+    expect(accountA.load().handsFreeHotkey).toBe('Control+Shift+Space')
+    expect(accountA.load().dictationDoubleTapEnabled).toBe(true)
+    expect(accountA.load().agentDoubleTapEnabled).toBe(true)
+
+    const saved = accountA.save({
+      handsFreeHotkey: 'Shift+Ctrl+F9',
+      dictationDoubleTapEnabled: false,
+      agentDoubleTapEnabled: false
+    })
+    expect(saved.handsFreeHotkey).toBe('Control+Shift+F9')
+    expect(saved.dictationDoubleTapEnabled).toBe(false)
+    expect(saved.agentDoubleTapEnabled).toBe(false)
+
+    // Device-level settings are shared with other accounts and when signed out
+    const accountB = createStore(file, 'account-b').load()
+    expect(accountB.handsFreeHotkey).toBe('Control+Shift+F9')
+    expect(accountB.dictationDoubleTapEnabled).toBe(false)
+    expect(accountB.agentDoubleTapEnabled).toBe(false)
+
+    const signedOut = createStore(file, null).load()
+    expect(signedOut.handsFreeHotkey).toBe('Control+Shift+F9')
+    expect(signedOut.dictationDoubleTapEnabled).toBe(false)
+    expect(signedOut.agentDoubleTapEnabled).toBe(false)
+  })
+
+  it('normalizes invalid or modifier-less handsFreeHotkey and non-boolean double-tap flags on load', () => {
+    const { file } = setup()
+    writeFileSync(
+      file,
+      JSON.stringify({
+        handsFreeHotkey: 'F8',
+        dictationDoubleTapEnabled: 'no',
+        agentDoubleTapEnabled: 0
+      }),
+      'utf8'
+    )
+
+    const fromFuncKey = createStore(file).load()
+    expect(fromFuncKey.handsFreeHotkey).toBe(DEFAULT_HANDS_FREE_HOTKEY)
+    expect(fromFuncKey.dictationDoubleTapEnabled).toBe(true)
+    expect(fromFuncKey.agentDoubleTapEnabled).toBe(true)
+
+    writeFileSync(
+      file,
+      JSON.stringify({
+        handsFreeHotkey: 'not-a-key',
+        dictationDoubleTapEnabled: false,
+        agentDoubleTapEnabled: false
+      }),
+      'utf8'
+    )
+
+    const fromBadKey = createStore(file).load()
+    expect(fromBadKey.handsFreeHotkey).toBe(DEFAULT_HANDS_FREE_HOTKEY)
+    expect(fromBadKey.dictationDoubleTapEnabled).toBe(false)
+    expect(fromBadKey.agentDoubleTapEnabled).toBe(false)
+  })
+
+  it('rejects handsFreeHotkey without a modifier or invalid syntax without writing', () => {
+    const { file } = setup()
+    const store = createStore(file)
+    store.save({ handsFreeHotkey: 'Alt+Shift+Space' })
+
+    expect(() => store.save({ handsFreeHotkey: 'F8' })).toThrow(/at least one modifier key/i)
+    expect(() => store.save({ handsFreeHotkey: 'Space' })).toThrow(/at least one modifier key/i)
+    expect(() => store.save({ handsFreeHotkey: '' })).toThrow(/at least one modifier key/i)
+    expect(() => store.save({ handsFreeHotkey: 'Control' })).toThrow()
+    expect(() => store.save({ handsFreeHotkey: 'bad-key' })).toThrow()
+
+    expect(createStore(file).load().handsFreeHotkey).toBe('Alt+Shift+Space')
+  })
+
+  it('enforces hands-free containment in both save directions while allowing unrelated patches', () => {
+    const { file } = setup()
+    const store = createStore(file)
+    store.save({
+      agentHotkeys: ['Control+Alt', 'Control+Alt+Space'],
+      dictationHotkeys: ['Control+Shift'],
+      handsFreeHotkey: 'Control+Shift+Space'
+    })
+
+    // Updating handsFreeHotkey to a chord contained in a trigger is rejected
+    expect(() => store.save({ handsFreeHotkey: 'Ctrl+Alt' })).toThrow(/trigger/i)
+    expect(() => store.save({ handsFreeHotkey: 'Control+Space' })).toThrow(/trigger/i)
+    expect(() => store.save({ handsFreeHotkey: 'Control+Shift' })).toThrow(/trigger/i)
+
+    // Updating a trigger (list or legacy singular) to contain handsFreeHotkey is rejected
+    expect(() => store.save({ agentHotkeys: ['Control+Shift+Space'] })).toThrow(/hands-free/i)
+    expect(() => store.save({ hotkey: 'Control+Shift+Space' })).toThrow(/hands-free/i)
+    expect(() => store.save({ dictationHotkeys: ['Shift+Control+Space'] })).toThrow(/hands-free/i)
+    expect(() => store.save({ dictationHotkey: 'Control+Shift+Space' })).toThrow(/hands-free/i)
+
+    // Changing both in the same save resolves the conflict cleanly
+    const resolved = store.save({
+      handsFreeHotkey: 'Control+Alt',
+      agentHotkeys: ['Alt+F8']
+    })
+    expect(resolved.handsFreeHotkey).toBe('Control+Alt')
+    expect(resolved.agentHotkeys).toEqual(['Alt+F8'])
+
+    // Legacy on-disk containment conflict does not block unrelated patches
+    const legacySetup = setup()
+    writeFileSync(
+      legacySetup.file,
+      JSON.stringify({
+        agentHotkeys: ['Control+Alt'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Control+Alt'
+      }),
+      'utf8'
+    )
+    const legacyStore = createStore(legacySetup.file)
+    expect(legacyStore.save({ asrMode: 'fake' }).asrMode).toBe('fake')
+  })
+
+  it('persists spaceHandsFreeHintCount without polluting KestrelSettings or losing it on save', () => {
+    const { file } = setup()
+    const store = createStore(file, 'account-a')
+
+    expect(store.getSpaceHandsFreeHintCount()).toBe(0)
+    store.setSpaceHandsFreeHintCount(2)
+    expect(store.getSpaceHandsFreeHintCount()).toBe(2)
+
+    // KestrelSettings does not contain spaceHandsFreeHintCount
+    const loaded = store.load()
+    expect('spaceHandsFreeHintCount' in loaded).toBe(false)
+
+    // Saving settings preserves spaceHandsFreeHintCount across reloads and account switches
+    store.save({ hotkey: 'Alt+F8' })
+    expect(createStore(file, 'account-a').getSpaceHandsFreeHintCount()).toBe(2)
+  })
+
+  it('defaults integrationActionPermissions to an independent empty map and persists per-account overrides safely', () => {
+    const { file } = setup()
+    const accountA = createStore(file, 'account-a')
+
+    expect(DEFAULT_SETTINGS.integrationActionPermissions).toEqual({})
+    const first = accountA.load()
+    expect(first.integrationActionPermissions).toEqual({})
+    first.integrationActionPermissions!['gmail:send'] = false
+    expect(accountA.load().integrationActionPermissions).toEqual({})
+
+    const saved = accountA.save({
+      integrationActionPermissions: {
+        'gmail:send': false,
+        'slack:send': true,
+        'googlecalendar:delete': false,
+        'googlesuper:drive-delete': false,
+        'gmail:read': false,
+        'gmail:reply': false,
+        'unknown:action': false
+      }
+    })
+    expect(saved.integrationActionPermissions).toEqual({
+      'gmail:send': false,
+      'slack:send': true
+    })
+    expect(createStore(file, 'account-a').load().integrationActionPermissions).toEqual({
+      'gmail:send': false,
+      'slack:send': true
+    })
+
+    // Unrelated save preserves per-account permissions
+    const resaved = accountA.save({ hotkey: 'Alt+F9' })
+    expect(resaved.integrationActionPermissions).toEqual({
+      'gmail:send': false,
+      'slack:send': true
+    })
+
+    // Different account & signed-out view stay isolated
+    const accountB = createStore(file, 'account-b')
+    expect(accountB.load().integrationActionPermissions).toEqual({})
+    accountB.save({ integrationActionPermissions: { 'notion:page-create': false } })
+    expect(createStore(file, 'account-a').load().integrationActionPermissions).toEqual({
+      'gmail:send': false,
+      'slack:send': true
+    })
+    expect(createStore(file, null).load().integrationActionPermissions).toEqual({})
+
+    // Sanitizes corrupt/pinned overrides read directly from disk
+    const onDisk = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    const accountsOnDisk = onDisk.accounts as Record<string, Record<string, unknown>>
+    accountsOnDisk['account-a'].integrationActionPermissions = {
+      'gmail:draft': false,
+      'googlecalendar:delete': false,
+      'gmail:send': 'nope'
+    }
+    writeFileSync(file, JSON.stringify(onDisk), 'utf8')
+    expect(createStore(file, 'account-a').load().integrationActionPermissions).toEqual({
+      'gmail:draft': false
+    })
   })
 })
