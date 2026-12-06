@@ -1,3 +1,4 @@
+import { getIntegrationActions } from '../../../../shared/integration-actions'
 import type { AppActionItem } from './types'
 
 export const APP_ACTIONS_CATALOG: Record<string, AppActionItem[]> = {
@@ -10,9 +11,9 @@ export const APP_ACTIONS_CATALOG: Record<string, AppActionItem[]> = {
       "asksFirst": true
     },
     {
-      "id": "reply",
-      "name": "Reply to a thread",
-      "description": "Answer an existing conversation in place.",
+      "id": "draft",
+      "name": "Draft an email",
+      "description": "Save an email draft without sending it.",
       "confirmable": true,
       "asksFirst": true
     },
