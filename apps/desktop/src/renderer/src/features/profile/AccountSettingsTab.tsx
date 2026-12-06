@@ -233,155 +233,172 @@ export function AccountSettingsTab({
         </Card>
 
         {/* 2. Email Card */}
-        <Card isDarkMode={isDarkMode} className="voiceos-account-card">
-          <div className="voiceos-account-row">
-            <div className="voiceos-account-left">
-              <span className="voiceos-account-icon" aria-hidden="true">
-                <MailIcon size={20} />
-              </span>
-              <div className="voiceos-account-labels">
-                <h3 className="voiceos-account-title">Email</h3>
-                <p className="voiceos-account-desc">Your account email address</p>
+        <Card isDarkMode={isDarkMode} className="p-5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <MailIcon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
+              <div>
+                <h3 className={`text-sm font-medium ${titleColor}`}>Email</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>Your account email address</p>
               </div>
             </div>
-            <div className="voiceos-account-right">
-              <div className="voiceos-account-val">{userEmail}</div>
-            </div>
+            <div className={`px-3 py-1.5 rounded-lg text-sm ${valueColor}`}>{userEmail || '—'}</div>
           </div>
         </Card>
 
         {/* 3. Version Card */}
-        <Card isDarkMode={isDarkMode} className="voiceos-account-card">
-          {/* Row 1: Version Info */}
-          <div className="voiceos-account-row">
-            <div className="voiceos-account-left">
-              <span className="voiceos-account-icon" aria-hidden="true">
-                <VoOutlineIcon size={20} />
-              </span>
-              <div className="voiceos-account-labels">
-                <h3 className="voiceos-account-title">Version</h3>
-                <p className="voiceos-account-desc">Current app version</p>
+        <Card isDarkMode={isDarkMode} className="p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <img
+                src={voiceDeskLogo}
+                alt="VoiceDesk logo"
+                className="w-5 h-5 mr-1 shrink-0 rounded-[5px] object-cover"
+              />
+              <div>
+                <h3 className={`text-sm font-medium ${titleColor}`}>Version</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>Current app version</p>
               </div>
             </div>
-            <div className="voiceos-account-right">
-              <div className="voiceos-account-val">0.1.40</div>
-              <button
-                type="button"
-                onClick={() => window.open('https://voiceos.com/changelog', '_blank')}
-                className="voiceos-account-btn"
-              >
-                <span>What's New</span>
-                <ExternalLinkIcon size={12} style={{ opacity: 0.7 }} />
-              </button>
-            </div>
+            <div className={`px-3 py-1.5 rounded-lg text-sm ${valueColor}`}>{appVersion}</div>
           </div>
 
-          {/* Row 2: Update Control */}
-          <div className="voiceos-account-update-row">
-            <p className="voiceos-account-update-desc">
+          {/* Update control */}
+          <div
+            className="mt-4 flex items-center justify-between gap-4 pt-4"
+            style={{ borderTop: `1px solid ${isDarkMode ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.06)'}` }}
+          >
+            <p className={`text-xs leading-relaxed ${descColor}`}>
               Check for a new version. Downloads start only when you click Update.
             </p>
-            <button
+            <DashboardButton
               type="button"
+              variant="primary"
+              size="sm"
+              isDarkMode={isDarkMode}
               onClick={handleCheckUpdate}
               disabled={isCheckingUpdate}
-              className="voiceos-account-update-btn"
+              className="px-3 py-1 h-8 flex-shrink-0 whitespace-nowrap"
             >
               {isCheckingUpdate ? 'Checking…' : 'Check updates'}
-            </button>
+            </DashboardButton>
           </div>
         </Card>
 
         {/* 4. Bottom action buttons */}
-        <div className="voiceos-account-footer">
-          <button
+        <div className="flex gap-2 pt-2 justify-end">
+          <DashboardButton
             type="button"
+            variant="destructive"
+            isDarkMode={isDarkMode}
             onClick={() => {
               setDeleteError(null)
               setShowDeleteModal(true)
             }}
-            className="voiceos-account-delete-btn"
           >
-            <TrashIcon size={14} />
-            <span>Delete account</span>
-          </button>
-          <button
+            <TrashIcon size={14} className="w-3.5 h-3.5" />
+            Delete account
+          </DashboardButton>
+          <DashboardButton
             type="button"
+            variant="secondary"
+            isDarkMode={isDarkMode}
             onClick={() => {
               onSignOut?.()
               onClose?.()
             }}
-            className="voiceos-account-signout-btn"
           >
-            <LogOutIcon size={14} />
-            <span>Sign out</span>
-          </button>
+            <LogOutIcon size={14} className="w-3.5 h-3.5" />
+            Sign out
+          </DashboardButton>
         </div>
       </div>
 
       {/* Delete Confirmation Modal */}
       {showDeleteModal && (
-        <div
-          className="voiceos-delete-dialog-overlay"
-          onClick={() => !isDeleting && setShowDeleteModal(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-account-title"
-        >
+        <>
           <div
-            className="voiceos-delete-dialog"
+            className="fixed inset-0 z-[100]"
+            style={{ backgroundColor: isDarkMode ? 'rgba(0, 0, 0, 0.75)' : 'rgba(0, 0, 0, 0.5)' }}
+            onClick={closeDeleteDialog}
+            role="presentation"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-account-title"
+            className={`fixed top-[50%] left-[50%] z-[110] grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border p-6 shadow-lg duration-200 sm:max-w-lg max-w-md focus:outline-none ${
+              isDarkMode
+                ? 'bg-[var(--dark-modal-background)] border-[var(--dark-modal-border)] text-gray-100 shadow-[var(--dark-modal-shadow)]'
+                : 'bg-white border-gray-200 text-gray-900'
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 id="delete-account-title" className="voiceos-delete-dialog-title">
-              Delete Account
-            </h3>
-            <p className="voiceos-delete-dialog-warning">
-              This action cannot be undone. All your data will be permanently deleted.
-            </p>
-            <p className="voiceos-delete-dialog-prompt">
-              Type <strong>delete account</strong> to confirm
-            </p>
+            <div className="flex flex-col gap-2 text-center sm:text-left">
+              <h2 id="delete-account-title" className="text-lg font-semibold leading-none">
+                Delete Account
+              </h2>
+              <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                This action cannot be undone. All your data will be permanently deleted.
+              </p>
+            </div>
+            <p className={`text-sm ${descColor}`}>Type delete account to confirm</p>
             <input
               type="text"
               value={deleteConfirmation}
               onChange={(e) => setDeleteConfirmation(e.target.value)}
               placeholder="delete account"
-              className="voiceos-delete-dialog-input"
               autoFocus
+              disabled={isDeleting}
+              className={`voiceos-delete-dialog-input w-full !h-auto !px-3 !py-2 rounded-lg !text-sm focus:outline-none focus:ring-2 ${
+                isDarkMode
+                  ? '!bg-[var(--dark-modal-elevated)] !border !border-[var(--dark-modal-control-border)] !text-gray-100 focus:!border-[var(--dark-modal-control-hover-border)] focus:ring-[var(--dark-modal-divider)]'
+                  : '!bg-gray-50 !border !border-gray-200 !text-gray-900 focus:!border-gray-200 focus:ring-gray-600/50'
+              }`}
             />
             {deleteError && (
-              <p
-                className="voiceos-delete-dialog-warning"
-                style={{ color: '#f87171' }}
-                role="alert"
-              >
+              <p role="alert" className="text-sm" style={{ color: '#f87171' }}>
                 {deleteError}
               </p>
             )}
-            <div className="voiceos-delete-dialog-actions">
-              <button
+            <div className="flex gap-2 justify-end pt-2">
+              <DashboardButton
                 type="button"
-                onClick={() => {
-                  setShowDeleteModal(false)
-                  setDeleteConfirmation('')
-                  setDeleteError(null)
-                }}
+                variant="secondary"
+                isDarkMode={isDarkMode}
+                onClick={closeDeleteDialog}
                 disabled={isDeleting}
-                className="voiceos-account-btn"
               >
                 Cancel
-              </button>
-              <button
+              </DashboardButton>
+              <DashboardButton
                 type="button"
+                variant="destructive"
+                isDarkMode={isDarkMode}
                 onClick={handleDeleteAccount}
                 disabled={!isDeleteConfirmed || isDeleting}
-                className="voiceos-delete-confirm-btn"
               >
-                {isDeleting ? 'Deleting…' : 'Delete Everything'}
-              </button>
+                {isDeleting ? (
+                  <Loader2Icon size={14} className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <TrashIcon size={14} className="w-3.5 h-3.5" />
+                )}
+                Delete Everything
+              </DashboardButton>
             </div>
+            <button
+              type="button"
+              onClick={closeDeleteDialog}
+              disabled={isDeleting}
+              className={`absolute top-4 right-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:outline-none disabled:pointer-events-none ${
+                isDarkMode ? 'text-gray-400 hover:text-gray-100' : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <CloseIcon size={16} />
+              <span className="sr-only">Close</span>
+            </button>
           </div>
-        </div>
+        </>
       )}
     </>
   )
