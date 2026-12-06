@@ -1089,6 +1089,25 @@ export interface SummonResult {
   verifiedAfterMs: number
 }
 
+export type SystemPermissionStatus =
+  | 'granted'
+  | 'denied'
+  | 'restricted'
+  | 'not-determined'
+  | 'unknown'
+
+export interface SystemPermissionSnapshot {
+  microphone: SystemPermissionStatus
+  accessibility: SystemPermissionStatus
+  screen: SystemPermissionStatus
+}
+
+export interface SystemPermissionRequestResult {
+  granted: boolean
+  status: SystemPermissionSnapshot
+  message?: string
+}
+
 export type DictationStatus = 'idle' | 'listening' | 'transcribing' | 'pasting' | 'error'
 
 export interface DictationRuntimeState {
@@ -1122,6 +1141,21 @@ export interface PillStatePayload {
   mode: PillMode
   targetApp?: PillTargetApp | null
   error?: string | null
+  handsFree?: boolean
+  skipSound?: boolean
+}
+
+export interface HandsFreeHintPayload {
+  currentShortcutKeys: string[]
+  handsFreeShortcutKeys: string[]
+}
+
+export interface SpaceHandsFreeHintPayload {
+  triggerKeys: string[]
+}
+
+export interface TimeLimitWarningPayload {
+  remainingSeconds: number
 }
 
 export type NotchPhase = 'listening' | 'processing' | 'acting' | 'result' | 'error'
