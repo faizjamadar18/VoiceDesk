@@ -336,7 +336,7 @@ export class NotchController {
     this.options.onTurnComplete?.()
   }
 
-  start(): void {
+  start(options?: { handsFree?: boolean }): void {
     if (this.disposed) return
     if (this.session !== null) return
     if (this.options.ensureSpeechReady && !this.options.ensureSpeechReady()) {
@@ -354,8 +354,10 @@ export class NotchController {
     // captured during this press must survive into the listening state.
     if (!this.selectionFromPress) this.selectedText = []
     this.selectionFromPress = false
+    const handsFree = Boolean(options?.handsFree)
     const session: ActiveSession = {
       id: this.nextSessionId++,
+      handsFree,
       turn: null,
       sampleRate: 48_000,
       totalSamples: 0,
