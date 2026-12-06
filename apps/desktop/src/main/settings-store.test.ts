@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { isLanguageModelProviderId } from '../shared/types'
+import { DEFAULT_HANDS_FREE_HOTKEY, isLanguageModelProviderId } from '../shared/types'
 import { DEFAULT_AGENT_MEMORY_SETTINGS, DEFAULT_SETTINGS, SettingsStore } from './settings-store'
 
 const directories: string[] = []
@@ -116,7 +116,12 @@ describe('SettingsStore', () => {
 
     expect(saved).toEqual({
       hotkey: 'Alt+F8',
+      agentHotkeys: ['Alt+F8'],
       dictationHotkey: 'Control+Shift',
+      dictationHotkeys: ['Control+Shift'],
+      handsFreeHotkey: DEFAULT_HANDS_FREE_HOTKEY,
+      dictationDoubleTapEnabled: true,
+      agentDoubleTapEnabled: true,
       asrMode: 'fake',
       appearanceTheme: 'system',
       agentVoiceId: DEFAULT_SETTINGS.agentVoiceId,
