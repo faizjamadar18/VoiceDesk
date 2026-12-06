@@ -85,6 +85,7 @@ const api: KestrelApi = {
   getSettings: () => ipcRenderer.invoke(IPC.getSettings) as Promise<KestrelSettings>,
   saveSettings: (settings) =>
     ipcRenderer.invoke(IPC.saveSettings, settings) as Promise<SaveSettingsResult>,
+  setShortcutCapture: (enabled) => ipcRenderer.send(IPC.shortcutCapture, enabled),
   hideWindow: () => ipcRenderer.send(IPC.hideWindow),
   quitApp: () => ipcRenderer.send(IPC.quit),
   minimizeWindow: () => ipcRenderer.send(IPC.windowMinimize),
@@ -93,15 +94,27 @@ const api: KestrelApi = {
   onState: (callback) => subscribe(IPC.state, callback),
   onSettingsChanged: (callback) => subscribe(IPC.settingsChanged, callback),
   getSystemTheme: () => ipcRenderer.invoke(IPC.getSystemTheme) as Promise<EffectiveTheme>,
+  getSystemPermissions: () =>
+    ipcRenderer.invoke(IPC.permissionsGetStatus) as Promise<SystemPermissionSnapshot>,
+  requestMicrophonePermission: () =>
+    ipcRenderer.invoke(IPC.permissionsRequestMicrophone) as Promise<SystemPermissionRequestResult>,
+  requestAccessibilityPermission: () =>
+    ipcRenderer.invoke(IPC.permissionsRequestAccessibility) as Promise<SystemPermissionRequestResult>,
+  requestScreenPermission: () =>
+    ipcRenderer.invoke(IPC.permissionsRequestScreen) as Promise<SystemPermissionRequestResult>,
   onSystemThemeChanged: (callback) => subscribe<EffectiveTheme>(IPC.systemThemeChanged, callback),
   onNotchShow: (callback) => subscribeEvent(IPC.notchShow, callback),
   onNotchHide: (callback) => subscribeEvent(IPC.notchHide, callback),
   onNotchDismiss: (callback) => subscribeEvent(IPC.notchDismiss, callback),
   onNotchStart: (callback) => subscribe<NotchStartPayload>(IPC.notchStart, callback),
-  onNotchStop: (callback) => subscribeEvent(IPC.notchStop, callback),
-  onNotchCancel: (callback) => subscribeEvent(IPC.notchCancel, callback),
+  onNotchStop: (callback) => subscribe<NotchStopPayload | undefined>(IPC.notchStop, callback),
+  onNotchCancel: (callback) => subscribe<NotchCancelPayload | undefined>(IPC.notchCancel, callback),
   onNotchState: (callback) => subscribe<NotchStatePayload>(IPC.notchState, callback),
   onNotchActivity: (callback) => subscribe<NotchActivity>(IPC.notchActivity, callback),
+  onNotchFocusInput: (callback) => subscribeEvent(IPC.notchFocusInput, callback),
+  onNotchTimeLimitWarning: (callback) =>
+    subscribe<TimeLimitWarningPayload>(IPC.notchTimeLimitWarning, callback),
+  onNotchAutoEnded: (callback) => subscribeEvent(IPC.notchAutoEnded, callback),
   sendNotchAudio: (samples, sampleRate) => {
     const payload: NotchAudioPayload = { samples, sampleRate }
     ipcRenderer.send(IPC.notchAudio, payload)
