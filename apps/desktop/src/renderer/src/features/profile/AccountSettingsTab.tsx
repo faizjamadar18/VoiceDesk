@@ -125,12 +125,6 @@ export function AccountSettingsTab({
     setIsEditingName(false)
   }
 
-  const handleCancelEdit = () => {
-    setEditFirstName(firstName)
-    setEditLastName(lastName)
-    setIsEditingName(false)
-  }
-
   const handleCheckUpdate = () => {
     if (updateTimerRef.current) {
       clearTimeout(updateTimerRef.current)
@@ -158,65 +152,79 @@ export function AccountSettingsTab({
     })
   }
 
+  const closeDeleteDialog = () => {
+    if (isDeleting) return
+    setShowDeleteModal(false)
+    setDeleteConfirmation('')
+    setDeleteError(null)
+  }
+
   const displayName = `${firstName} ${lastName}`.trim() || 'Faiz .'
   const isDeleteConfirmed = deleteConfirmation.trim().toLowerCase() === 'delete account'
 
+  const iconColor = isDarkMode ? 'text-gray-300' : 'text-gray-600'
+  const titleColor = isDarkMode ? 'text-gray-100' : 'text-gray-900'
+  const descColor = isDarkMode ? 'text-gray-400' : 'text-gray-500'
+  const valueColor = isDarkMode ? 'text-gray-300' : 'text-gray-600'
+  const actionButtonClasses = `px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs font-medium transition-all duration-200 focus:outline-none ${
+    isDarkMode
+      ? 'text-gray-200 border border-white/[0.04] bg-clip-padding bg-gradient-to-b from-white/[0.08] to-white/[0.01] hover:text-white hover:border-white/[0.08]'
+      : 'text-gray-700 border border-black/[0.04] bg-clip-padding bg-gradient-to-b from-white to-black/[0.02] hover:text-gray-900 hover:border-black/[0.08]'
+  }`
+  const inputClasses = `px-3 py-1.5 rounded-lg text-sm w-28 focus:outline-none focus:ring-2 ${
+    isDarkMode
+      ? 'bg-[var(--dark-modal-elevated)] border border-[var(--dark-modal-control-border)] text-gray-100 focus:border-[var(--dark-modal-control-hover-border)] focus:ring-[var(--dark-modal-divider)]'
+      : 'bg-gray-50 border border-gray-200 text-gray-900 focus:ring-gray-600/50'
+  }`
+
   return (
     <>
-      <div className="voiceos-account-container">
+      <div className="space-y-4">
         {/* 1. Name Card */}
-        <Card isDarkMode={isDarkMode} className="voiceos-account-card">
-          <div className="voiceos-account-row">
-            <div className="voiceos-account-left">
-              <span className="voiceos-account-icon" aria-hidden="true">
-                <UserRoundIcon size={20} />
-              </span>
-              <div className="voiceos-account-labels">
-                <h3 className="voiceos-account-title">Name</h3>
-                <p className="voiceos-account-desc">Used to understand the content on the screen</p>
+        <Card isDarkMode={isDarkMode} className="p-5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <UserRoundIcon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
+              <div>
+                <h3 className={`text-sm font-medium ${titleColor}`}>Name</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
+                  Used to understand the content on the screen
+                </p>
               </div>
             </div>
 
             {isEditingName ? (
-              <div className="voiceos-account-right">
-                <input
-                  type="text"
-                  value={editFirstName}
-                  onChange={(e) => setEditFirstName(e.target.value)}
-                  placeholder="First"
-                  className="voiceos-account-input"
-                  autoFocus
-                />
-                <input
-                  type="text"
-                  value={editLastName}
-                  onChange={(e) => setEditLastName(e.target.value)}
-                  placeholder="Last"
-                  className="voiceos-account-input"
-                />
+              <div className="flex items-center gap-2">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={editFirstName}
+                    onChange={(e) => setEditFirstName(e.target.value)}
+                    placeholder="First"
+                    className={inputClasses}
+                    autoFocus
+                  />
+                  <input
+                    type="text"
+                    value={editLastName}
+                    onChange={(e) => setEditLastName(e.target.value)}
+                    placeholder="Last"
+                    className={inputClasses}
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={handleSaveName}
-                  className="voiceos-account-btn voiceos-account-btn--primary"
+                  className={saveButtonClasses}
+                  style={saveButtonStyle}
                 >
                   Save
                 </button>
-                <button
-                  type="button"
-                  onClick={handleCancelEdit}
-                  className="voiceos-account-btn"
-                >
-                  Cancel
-                </button>
               </div>
             ) : (
-              <div className="voiceos-account-right">
-                <div className="voiceos-account-val">{displayName}</div>
-                <button
-                  type="button"
-                  onClick={handleStartEdit}
-                  className="voiceos-account-btn"
-                >
+              <div className="flex items-center gap-2">
+                <div className={`px-3 py-1.5 rounded-lg text-sm ${valueColor}`}>{displayName}</div>
+                <button type="button" onClick={handleStartEdit} className={actionButtonClasses}>
                   Edit
                 </button>
               </div>
