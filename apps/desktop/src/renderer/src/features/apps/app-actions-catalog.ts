@@ -56,13 +56,8 @@ export const APP_ACTIONS_CATALOG: Record<string, AppActionItem[]> = {
       "name": "Delete an event",
       "description": "Take an event off your calendar.",
       "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "calendars",
-      "name": "Your calendars",
-      "description": "See which calendars on the account it can work with.",
-      "confirmable": false
+      "asksFirst": true,
+      "pinned": true
     }
   ],
   "spotify": [
@@ -171,41 +166,15 @@ export const APP_ACTIONS_CATALOG: Record<string, AppActionItem[]> = {
       "confirmable": false
     },
     {
-      "id": "search",
-      "name": "Search messages",
-      "description": "Find what someone said, across the workspace.",
-      "confirmable": false
-    },
-    {
-      "id": "directory",
-      "name": "Find channels and people",
-      "description": "Look up a channel or a teammate by name or email.",
-      "confirmable": false
-    },
-    {
       "id": "dm",
       "name": "Open a DM",
       "description": "Start a direct message with someone.",
       "confirmable": false
     },
     {
-      "id": "reaction",
-      "name": "React to a message",
-      "description": "Add an emoji reaction to something.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
       "id": "reminder",
       "name": "Set a Slack reminder",
       "description": "Have Slack nudge you about something later.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "upload",
-      "name": "Upload a file",
-      "description": "Share a file into a channel or a DM.",
       "confirmable": true,
       "asksFirst": true
     }
