@@ -187,7 +187,10 @@ export class ComposioKeyStore {
   private readStored(): string | null {
     const filePath = this.filePath
     if (filePath === null) return null
+    return this.readKeyFile(filePath)
+  }
 
+  private readKeyFile(filePath: string): string | null {
     let text: string
     try {
       text = readFileSync(filePath, 'utf8')
