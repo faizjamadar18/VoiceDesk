@@ -64,6 +64,18 @@ export async function captureDisplay(display: ScreenDisplay): Promise<Uint8Array
   return new Uint8Array(source.thumbnail.toJPEG(85))
 }
 
+export async function canCaptureScreen(): Promise<boolean> {
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: 32, height: 32 }
+    })
+    return sources.some((source) => !source.thumbnail.isEmpty())
+  } catch {
+    return false
+  }
+}
+
 function toScreenDisplay(display: Electron.Display): ScreenDisplay {
   return {
     id: display.id,
