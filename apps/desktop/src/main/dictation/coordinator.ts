@@ -233,12 +233,26 @@ export class DictationCoordinator {
 
     try {
       await this.audioCapture.start()
+      if (generation !== this.sessionGeneration) {
+        try {
+          await this.audioCapture.cancel()
+        } catch {
+          // Ignore late cancellation cleanup errors
+        }
+      }
     } catch (err) {
+      if (generation !== this.sessionGeneration) return
       const error = err instanceof Error ? err : new Error(String(err))
       this.releaseFailure(error)
       this.onError?.(error)
       throw error
     }
+  }
+
+  enterHandsFree(): void {
+    if (this.session.state !== 'recording') return
+    this.handsFree = true
+    this.pillController?.setHandsFree(true)
   }
 
   /** Resolve the foreground window without blocking the session; may finish late. */
