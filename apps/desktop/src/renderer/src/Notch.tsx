@@ -649,10 +649,6 @@ function playSpeech(
   streamSpeech(trimmed, run, options, onReady, onStart, onEnd)
 }
 
-/** Mirrors MAX_SESSION_SECONDS in the main process (notch-controller.ts). */
-const NOTCH_RECORDING_CAP_SECONDS = 120
-/** VoiceOS sounds its "running out" alert during the final minute of the cap. */
-const NOTCH_WARNING_THRESHOLD_SECONDS = 60
 /** Longest the answer scroll region grows before it scrolls internally. */
 export const NOTCH_ANSWER_MAX_HEIGHT_PX = 340
 
@@ -792,6 +788,7 @@ export default function Notch(): JSX.Element {
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [isSynthesizing, setIsSynthesizing] = useState(false)
   const [isDismissing, setIsDismissing] = useState(false)
+  const [handsFree, setHandsFree] = useState(false)
   const [hotkeyKeys, setHotkeyKeys] = useState<string[]>(() => [...HOTKEY_LABEL])
   const [agentVoiceId, setAgentVoiceId] = useState<string>(DEFAULT_AGENT_VOICE_ID)
   const [agentVoiceEnabled, setAgentVoiceEnabled] = useState<boolean>(true)
