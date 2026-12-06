@@ -5,8 +5,14 @@ import {
 } from '../shared/agent-voices'
 import {
   IPC,
+  findIntegrationAction,
+  hotkeyLabel,
+  integrationActionPermissionKey,
+  isIntegrationId,
   normalizeAgentMemorySettings,
   normalizeAppearanceTheme,
+  normalizeIntegrationActionPermissions,
+  shortcutKey,
   type AgentMemorySettings,
   type AppearanceTheme,
   type AsrMode,
@@ -16,6 +22,7 @@ import {
   type SettingsNavigationTab,
   type SpeechSynthesizeOptions
 } from '../shared/types'
+import { isElectronAccelerator } from './hotkey'
 
 export interface BroadcastWindowLike {
   isDestroyed(): boolean
