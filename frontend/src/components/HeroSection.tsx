@@ -632,7 +632,7 @@ export default function HeroSection() {
               </h1>
 
               {/* Subheading */}
-              <p className="mx-auto mb-4 max-w-2xl text-base leading-relaxed text-gray-500 md:text-lg">
+              <p className="mx-auto mb-7 md:mb-4 max-w-2xl text-base leading-normal text-gray-500 md:text-lg">
                 Hold a key and speak into any app. VoiceDesk types, searches and acts
                 for you, on speech models that run on your own machine.
               </p>
