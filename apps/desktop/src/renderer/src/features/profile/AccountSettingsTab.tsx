@@ -1,16 +1,33 @@
 import { useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
+import voiceDeskLogo from '../../../../../../../assets/logo.svg'
 import type { DeleteAccountResult } from '../../../../shared/types'
 import { useToast } from '../../components/Toast'
+import { DashboardButton } from '../../components/ui/DashboardButton'
+import { Loader2Icon } from '../agent/icons'
 import { Card } from './Card'
 import {
-  ExternalLinkIcon,
+  CloseIcon,
   LogOutIcon,
   MailIcon,
   TrashIcon,
-  UserRoundIcon,
-  VoOutlineIcon
+  UserRoundIcon
 } from './icons'
+
+/**
+ * Exact shadcn `Button` (default variant, size="sm" + `px-3 py-1 h-8`) class
+ * string the VoiceOS reference renders for the Name "Save" control. The
+ * `bg-primary` / `text-primary-foreground` utilities are not mapped in this
+ * renderer's Tailwind theme, so those two colors are supplied inline from the
+ * same CSS variables to keep the visual result identical.
+ */
+const saveButtonClasses =
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive cursor-pointer h-8 gap-1.5 px-3 py-1"
+
+const saveButtonStyle: React.CSSProperties = {
+  backgroundColor: 'var(--primary)',
+  color: 'var(--primary-foreground)'
+}
 
 export interface AccountSettingsTabProps {
   isDarkMode?: boolean
@@ -71,10 +88,25 @@ export function AccountSettingsTab({
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [appVersion, setAppVersion] = useState('0.1.0')
   const updateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
+    let disposed = false
+    const statePromise = window.kestrel?.getState?.()
+    if (statePromise) {
+      void statePromise
+        .then((state) => {
+          if (!disposed && state.appVersion) {
+            setAppVersion(state.appVersion)
+          }
+        })
+        .catch(() => {
+          /* keep the packaged fallback */
+        })
+    }
     return () => {
+      disposed = true
       if (updateTimerRef.current) {
         clearTimeout(updateTimerRef.current)
       }
