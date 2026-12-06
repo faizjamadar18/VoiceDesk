@@ -1570,6 +1570,8 @@ export default function Notch(): JSX.Element {
       speaking={isSpeaking}
       showCancel={presentation.showCancel}
       onCancel={startDismissAnimation}
+      handsFree={presentation.showHandsFreeLock}
+      onCancelHandsFree={handleCancelHandsFree}
       onActivate={handleStartTypingFromIdle}
       onToggleVoice={handleToggleVoice}
       remainingSeconds={remainingSeconds}
