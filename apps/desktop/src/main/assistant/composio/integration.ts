@@ -193,6 +193,8 @@ export class ComposioIntegration {
         return this.status()
       }
 
+      this.hasKey = true
+
       // Already initialized: never create a second session.
       if (this.session !== null) {
         this.notify()
@@ -207,7 +209,13 @@ export class ComposioIntegration {
           providers: this.providerSpecs
         })
       } catch (error) {
-        this.error = sessionErrorMessage(error)
+        if (source === 'env' && error instanceof ComposioAuthError) {
+          this.hasKey = false
+          this.keySource = null
+          this.error = ENV_REJECTED_KEY_MESSAGE
+        } else {
+          this.error = sessionErrorMessage(error)
+        }
         this.session = null
         this.registered = []
         await this.closeMcp()
