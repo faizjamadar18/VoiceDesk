@@ -122,6 +122,9 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
   private lastState: PillStatePayload | null = null
   private disposed = false
   private lastConsoleSignature: string | null = null
+  private interactive = false
+  private interactiveRegion: NotchInteractiveRegion | null = null
+  private interactionTimer: NodeJS.Timeout | null = null
   private readonly onDisplayMetricsChanged: () => void
 
   constructor(win: BrowserWindow) {
@@ -134,6 +137,7 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
 
     win.webContents.on('did-start-loading', () => {
       this.ready = false
+      this.clearInteraction()
     })
     win.webContents.on('did-fail-load', (...args: unknown[]) => {
       const [, errorCode, errorDescription, validatedURL] = args
