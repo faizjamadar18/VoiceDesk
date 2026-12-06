@@ -166,10 +166,14 @@ let isQuitting = false
 let speechShutDown = false
 let hotkeyRegistered = false
 let hotkeyError: string | null = null
+let handsFreeHotkeyRegistered = true
+let handsFreeHotkeyError: string | null = null
 let hookError: string | null = null
 let triggerCount = 0
 let lastTriggeredAt: number | null = null
 let hotkeyChanging = false
+/** True while the settings UI is recording a new shortcut. */
+let shortcutCaptureEnabled = false
 let asrReady = false
 let asrError: string | null = null
 let transcriber: LiveTranscriber | null = null
@@ -275,11 +279,13 @@ function runtimeState(): KestrelRuntimeState {
     hotkeyLabel: hotkeyLabel(settings.hotkey),
     hotkeyRegistered,
     hotkeyError,
+    handsFreeHotkeyRegistered,
+    handsFreeHotkeyError,
     triggerCount,
     lastTriggeredAt,
     windowFocused: mainWindow?.isFocused() ?? false,
     appVersion: app.getVersion(),
-    hookRunning: keyHook !== null,
+    hookRunning: unifiedKeyHook !== null,
     hookError,
     settings,
     asrMode: mode,
