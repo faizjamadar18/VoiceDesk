@@ -6,6 +6,8 @@ export interface AppRowProps {
   app: AppItem
   onToggle: (id: string, connected: boolean) => void
   onSelect?: (app: AppItem) => void
+  onSetup?: (app: AppItem) => void
+  requiresSetup?: boolean
   disabled?: boolean
   showSeparator?: boolean
 }
@@ -14,11 +16,14 @@ export function AppRow({
   app,
   onToggle,
   onSelect,
+  onSetup,
+  requiresSetup = false,
   disabled = false,
   showSeparator = true
 }: AppRowProps): JSX.Element {
   const isSwitchDisabled = disabled || Boolean(app.soon)
   const isRowInteractive = !app.soon
+  const showSetupButton = !app.soon && requiresSetup
 
   return (
     <div
