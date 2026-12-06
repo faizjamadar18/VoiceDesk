@@ -449,6 +449,8 @@ function createMainWindow(): BrowserWindow {
   )
   win.webContents.on('will-navigate', (event) => event.preventDefault())
   win.webContents.on('did-finish-load', () => {
+    // A reload can drop an open shortcut recorder without running its cleanup.
+    if (shortcutCaptureEnabled) setShortcutCapture(false)
     broadcastState()
     if (authService) {
       sendToMain(IPC.authStateChanged, authService.getState())
@@ -501,43 +503,97 @@ function registerChord(hotkey: string): boolean {
   }
 }
 
-function stopKeyHook(): void {
-  keyHook?.stop()
-  keyHook = null
-  dictationKeyHook?.stop()
-  dictationKeyHook = null
+const shortcutRegistry: GlobalShortcutRegistryLike = {
+  isRegistered: (hotkey) => {
+    try {
+      return globalShortcut.isRegistered(hotkey)
+    } catch {
+      return false
+    }
+  },
+  register: registerChord,
+  unregister: safeUnregisterChord
 }
 
-async function ensureDictationKeyHook(): Promise<boolean> {
-  dictationKeyHook?.stop()
-  dictationKeyHook = null
-
-  const dictationShortcut = settings.dictationHotkey || DEFAULT_DICTATION_HOTKEY
-  const chord = parseHotkey(dictationShortcut)
-  if (!chord) {
-    console.warn(`[dictation-hotkey] Invalid shortcut: ${dictationShortcut}`)
-    return false
-  }
-
-  try {
-    dictationKeyHook = await startKeyHook(chord, {
-      onPress: () => dictationPushToTalk?.press(),
-      onRelease: () => dictationPushToTalk?.release(),
-      onCancel: () => dictationPushToTalk?.cancel()
-    })
-    console.log(`[dictation-hotkey] hook started for ${formatHotkey(chord)}`)
-    return true
-  } catch (error) {
-    dictationKeyHook = null
-    console.error('[dictation-hotkey] hook failed', error)
-    return false
-  }
+/** Every Agent Mode shortcut, falling back to the legacy singular field. */
+function resolveAgentHotkeys(
+  source: Pick<KestrelSettings, 'hotkey' | 'agentHotkeys'>
+): string[] {
+  const list = Array.isArray(source.agentHotkeys)
+    ? source.agentHotkeys.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+    : []
+  return list.length > 0 ? list : [source.hotkey]
 }
 
+/** Every Dictation Mode shortcut, falling back to the legacy singular field. */
+function resolveDictationHotkeys(
+  source: Pick<KestrelSettings, 'dictationHotkey' | 'dictationHotkeys'>
+): string[] {
+  const list = Array.isArray(source.dictationHotkeys)
+    ? source.dictationHotkeys.filter(
+        (value): value is string => typeof value === 'string' && value.trim().length > 0
+      )
+    : []
+  return list.length > 0 ? list : [source.dictationHotkey || DEFAULT_DICTATION_HOTKEY]
+}
+
+function resolveHandsFreeHotkey(source: Pick<KestrelSettings, 'handsFreeHotkey'>): string {
+  return typeof source.handsFreeHotkey === 'string' && source.handsFreeHotkey.trim().length > 0
+    ? source.handsFreeHotkey
+    : DEFAULT_HANDS_FREE_HOTKEY
+}
+
+const HANDS_FREE_NEEDS_MODIFIER_MESSAGE =
+  "Include at least one modifier key (fn, ⌃, ⌥, ⌘, ⇧) or mouse button so normal typing can't trigger hands-free mode."
+
+function syncShortcutEngineConfig(): void {
+  shortcutEngine?.updateConfig({
+    enabled: !shortcutCaptureEnabled,
+    agentHotkeys: resolveAgentHotkeys(settings),
+    dictationHotkeys: resolveDictationHotkeys(settings),
+    handsFreeHotkey: resolveHandsFreeHotkey(settings),
+    dictationDoubleTapEnabled: settings.dictationDoubleTapEnabled !== false,
+    agentDoubleTapEnabled: settings.agentDoubleTapEnabled !== false
+  })
+}
 
 /**
- * Runs on the hotkey press so the capture resolves while the 300ms hold is
- * still arming. Our own windows are skipped: text in our UI is not a selection.
+ * Canonicalize and validate a mode's shortcut list. Throws a user-facing
+ * message for invalid syntax, duplicates, or an out-of-range count.
+ */
+function canonicalizeHotkeyList(values: readonly string[], label: string): string[] {
+  if (values.length === 0) {
+    throw new Error(`${label} needs at least one shortcut.`)
+  }
+  if (values.length > MAX_SHORTCUTS_PER_MODE) {
+    throw new Error(`${label} supports up to ${MAX_SHORTCUTS_PER_MODE} shortcuts.`)
+  }
+
+  const result: string[] = []
+  const seen = new Set<string>()
+  for (const value of values) {
+    const canonical = canonicalizeHotkey(value)
+    if (!canonical) {
+      throw new Error('Use a key combination, for example Control+Alt or Alt+F8.')
+    }
+    const key = shortcutKey(canonical)
+    if (seen.has(key)) {
+      throw new Error('The same shortcut is listed more than once.')
+    }
+    seen.add(key)
+    result.push(canonical)
+  }
+  return result
+}
+
+function stopKeyHook(): void {
+  unifiedKeyHook?.stop()
+  unifiedKeyHook = null
+}
+
+/**
+ * Runs on the hotkey press so the capture resolves while the 200ms provisional
+ * window is still arming. Our own windows are skipped: text in our UI is not a selection.
  */
 async function captureHighlightedText(): Promise<void> {
   if (!notchController) return
