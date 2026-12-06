@@ -24,12 +24,118 @@ export interface KeyHookOptions {
 
 export type KeyCodeMap = Record<string, number>
 
+export interface UnifiedKeyEvent {
+  type: 'keydown' | 'keyup'
+  key: string
+  eventTimeMs: number
+}
+
+export interface UnifiedKeyHookCallbacks {
+  onKeyEvent: (event: UnifiedKeyEvent) => void
+  onMouseDown?: (event: { x: number; y: number }) => void
+}
+
+const UIOHOOK_NAME_TO_TOKEN: Record<string, string> = {
+  Ctrl: 'control-left',
+  CtrlRight: 'control-right',
+  Shift: 'shift-left',
+  ShiftRight: 'shift-right',
+  Alt: 'alt-left',
+  AltRight: 'alt-right',
+  Meta: 'meta-left',
+  MetaRight: 'meta-right',
+  Space: 'space',
+  Escape: 'escape',
+  Tab: 'tab',
+  Enter: 'enter',
+  Backspace: 'backspace',
+  Delete: 'delete',
+  Insert: 'insert',
+  Home: 'home',
+  End: 'end',
+  PageUp: 'pageup',
+  PageDown: 'pagedown',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  CapsLock: 'capslock',
+  NumLock: 'numlock',
+  ScrollLock: 'scrolllock',
+  PrintScreen: 'printscreen',
+  Semicolon: ';',
+  Equal: '=',
+  Comma: ',',
+  Minus: '-',
+  Period: '.',
+  Slash: '/',
+  Backquote: '`',
+  BracketLeft: '[',
+  Backslash: '\\',
+  BracketRight: ']',
+  Quote: "'"
+}
+
+const reverseKeyMapCache = new WeakMap<KeyCodeMap, Map<number, string>>()
+
+function getReverseKeyMap(keyMap: KeyCodeMap): Map<number, string> {
+  const cached = reverseKeyMapCache.get(keyMap)
+  if (cached) return cached
+
+  const reverse = new Map<number, string>()
+  for (const [name, code] of Object.entries(keyMap)) {
+    if (typeof code !== 'number') continue
+    const token = UIOHOOK_NAME_TO_TOKEN[name] ?? name.toLowerCase()
+    if (!reverse.has(code)) {
+      reverse.set(code, token)
+    }
+  }
+  reverseKeyMapCache.set(keyMap, reverse)
+  return reverse
+}
+
+/**
+ * Translate a raw uiohook keycode into a normalized key token for `VoiceOsShortcutEngine`.
+ */
+export function uiohookKeycodeToToken(keycode: number, keyMap: KeyCodeMap): string {
+  return getReverseKeyMap(keyMap).get(keycode) ?? `key-${keycode}`
+}
+
 const MODIFIER_CODES = {
   ctrl: ['Ctrl', 'CtrlRight'],
   alt: ['Alt', 'AltRight'],
   shift: ['Shift', 'ShiftRight'],
   meta: ['Meta', 'MetaRight']
 } as const
+
+/** Canonical main tokens -> uiohook key names for extended (non-letter) keys. */
+const MAIN_KEY_CODES: Record<string, string> = {
+  Space: 'Space',
+  Tab: 'Tab',
+  Enter: 'Enter',
+  Backspace: 'Backspace',
+  Delete: 'Delete',
+  Insert: 'Insert',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown',
+  Up: 'ArrowUp',
+  Down: 'ArrowDown',
+  Left: 'ArrowLeft',
+  Right: 'ArrowRight',
+  ';': 'Semicolon',
+  '=': 'Equal',
+  ',': 'Comma',
+  '-': 'Minus',
+  '.': 'Period',
+  '/': 'Slash',
+  '`': 'Backquote',
+  '[': 'BracketLeft',
+  '\\': 'Backslash',
+  ']': 'BracketRight',
+  "'": 'Quote'
+}
 
 /**
  * Translate a parsed chord into the raw keycodes the low-level hook reports.
