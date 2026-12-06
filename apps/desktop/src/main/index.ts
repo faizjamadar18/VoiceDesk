@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
@@ -10,6 +11,7 @@ import {
   screen,
   session,
   shell,
+  systemPreferences,
   Tray
 } from 'electron'
 import { statSync } from 'node:fs'
