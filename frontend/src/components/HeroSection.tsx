@@ -606,15 +606,14 @@ export default function HeroSection() {
           />
 
           <div
-            className="relative z-5 flex flex-col items-center justify-center px-4 md:px-6 pt-24 pb-10"
+            className="relative z-5 flex flex-col items-center justify-center px-4 md:px-6 pt-42 md:pt-24 pb-10"
             style={{ minHeight: "min(100vh, 1200px)" }}
           >
             <div className="relative text-center max-w-4xl" style={{ zIndex: 3 }}>
               {/* Title */}
               <h1
-                className="section-title mb-4 leading-[1.12]"
+                className="section-title hero-title mb-5 md:mb-4 leading-[1.12]"
                 style={{
-                  fontSize: "clamp(2.1rem, 10.2vw, 4.75rem)",
                   fontWeight: 600,
                   letterSpacing: "-0.03em",
                   whiteSpace: "pre-line",
