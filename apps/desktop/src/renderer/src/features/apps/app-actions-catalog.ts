@@ -449,90 +449,6 @@ export const APP_ACTIONS_CATALOG: Record<string, AppActionItem[]> = {
       "asksFirst": true
     }
   ],
-  "canvas": [
-    {
-      "id": "courses",
-      "name": "Your courses",
-      "description": "See what you're enrolled in this term.",
-      "confirmable": false
-    },
-    {
-      "id": "assignments",
-      "name": "Assignments",
-      "description": "Read what's been set, and when it's due.",
-      "confirmable": false
-    },
-    {
-      "id": "grades",
-      "name": "Grades and submissions",
-      "description": "Check what you've handed in and what came back.",
-      "confirmable": false
-    },
-    {
-      "id": "submit",
-      "name": "Submit an assignment",
-      "description": "Hand work in, or save it as a draft first.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "todo",
-      "name": "What's due next",
-      "description": "See your to-do list and what's coming up.",
-      "confirmable": false
-    },
-    {
-      "id": "calendar-read",
-      "name": "Course calendar",
-      "description": "Read the events on your course calendars.",
-      "confirmable": false
-    },
-    {
-      "id": "calendar-create",
-      "name": "Add a calendar event",
-      "description": "Put something on your Canvas calendar.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "material",
-      "name": "Course material",
-      "description": "Work through modules and see recent course activity.",
-      "confirmable": false
-    },
-    {
-      "id": "announcements",
-      "name": "Announcements and discussions",
-      "description": "Catch up on what instructors and classmates posted.",
-      "confirmable": false
-    },
-    {
-      "id": "discussion-post",
-      "name": "Post to a discussion",
-      "description": "Reply in a course discussion thread.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "inbox",
-      "name": "Your Canvas inbox",
-      "description": "Read the messages sitting in Canvas.",
-      "confirmable": false
-    },
-    {
-      "id": "message",
-      "name": "Send a message",
-      "description": "Message an instructor or a classmate.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "profile",
-      "name": "Your profile",
-      "description": "Confirm which Canvas account is connected.",
-      "confirmable": false
-    }
-  ],
   "twitter": [
     {
       "id": "post",
@@ -591,34 +507,6 @@ export const APP_ACTIONS_CATALOG: Record<string, AppActionItem[]> = {
       "name": "Look up a profile",
       "description": "Resolve a username or account id to the person behind it.",
       "confirmable": false
-    }
-  ],
-  "obsidian": [
-    {
-      "id": "search_notes",
-      "name": "Search your vault",
-      "description": "Find notes by what's written in them.",
-      "confirmable": false
-    },
-    {
-      "id": "read_note",
-      "name": "Read a note",
-      "description": "Open one note from the vault.",
-      "confirmable": false
-    },
-    {
-      "id": "create_note",
-      "name": "Create a note",
-      "description": "Add a new note to the vault.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "append_note",
-      "name": "Add to a note",
-      "description": "Append text to a note you already have.",
-      "confirmable": true,
-      "asksFirst": true
     }
   ],
   "codex": [
