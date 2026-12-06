@@ -309,8 +309,14 @@ export class ComposioIntegration {
       this.error = null
 
       const { key, source } = this.keyStore.read()
-      this.hasKey = key !== null
-      this.keySource = source
+      if (source === 'env' && key !== null && keyProblem(key) !== null) {
+        this.hasKey = false
+        this.keySource = null
+        this.error = ENV_CONSUMER_KEY_MESSAGE
+      } else {
+        this.hasKey = key !== null
+        this.keySource = source
+      }
       this.notify()
       return this.status()
     } catch (error) {
