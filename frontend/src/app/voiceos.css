@@ -117,6 +117,10 @@
 .sl-caption .dv-caption{white-space:nowrap;font-size:min(20px, calc(4cqw - 0.64px));padding:.5em 1em}
 .sl-caption .dv-word{animation-name:none}
 .sl-caption.is-on .dv-word{animation-name:dv-word-in}
+#stop-looking .sl-caption{opacity:0;transform:translateY(8px);transition:opacity .3s ease,transform .3s ease,visibility 0s linear .3s}
+#stop-looking .sl-caption.is-on{opacity:1;transform:translateY(0);transition:opacity .4s ease,transform .4s ease,visibility 0s}
+#stop-looking .sl-caption .dv-word,#stop-looking .sl-caption.is-on .dv-word{animation-name:none}
+@media (prefers-reduced-motion:reduce){#stop-looking .sl-caption{transition:none}}
 @media (prefers-reduced-motion:reduce){.sl-caption .dv-word{animation:none}}
 
 /* === INLINE STYLE TAG 5 === */
