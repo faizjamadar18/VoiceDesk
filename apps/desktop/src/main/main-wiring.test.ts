@@ -1,15 +1,20 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_DICTATION_SETTINGS } from '../shared/dictation'
-import { IPC } from '../shared/types'
+import { DEFAULT_HANDS_FREE_HOTKEY, IPC } from '../shared/types'
 import {
+  applyCrossModeHotkeys,
+  applyIntegrationActionPermissionChange,
   broadcastToWindows,
   buildMainWindowAppearanceOptions,
   buildNonProviderSettingsPatch,
   extractSpeechSynthesizeOptions,
+  planCrossModeHotkeyChanges,
   resolveNativeSystemTheme,
   resolveSpeechSynthesisOptions,
+  restoreShortcutsAfterCapture,
   syncNativeThemeSource,
-  type BroadcastWindowLike
+  type BroadcastWindowLike,
+  type HotkeyRegistrationBackend
 } from './main-wiring'
 
 describe('main-wiring appearance & theme helpers', () => {
@@ -199,5 +204,707 @@ describe('broadcastToWindows', () => {
 
     expect(main.send).toHaveBeenCalledTimes(1)
     expect(main.send).toHaveBeenCalledWith(IPC.historyChanged)
+  })
+})
+
+describe('multi-shortcut wiring helpers', () => {
+  it('preserves agentHotkeys and dictationHotkeys in buildNonProviderSettingsPatch without aliasing caller arrays', () => {
+    const agentHotkeys = ['Control+Alt', 'Alt+F8']
+    const dictationHotkeys = ['Control+Shift', 'Alt+F9']
+
+    const patch = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      agentHotkeys,
+      dictationHotkey: 'Control+Shift',
+      dictationHotkeys,
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS
+    })
+
+    expect(patch.agentHotkeys).toEqual(['Control+Alt', 'Alt+F8'])
+    expect(patch.dictationHotkeys).toEqual(['Control+Shift', 'Alt+F9'])
+
+    agentHotkeys.push('Alt+F10')
+    dictationHotkeys.push('Alt+F11')
+    expect(patch.agentHotkeys).toEqual(['Control+Alt', 'Alt+F8'])
+    expect(patch.dictationHotkeys).toEqual(['Control+Shift', 'Alt+F9'])
+
+    const singularOnlyPatch = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS
+    })
+    expect('agentHotkeys' in singularOnlyPatch).toBe(false)
+    expect('dictationHotkeys' in singularOnlyPatch).toBe(false)
+  })
+
+  it('plans cross-mode swaps and releases only chords leaving both modes', () => {
+    const swapPlan = planCrossModeHotkeyChanges(
+      { agentHotkeys: ['Alt+F8'], dictationHotkeys: ['Alt+F9'] },
+      { agentHotkeys: ['Alt+F9'], dictationHotkeys: ['Alt+F8'] }
+    )
+    expect(swapPlan).toEqual({
+      agentChanged: true,
+      dictationChanged: true,
+      acceleratorsToRelease: [],
+      acceleratorsToAcquire: [],
+      previousAccelerators: ['Alt+F8', 'Alt+F9'],
+      targetAccelerators: ['Alt+F9', 'Alt+F8']
+    })
+
+    const moveAndReplacePlan = planCrossModeHotkeyChanges(
+      { agentHotkeys: ['Alt+F8', 'Alt+F11', 'Control+Alt'], dictationHotkeys: ['Alt+F9'] },
+      { agentHotkeys: ['Alt+F9', 'Alt+F12'], dictationHotkeys: ['Alt+F8', 'Control+Shift'] }
+    )
+    expect(moveAndReplacePlan).toEqual({
+      agentChanged: true,
+      dictationChanged: true,
+      acceleratorsToRelease: ['Alt+F11'],
+      acceleratorsToAcquire: ['Alt+F12'],
+      previousAccelerators: ['Alt+F8', 'Alt+F11', 'Alt+F9'],
+      targetAccelerators: ['Alt+F9', 'Alt+F12', 'Alt+F8']
+    })
+  })
+
+  function createFakeHotkeyBackend(options: {
+    initialRegistered?: string[]
+    initialAgentHotkeys?: string[]
+    initialDictationHotkeys?: string[]
+    captureActive?: boolean
+    failRegister?: Set<string>
+    failAgentHookOn?: string[]
+    failDictationHookOn?: string[]
+  } = {}) {
+    const registered = new Set<string>(options.initialRegistered ?? [])
+    const ops: string[] = []
+    const hookHistory: { agent: string[][]; dictation: string[][] } = {
+      agent: [],
+      dictation: []
+    }
+    const state = {
+      agentHotkeys: [...(options.initialAgentHotkeys ?? ['Control+Alt'])],
+      dictationHotkeys: [...(options.initialDictationHotkeys ?? ['Control+Shift'])],
+      hotkeyRegistered: true,
+      hotkeyError: null as string | null
+    }
+
+    const backend: HotkeyRegistrationBackend = {
+      isRegistered: (hotkey) => registered.has(hotkey),
+      register: (hotkey) => {
+        ops.push(`register:${hotkey}`)
+        if (options.failRegister?.has(hotkey)) return false
+        registered.add(hotkey)
+        return true
+      },
+      unregister: (hotkey) => {
+        ops.push(`unregister:${hotkey}`)
+        registered.delete(hotkey)
+      },
+      isCaptureActive: () => options.captureActive ?? false,
+      applyState: (next) => {
+        state.agentHotkeys = [...next.agentHotkeys]
+        state.dictationHotkeys = [...next.dictationHotkeys]
+        state.hotkeyRegistered = next.hotkeyRegistered
+        state.hotkeyError = next.hotkeyError
+      },
+      restartAgentHook: async () => {
+        hookHistory.agent.push([...state.agentHotkeys])
+        if (
+          options.failAgentHookOn &&
+          state.agentHotkeys.some((h) => options.failAgentHookOn?.includes(h))
+        ) {
+          return { ok: false, error: 'agent hook failed' }
+        }
+        return { ok: true, error: null }
+      },
+      restartDictationHook: async () => {
+        hookHistory.dictation.push([...state.dictationHotkeys])
+        if (
+          options.failDictationHookOn &&
+          state.dictationHotkeys.some((h) => options.failDictationHookOn?.includes(h))
+        ) {
+          return { ok: false, error: 'dictation hook failed' }
+        }
+        return { ok: true, error: null }
+      }
+    }
+
+    return { registered, ops, hookHistory, state, backend }
+  }
+
+  it('releases removed chords before registering added chords and keeps swapped chords registered', async () => {
+    const fake = createFakeHotkeyBackend({
+      initialRegistered: ['Alt+F8', 'Alt+F11', 'Alt+F9'],
+      initialAgentHotkeys: ['Alt+F8', 'Alt+F11'],
+      initialDictationHotkeys: ['Alt+F9']
+    })
+
+    const result = await applyCrossModeHotkeys(
+      { agentHotkeys: ['Alt+F8', 'Alt+F11'], dictationHotkeys: ['Alt+F9'] },
+      { agentHotkeys: ['Alt+F9', 'Alt+F12'], dictationHotkeys: ['Alt+F8'] },
+      fake.backend
+    )
+
+    expect(result).toEqual({ ok: true, error: null })
+    expect(fake.ops).toEqual(['unregister:Alt+F11', 'register:Alt+F12'])
+    expect([...fake.registered].sort()).toEqual(['Alt+F12', 'Alt+F8', 'Alt+F9'])
+    expect(fake.state).toEqual({
+      agentHotkeys: ['Alt+F9', 'Alt+F12'],
+      dictationHotkeys: ['Alt+F8'],
+      hotkeyRegistered: true,
+      hotkeyError: null
+    })
+    expect(fake.hookHistory.agent).toEqual([['Alt+F9', 'Alt+F12']])
+    expect(fake.hookHistory.dictation).toEqual([['Alt+F8']])
+  })
+
+  it('rolls back both modes cleanly when Dictation hook fails after Agent Mode was updated', async () => {
+    const fake = createFakeHotkeyBackend({
+      initialRegistered: ['Alt+F8', 'Alt+F11', 'Alt+F9'],
+      initialAgentHotkeys: ['Alt+F8', 'Alt+F11'],
+      initialDictationHotkeys: ['Alt+F9'],
+      failDictationHookOn: ['Alt+F12']
+    })
+
+    const result = await applyCrossModeHotkeys(
+      { agentHotkeys: ['Alt+F8', 'Alt+F11'], dictationHotkeys: ['Alt+F9'] },
+      { agentHotkeys: ['Alt+F9'], dictationHotkeys: ['Alt+F8', 'Alt+F12'] },
+      fake.backend
+    )
+
+    expect(result).toEqual({ ok: false, error: 'dictation hook failed' })
+    expect([...fake.registered].sort()).toEqual(['Alt+F11', 'Alt+F8', 'Alt+F9'])
+    expect(fake.state).toEqual({
+      agentHotkeys: ['Alt+F8', 'Alt+F11'],
+      dictationHotkeys: ['Alt+F9'],
+      hotkeyRegistered: true,
+      hotkeyError: null
+    })
+    expect(fake.hookHistory.agent).toEqual([['Alt+F9'], ['Alt+F8', 'Alt+F11']])
+    expect(fake.hookHistory.dictation).toEqual([['Alt+F8', 'Alt+F12'], ['Alt+F9']])
+  })
+
+  it('rolls back globalShortcut reservations cleanly when registering a new chord fails', async () => {
+    const fake = createFakeHotkeyBackend({
+      initialRegistered: ['Alt+F8', 'Alt+F9'],
+      initialAgentHotkeys: ['Alt+F8'],
+      initialDictationHotkeys: ['Alt+F9'],
+      failRegister: new Set(['Alt+F12'])
+    })
+
+    const result = await applyCrossModeHotkeys(
+      { agentHotkeys: ['Alt+F8'], dictationHotkeys: ['Alt+F9'] },
+      { agentHotkeys: ['Alt+F10'], dictationHotkeys: ['Alt+F12'] },
+      fake.backend
+    )
+
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain('Alt+F12')
+    expect([...fake.registered].sort()).toEqual(['Alt+F8', 'Alt+F9'])
+    expect(fake.state.agentHotkeys).toEqual(['Alt+F8'])
+    expect(fake.state.dictationHotkeys).toEqual(['Alt+F9'])
+    expect(fake.hookHistory.agent).toEqual([])
+    expect(fake.hookHistory.dictation).toEqual([])
+  })
+
+  it('does not re-register released chords on rollback while shortcut capture is active', async () => {
+    const fake = createFakeHotkeyBackend({
+      initialRegistered: [],
+      initialAgentHotkeys: ['Alt+F8'],
+      initialDictationHotkeys: ['Alt+F9'],
+      captureActive: true,
+      failAgentHookOn: ['Alt+F10']
+    })
+
+    const result = await applyCrossModeHotkeys(
+      { agentHotkeys: ['Alt+F8'], dictationHotkeys: ['Alt+F9'] },
+      { agentHotkeys: ['Alt+F10'], dictationHotkeys: ['Alt+F9'] },
+      fake.backend
+    )
+
+    expect(result).toEqual({ ok: false, error: 'agent hook failed' })
+    expect([...fake.registered]).toEqual([])
+    expect(fake.state.agentHotkeys).toEqual(['Alt+F8'])
+    expect(fake.state.hotkeyRegistered).toBe(true)
+    expect(fake.state.hotkeyError).toBeNull()
+    expect(fake.hookHistory.agent).toEqual([['Alt+F10'], ['Alt+F8']])
+  })
+
+  it('does not emit a transient hotkeyError when applying shortcuts while capture is active', async () => {
+    const fake = createFakeHotkeyBackend({
+      initialRegistered: [],
+      initialAgentHotkeys: ['Alt+F8'],
+      initialDictationHotkeys: ['Alt+F9'],
+      captureActive: true
+    })
+
+    const result = await applyCrossModeHotkeys(
+      { agentHotkeys: ['Alt+F8'], dictationHotkeys: ['Alt+F9'] },
+      { agentHotkeys: ['Alt+F8'], dictationHotkeys: ['Alt+F10'] },
+      fake.backend
+    )
+
+    expect(result).toEqual({ ok: true, error: null })
+    expect(fake.state).toEqual({
+      agentHotkeys: ['Alt+F8'],
+      dictationHotkeys: ['Alt+F10'],
+      hotkeyRegistered: true,
+      hotkeyError: null
+    })
+  })
+
+  it('restoreShortcutsAfterCapture re-registers both modes accelerators and reports failures cleanly', () => {
+    const registered = new Set<string>(['Alt+F8'])
+    const failSet = new Set<string>(['Alt+F10'])
+    const registry = {
+      isRegistered: (hotkey: string) => registered.has(hotkey),
+      register: (hotkey: string) => {
+        if (failSet.has(hotkey)) return false
+        registered.add(hotkey)
+        return true
+      },
+      unregister: (hotkey: string) => {
+        registered.delete(hotkey)
+      }
+    }
+
+    const okResult = restoreShortcutsAfterCapture(
+      {
+        agentHotkeys: ['Control+Alt', 'Alt+F8', 'Alt+F9'],
+        dictationHotkeys: ['Control+Shift', 'Alt+F11']
+      },
+      registry
+    )
+    expect(okResult).toEqual({
+      hotkeyRegistered: true,
+      hotkeyError: null,
+      failedDictationHotkeys: []
+    })
+    expect([...registered].sort()).toEqual(['Alt+F11', 'Alt+F8', 'Alt+F9'])
+
+    registered.clear()
+    failSet.add('Alt+F9')
+    const failResult = restoreShortcutsAfterCapture(
+      {
+        agentHotkeys: ['Alt+F8', 'Alt+F9'],
+        dictationHotkeys: ['Alt+F10', 'Alt+F11']
+      },
+      registry
+    )
+    expect(failResult.hotkeyRegistered).toBe(false)
+    expect(failResult.hotkeyError).toContain('Alt+F9')
+    expect(failResult.failedDictationHotkeys).toEqual(['Alt+F10'])
+    expect([...registered].sort()).toEqual(['Alt+F11', 'Alt+F8'])
+  })
+
+  it('includes handsFreeHotkey and double-tap flags in buildNonProviderSettingsPatch only when supplied', () => {
+    const patch = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      handsFreeHotkey: DEFAULT_HANDS_FREE_HOTKEY,
+      dictationDoubleTapEnabled: false,
+      agentDoubleTapEnabled: true,
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS
+    })
+
+    expect(patch.handsFreeHotkey).toBe(DEFAULT_HANDS_FREE_HOTKEY)
+    expect(patch.dictationDoubleTapEnabled).toBe(false)
+    expect(patch.agentDoubleTapEnabled).toBe(true)
+
+    const omittedPatch = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS
+    })
+    expect('handsFreeHotkey' in omittedPatch).toBe(false)
+    expect('dictationDoubleTapEnabled' in omittedPatch).toBe(false)
+    expect('agentDoubleTapEnabled' in omittedPatch).toBe(false)
+  })
+
+  it('plans handsFreeHotkey globalShortcut release/acquire transitions alongside mode hotkeys', () => {
+    const plan = planCrossModeHotkeyChanges(
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Control+Shift+Space'
+      },
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Alt+Shift+Space'
+      }
+    )
+
+    expect(plan).toEqual({
+      agentChanged: false,
+      dictationChanged: false,
+      handsFreeChanged: true,
+      acceleratorsToRelease: ['Control+Shift+Space'],
+      acceleratorsToAcquire: ['Alt+Shift+Space'],
+      previousAccelerators: ['Alt+F8', 'Control+Shift+Space'],
+      targetAccelerators: ['Alt+F8', 'Alt+Shift+Space']
+    })
+
+    // Swapping a mode accelerator with handsFreeHotkey keeps it registered without churn
+    const swapPlan = planCrossModeHotkeyChanges(
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Alt+F9'
+      },
+      {
+        agentHotkeys: ['Alt+F9'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Alt+F8'
+      }
+    )
+    expect(swapPlan).toEqual({
+      agentChanged: true,
+      dictationChanged: false,
+      handsFreeChanged: true,
+      acceleratorsToRelease: [],
+      acceleratorsToAcquire: [],
+      previousAccelerators: ['Alt+F8', 'Alt+F9'],
+      targetAccelerators: ['Alt+F9', 'Alt+F8']
+    })
+
+    // Modifier-only handsFreeHotkey is skipped from globalShortcut accelerators
+    const modifierOnlyPlan = planCrossModeHotkeyChanges(
+      {
+        agentHotkeys: ['Control+Alt'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Control+Shift+Space'
+      },
+      {
+        agentHotkeys: ['Control+Alt'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Alt+Shift'
+      }
+    )
+    expect(modifierOnlyPlan).toEqual({
+      agentChanged: false,
+      dictationChanged: false,
+      handsFreeChanged: true,
+      acceleratorsToRelease: ['Control+Shift+Space'],
+      acceleratorsToAcquire: [],
+      previousAccelerators: ['Control+Shift+Space'],
+      targetAccelerators: []
+    })
+  })
+
+  it('registers, rolls back, and partially degrades handsFreeHotkey without blocking mode triggers', async () => {
+    const registered = new Set<string>(['Alt+F8', 'Control+Shift+Space'])
+    const ops: string[] = []
+    const hookHistory = { agent: 0, dictation: 0, handsFree: 0 }
+    let failRegister = new Set<string>()
+    let failHandsFreeHook = false
+    let captureActive = false
+    const state = {
+      agentHotkeys: ['Alt+F8'],
+      dictationHotkeys: ['Control+Shift'],
+      handsFreeHotkey: 'Control+Shift+Space' as string | undefined,
+      hotkeyRegistered: true,
+      hotkeyError: null as string | null,
+      handsFreeHotkeyRegistered: true as boolean | undefined,
+      handsFreeHotkeyError: null as string | null | undefined
+    }
+
+    const backend: HotkeyRegistrationBackend = {
+      isRegistered: (hotkey) => registered.has(hotkey),
+      register: (hotkey) => {
+        ops.push(`register:${hotkey}`)
+        if (failRegister.has(hotkey)) return false
+        registered.add(hotkey)
+        return true
+      },
+      unregister: (hotkey) => {
+        ops.push(`unregister:${hotkey}`)
+        registered.delete(hotkey)
+      },
+      isCaptureActive: () => captureActive,
+      applyState: (next) => {
+        state.agentHotkeys = [...next.agentHotkeys]
+        state.dictationHotkeys = [...next.dictationHotkeys]
+        state.handsFreeHotkey = next.handsFreeHotkey
+        state.hotkeyRegistered = next.hotkeyRegistered
+        state.hotkeyError = next.hotkeyError
+        state.handsFreeHotkeyRegistered = next.handsFreeHotkeyRegistered
+        state.handsFreeHotkeyError = next.handsFreeHotkeyError
+      },
+      restartAgentHook: async () => {
+        hookHistory.agent += 1
+        return { ok: true, error: null }
+      },
+      restartDictationHook: async () => {
+        hookHistory.dictation += 1
+        return { ok: true, error: null }
+      },
+      restartHandsFreeHook: async () => {
+        hookHistory.handsFree += 1
+        if (failHandsFreeHook && state.handsFreeHotkey === 'Alt+Shift+Space') {
+          return { ok: false, error: 'hands-free hook failed' }
+        }
+        return { ok: true, error: null }
+      }
+    }
+
+    // 1) Successful handsFreeHotkey change
+    const ok = await applyCrossModeHotkeys(
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Control+Shift+Space'
+      },
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Alt+Shift+Space'
+      },
+      backend
+    )
+    expect(ok).toEqual({ ok: true, error: null })
+    expect(ops).toEqual(['unregister:Control+Shift+Space', 'register:Alt+Shift+Space'])
+    expect(state.handsFreeHotkey).toBe('Alt+Shift+Space')
+    expect(state.handsFreeHotkeyRegistered).toBe(true)
+    expect(state.handsFreeHotkeyError).toBeNull()
+    expect(hookHistory).toEqual({ agent: 0, dictation: 0, handsFree: 1 })
+
+    // 2) Rollback restores previous handsFreeHotkey when restartHandsFreeHook fails
+    failHandsFreeHook = true
+    await applyCrossModeHotkeys(
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Alt+Shift+Space'
+      },
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Control+Shift+Space'
+      },
+      backend
+    )
+    expect(registered.has('Control+Shift+Space')).toBe(true)
+
+    const rollbackResult = await applyCrossModeHotkeys(
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Control+Shift+Space'
+      },
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Alt+Shift+Space'
+      },
+      backend
+    )
+    expect(rollbackResult).toEqual({ ok: false, error: 'hands-free hook failed' })
+    expect([...registered].sort()).toEqual(['Alt+F8', 'Control+Shift+Space'])
+    expect(state.handsFreeHotkey).toBe('Control+Shift+Space')
+    expect(state.handsFreeHotkeyRegistered).toBe(true)
+    expect(state.handsFreeHotkeyError).toBeNull()
+
+    // 3) Partial failure: handsFreeHotkey globalShortcut failure tracks handsFreeHotkeyRegistered=false
+    //    and handsFreeHotkeyError without blocking Agent/Dictation or rolling back
+    failHandsFreeHook = false
+    failRegister = new Set(['Alt+Shift+Space'])
+    const partialFail = await applyCrossModeHotkeys(
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Control+Shift+Space'
+      },
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Alt+Shift+Space'
+      },
+      backend
+    )
+    expect(partialFail).toEqual({ ok: true, error: null })
+    expect(registered.has('Alt+F8')).toBe(true)
+    expect(registered.has('Alt+Shift+Space')).toBe(false)
+    expect(state.handsFreeHotkey).toBe('Alt+Shift+Space')
+    expect(state.hotkeyRegistered).toBe(true)
+    expect(state.hotkeyError).toBeNull()
+    expect(state.handsFreeHotkeyRegistered).toBe(false)
+    expect(state.handsFreeHotkeyError).toContain('Alt+Shift+Space')
+
+    // 4) Mode failure still rolls back handsFreeHotkey change
+    failRegister = new Set(['Alt+F12'])
+    const modeFail = await applyCrossModeHotkeys(
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Control+Shift+Space'
+      },
+      {
+        agentHotkeys: ['Alt+F12'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Meta+Space'
+      },
+      backend
+    )
+    expect(modeFail.ok).toBe(false)
+    expect(registered.has('Alt+F8')).toBe(true)
+    expect(registered.has('Meta+Space')).toBe(false)
+    expect(state.handsFreeHotkey).toBe('Control+Shift+Space')
+
+    // 5) Capture active suppresses transient handsFreeHotkeyError
+    captureActive = true
+    registered.clear()
+    failRegister = new Set(['Alt+Shift+Space'])
+    const captureResult = await applyCrossModeHotkeys(
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Control+Shift+Space'
+      },
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Alt+Shift+Space'
+      },
+      backend
+    )
+    expect(captureResult).toEqual({ ok: true, error: null })
+    expect(state.handsFreeHotkeyRegistered).toBe(true)
+    expect(state.handsFreeHotkeyError).toBeNull()
+  })
+
+  it('restoreShortcutsAfterCapture restores handsFreeHotkey and reports its registration separately', () => {
+    const registered = new Set<string>()
+    const failSet = new Set<string>(['Control+Shift+Space'])
+    const registry = {
+      isRegistered: (hotkey: string) => registered.has(hotkey),
+      register: (hotkey: string) => {
+        if (failSet.has(hotkey)) return false
+        registered.add(hotkey)
+        return true
+      },
+      unregister: (hotkey: string) => {
+        registered.delete(hotkey)
+      }
+    }
+
+    const partialFail = restoreShortcutsAfterCapture(
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Control+Shift+Space'
+      },
+      registry
+    )
+    expect(partialFail.hotkeyRegistered).toBe(true)
+    expect(partialFail.hotkeyError).toBeNull()
+    expect(partialFail.failedDictationHotkeys).toEqual([])
+    expect(partialFail.handsFreeHotkeyRegistered).toBe(false)
+    expect(partialFail.handsFreeHotkeyError).toContain('Ctrl+Shift+Space')
+
+    failSet.clear()
+    const restoredOk = restoreShortcutsAfterCapture(
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Control+Shift+Space'
+      },
+      registry
+    )
+    expect(restoredOk).toEqual({
+      hotkeyRegistered: true,
+      hotkeyError: null,
+      failedDictationHotkeys: [],
+      handsFreeHotkeyRegistered: true,
+      handsFreeHotkeyError: null
+    })
+    expect(registered.has('Control+Shift+Space')).toBe(true)
+
+    const modifierOnly = restoreShortcutsAfterCapture(
+      {
+        agentHotkeys: ['Alt+F8'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: 'Alt+Shift'
+      },
+      registry
+    )
+    expect(modifierOnly.handsFreeHotkeyRegistered).toBe(true)
+    expect(modifierOnly.handsFreeHotkeyError).toBeNull()
+  })
+
+  it('forwards and sanitizes integrationActionPermissions in buildNonProviderSettingsPatch and omits when absent', () => {
+    const omittedPatch = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS
+    })
+    expect('integrationActionPermissions' in omittedPatch).toBe(false)
+
+    const inputPermissions: Record<string, boolean> = {
+      'gmail:send': false,
+      'googlecalendar:delete': false,
+      'gmail:read': false
+    }
+    const patch = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      integrationActionPermissions: inputPermissions
+    })
+    expect(patch.integrationActionPermissions).toEqual({
+      'gmail:send': false
+    })
+    inputPermissions['slack:send'] = false
+    expect(patch.integrationActionPermissions).toEqual({
+      'gmail:send': false
+    })
+  })
+
+  it('validates and enforces pinned/non-confirmable rules in applyIntegrationActionPermissionChange', () => {
+    expect(applyIntegrationActionPermissionChange({}, 'gmail', 'send', false)).toEqual({
+      'gmail:send': false
+    })
+    expect(
+      applyIntegrationActionPermissionChange({ 'gmail:send': false }, 'gmail', 'send', true)
+    ).toEqual({
+      'gmail:send': true
+    })
+
+    // Pinned destructive delete and non-confirmable actions cannot be toggled off
+    expect(
+      applyIntegrationActionPermissionChange(
+        { 'gmail:send': false },
+        'googlecalendar',
+        'delete',
+        false
+      )
+    ).toEqual({
+      'gmail:send': false
+    })
+    expect(
+      applyIntegrationActionPermissionChange(
+        { 'gmail:send': false },
+        'googlesuper',
+        'drive-delete',
+        false
+      )
+    ).toEqual({
+      'gmail:send': false
+    })
+    expect(
+      applyIntegrationActionPermissionChange({ 'gmail:send': false }, 'gmail', 'read', false)
+    ).toEqual({
+      'gmail:send': false
+    })
+
+    expect(() =>
+      applyIntegrationActionPermissionChange({}, 'spotify', 'play', false)
+    ).toThrow(/invalid integration action permission/i)
+    expect(() =>
+      applyIntegrationActionPermissionChange({}, 'gmail', '', false)
+    ).toThrow(/invalid integration action permission/i)
+    expect(() =>
+      applyIntegrationActionPermissionChange({}, 'gmail', 'send', 'no')
+    ).toThrow(/invalid integration action permission/i)
   })
 })
