@@ -1163,6 +1163,24 @@ export default function Notch(): JSX.Element {
         window.kestrel?.setNotchFocusable(false)
       }
       setPhase(state.phase)
+      if (state.phase === 'listening') {
+        if (state.handsFree !== undefined) {
+          setHandsFree(Boolean(state.handsFree))
+        }
+        if (
+          !state.skipSound &&
+          !soundGateRef.current.livePlayed &&
+          !soundGateRef.current.armed
+        ) {
+          armSoundGate(false)
+        }
+        if (typeof state.remainingSeconds === 'number' && state.remainingSeconds > 0) {
+          startTimeLimitCountdown(state.remainingSeconds)
+        }
+      } else {
+        setHandsFree(false)
+        clearCountdown()
+      }
       if (state.transcript !== null) setTranscript(state.transcript)
       setSelectedText(Array.isArray(state.selectedText) ? state.selectedText : [])
       setMessage(state.message)
@@ -1217,6 +1235,7 @@ export default function Notch(): JSX.Element {
     const offHide = api.onNotchHide(() => {
       dismissAnimator.cancel()
       setIsDismissing(false)
+      setHandsFree(false)
       setIsEditingText(false)
       setTypedDraft('')
       window.kestrel?.setNotchFocusable(false)
