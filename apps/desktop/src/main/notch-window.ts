@@ -2,8 +2,11 @@ import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
 import {
   IPC,
+  type NotchCancelPayload,
   type NotchInteractiveRegion,
-  type NotchStatePayload
+  type NotchStartPayload,
+  type NotchStatePayload,
+  type NotchStopPayload
 } from '../shared/types'
 import { pointInInteractiveRegion, type ScreenBounds } from './interactive-region'
 import type { NotchPresenter } from './notch-controller'
@@ -101,7 +104,7 @@ export function createNotchWindow(): BrowserWindow {
 export class NotchWindowPresenter implements NotchPresenter {
   private readonly win: BrowserWindow
   private ready = false
-  private pendingStart: number | null = null
+  private pendingStart: NotchStartPayload | null = null
   private lastState: NotchStatePayload | null = null
   private inputEnabled = false
   private speechActive = false
