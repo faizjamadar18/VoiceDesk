@@ -9,6 +9,7 @@
 
 :root {
   color-scheme: dark;
+  --color-voiceos-blue: #4d9eff;
 }
 
 * {
@@ -93,5 +94,14 @@ body {
   }
   100% {
     opacity: 1;
+  }
+}
+
+@keyframes shrinkWidth {
+  from {
+    width: 100%;
+  }
+  to {
+    width: 0%;
   }
 }
