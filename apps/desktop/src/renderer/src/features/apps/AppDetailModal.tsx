@@ -122,29 +122,28 @@ export function AppDetailModal({
   onClose,
   onToggleConnect,
   onToggleActionPermission,
+  actionPermissions,
+  requiresSetup = false,
   isDarkMode: propIsDarkMode,
   portal = true
 }: AppDetailModalProps): JSX.Element | null {
   const { isDarkMode: contextIsDarkMode } = useSystemTheme()
   const isDarkMode = propIsDarkMode ?? contextIsDarkMode
 
+  const appKey = app ? (app.id || app.slug) : ''
   const actions = useMemo<AppActionItem[]>(() => {
     if (!app) return []
-    return getAppActions(app.id || app.slug)
-  }, [app])
+    return getAppActions(appKey)
+  }, [app, appKey])
 
-  const [permissions, setPermissions] = useState<Record<string, boolean>>({})
+  const [permissions, setPermissions] = useState<Record<string, boolean>>(() =>
+    app ? buildActionPermissionsMap(appKey, actions, actionPermissions) : {}
+  )
 
   useEffect(() => {
     if (!app) return
-    const initialPerms: Record<string, boolean> = {}
-    for (const action of actions) {
-      if (action.confirmable) {
-        initialPerms[action.id] = action.asksFirst ?? true
-      }
-    }
-    setPermissions(initialPerms)
-  }, [app, actions])
+    setPermissions(buildActionPermissionsMap(appKey, actions, actionPermissions))
+  }, [app, appKey, actions, actionPermissions])
 
   useEffect(() => {
     if (!app) return
@@ -163,10 +162,11 @@ export function AppDetailModal({
 
   if (!app) return null
 
-  const handleTogglePermission = (actionId: string, currentAsksFirst: boolean): void => {
+  const handleTogglePermission = (action: AppActionItem, currentAsksFirst: boolean): void => {
+    if (action.pinned) return
     const nextValue = !currentAsksFirst
-    setPermissions((prev) => ({ ...prev, [actionId]: nextValue }))
-    onToggleActionPermission?.(app.id, actionId, nextValue)
+    setPermissions((prev) => ({ ...prev, [action.id]: nextValue }))
+    onToggleActionPermission?.(app.id || app.slug, action.id, nextValue)
   }
 
   const cells = [
