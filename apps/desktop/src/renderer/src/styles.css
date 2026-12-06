@@ -7004,7 +7004,7 @@ html:not(.dark) .profile-drawer-item:hover .profile-drawer-item-icon,
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 
-.app-action-pill--active:hover {
+.app-action-pill--active:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.22);
 }
 
@@ -7013,9 +7013,15 @@ html:not(.dark) .profile-drawer-item:hover .profile-drawer-item-icon,
   color: #9ca3af;
 }
 
-.app-action-pill--inactive:hover {
+.app-action-pill--inactive:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.1);
   color: #d1d5db;
+}
+
+.app-action-pill:disabled,
+.app-action-pill--locked {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 /* Light mode overrides */
