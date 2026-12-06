@@ -265,27 +265,7 @@ export const APP_ACTIONS_CATALOG: Record<string, AppActionItem[]> = {
     {
       "id": "drive-create-file",
       "name": "Create a file",
-      "description": "Put a new text file into Drive.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "drive-upload",
-      "name": "Upload a file",
-      "description": "Send a file from this computer up to Drive.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "drive-download",
-      "name": "Download a file",
-      "description": "Pull a file down from Drive.",
-      "confirmable": false
-    },
-    {
-      "id": "drive-edit",
-      "name": "Edit a file",
-      "description": "Change the contents of a file already in Drive.",
+      "description": "Create a Google Doc, Sheet, Slides, Markdown, or text file in Drive.",
       "confirmable": true,
       "asksFirst": true
     },
@@ -301,61 +281,8 @@ export const APP_ACTIONS_CATALOG: Record<string, AppActionItem[]> = {
       "name": "Delete a file or folder",
       "description": "Remove it from Drive.",
       "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "sheets-create",
-      "name": "Create a spreadsheet",
-      "description": "Start a new Google Sheet.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "sheets-read",
-      "name": "Read a spreadsheet",
-      "description": "Find sheets, read cells, and look up rows.",
-      "confirmable": false
-    },
-    {
-      "id": "sheets-write",
-      "name": "Update cells and rows",
-      "description": "Write values, add rows, or clear a range.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "sheets-structure",
-      "name": "Add or remove sheets",
-      "description": "Change the tabs, rows, and columns of a spreadsheet.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "sheets-format",
-      "name": "Format cells",
-      "description": "Change how cells look in a spreadsheet.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "docs-create",
-      "name": "Create a document",
-      "description": "Start a new Google Doc from text you dictate.",
-      "confirmable": true,
-      "asksFirst": true
-    },
-    {
-      "id": "docs-read",
-      "name": "Read a document",
-      "description": "Find a doc and read what's in it.",
-      "confirmable": false
-    },
-    {
-      "id": "docs-edit",
-      "name": "Edit a document",
-      "description": "Insert text, replace it, or rewrite the whole doc.",
-      "confirmable": true,
-      "asksFirst": true
+      "asksFirst": true,
+      "pinned": true
     }
   ],
   "linear": [
