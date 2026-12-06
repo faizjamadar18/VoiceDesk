@@ -370,8 +370,12 @@ export class NotchController {
     this.session = session
 
     this.showPresenter()
-    this.options.presenter.startSession(session.id)
-    this.emit('listening', null, null)
+    if (options !== undefined) {
+      this.options.presenter.startSession(session.id, { handsFree })
+    } else {
+      this.options.presenter.startSession(session.id)
+    }
+    this.emit('listening', null, null, undefined, { handsFree })
     this.beginScreen()
 
     const transcriber = this.options.getTranscriber()
@@ -387,6 +391,37 @@ export class NotchController {
     }
 
     console.log(`[notch] start session=${session.id}`)
+  }
+
+  enterHandsFree(): void {
+    if (this.disposed) return
+    const session = this.session
+    if (!session || session.stopping || session.finalizing) return
+    session.handsFree = true
+    this.emit('listening', null, null, undefined, {
+      handsFree: true,
+      skipSound: true
+    })
+  }
+
+  notifyTimeLimitWarning(remainingSeconds: number): void {
+    if (this.disposed) return
+    this.options.presenter.sendTimeLimitWarning?.(remainingSeconds)
+    if (this.lastState && this.session) {
+      const state: NotchStatePayload = {
+        ...this.lastState,
+        remainingSeconds,
+        at: this.options.now?.() ?? Date.now()
+      }
+      this.lastState = state
+      this.options.presenter.update(state)
+      this.options.onActivity?.({ ...state })
+    }
+  }
+
+  notifyAutoEnded(): void {
+    if (this.disposed) return
+    this.options.presenter.sendAutoEnded?.()
   }
 
   pushAudio(samples: Float32Array, sampleRate: number): void {
