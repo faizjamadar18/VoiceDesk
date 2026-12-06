@@ -437,24 +437,28 @@ export class DictationCoordinator {
     return polished
   }
 
-  async cancel(): Promise<void> {
+  async cancel(options?: { skipSound?: boolean }): Promise<void> {
     if (this.session.state === 'idle') return
+
+    this.sessionGeneration += 1
+    this.handsFree = false
+    this.windowContextConsumed = true
+    this.pillController?.cancel(options)
+    this.session.dispatch({ type: 'cancel' })
+    // `cancel` only leaves the recording state; reset any other phase.
+    this.session.dispatch({ type: 'reset' })
+    this.onStateChange?.(this.session.state)
 
     try {
       await this.audioCapture.cancel()
     } catch {
       // Ignore cancellation errors
     }
-
-    this.windowContextConsumed = true
-    this.pillController?.cancel()
-    this.session.dispatch({ type: 'cancel' })
-    // `cancel` only leaves the recording state; reset any other phase.
-    this.session.dispatch({ type: 'reset' })
-    this.onStateChange?.(this.session.state)
   }
 
   reset(): void {
+    this.sessionGeneration += 1
+    this.handsFree = false
     this.windowContextConsumed = true
     this.pillController?.cancel()
     this.session.dispatch({ type: 'reset' })
