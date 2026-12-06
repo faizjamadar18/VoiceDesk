@@ -78,6 +78,7 @@ export class ComposioKeyStore {
    * when the OS keychain is unavailable.
    */
   private readonly mayStorePlain: boolean
+  private readonly allowEnvFallback: boolean
   private accountId: string | null = null
 
   constructor(filePath: string, options: ComposioKeyStoreOptions = {}) {
@@ -85,11 +86,13 @@ export class ComposioKeyStore {
     this.encrypt = options.encrypt ?? defaultEncrypt
     this.decrypt = options.decrypt ?? defaultDecrypt
     this.mayStorePlain = options.encrypt === undefined
+    this.allowEnvFallback = options.allowEnvFallback ?? true
   }
 
   /**
    * Scope the key to one account. A legacy device-wide key file is claimed by
-   * the first account that signs in after the update and never shown again.
+   * the first account that signs in after the update and never shown again,
+   * unless it is unreadable or fails key validation.
    */
   setAccountId(accountId: string | null): void {
     this.accountId = accountId
