@@ -174,7 +174,8 @@ const ACCOUNT_SETTING_KEYS = [
   'dictation',
   'speech',
   'languageModel',
-  'agentMemory'
+  'agentMemory',
+  'integrationActionPermissions'
 ] as const
 
 function pickSettings(
@@ -370,10 +371,32 @@ export class SettingsStore {
     const account = pickSettings(raw, ACCOUNT_SETTING_KEYS)
     if (Object.keys(account).length === 0) return
     const device = pickSettings(raw, DEVICE_SETTING_KEYS)
+    const spaceHandsFreeHintCount = this.readSpaceHintCount(raw)
     this.writeRaw({
       ...device,
+      ...(spaceHandsFreeHintCount > 0 ? { spaceHandsFreeHintCount } : {}),
       accounts: { [accountId]: account }
     })
+  }
+
+  getSpaceHandsFreeHintCount(): number {
+    return this.readSpaceHintCount(this.readRaw())
+  }
+
+  setSpaceHandsFreeHintCount(count: number): void {
+    const raw = this.readRaw()
+    const normalized = Math.max(0, Math.floor(count))
+    this.writeRaw({
+      ...raw,
+      spaceHandsFreeHintCount: normalized
+    })
+  }
+
+  private readSpaceHintCount(raw: Record<string, unknown>): number {
+    const value = raw.spaceHandsFreeHintCount
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0
+      ? Math.floor(value)
+      : 0
   }
 
   load(): KestrelSettings {
@@ -382,19 +405,93 @@ export class SettingsStore {
   }
 
   save(patch: Partial<KestrelSettings>): KestrelSettings {
-    const next = this.normalize({ ...this.load(), ...patch })
-
+    if (patch.agentHotkeys !== undefined) {
+      validateHotkeyList(patch.agentHotkeys, 'Agent Mode')
+    }
+    if (patch.dictationHotkeys !== undefined) {
+      validateHotkeyList(patch.dictationHotkeys, 'Dictation Mode')
+    }
     if (typeof patch.hotkey === 'string' && parseHotkey(patch.hotkey) === null) {
       throw new Error('Use a key combination, for example Control+Alt or Alt+F8.')
     }
     if (typeof patch.dictationHotkey === 'string' && parseHotkey(patch.dictationHotkey) === null) {
       throw new Error('Use a key combination, for example Control+Shift or Alt+Shift.')
     }
+    if (patch.handsFreeHotkey !== undefined) {
+      if (typeof patch.handsFreeHotkey !== 'string' || !patch.handsFreeHotkey.trim()) {
+        throw new Error(HANDS_FREE_NEEDS_MODIFIER_MESSAGE)
+      }
+      const parsedHandsFree = parseHotkey(patch.handsFreeHotkey)
+      if (!parsedHandsFree || !hasModifierKey(parsedHandsFree)) {
+        if (
+          !parsedHandsFree &&
+          (patch.handsFreeHotkey.includes('+') ||
+            parseHotkey(`Control+${patch.handsFreeHotkey}`) === null)
+        ) {
+          throw new Error('Use a key combination, for example Control+Shift+Space.')
+        }
+        throw new Error(HANDS_FREE_NEEDS_MODIFIER_MESSAGE)
+      }
+    }
+
+    // Keep the legacy singular fields in step with their list form.
+    const effectivePatch: Partial<KestrelSettings> = { ...patch }
+    if (patch.hotkey !== undefined && patch.agentHotkeys === undefined) {
+      effectivePatch.agentHotkeys = [patch.hotkey]
+    }
+    if (patch.dictationHotkey !== undefined && patch.dictationHotkeys === undefined) {
+      effectivePatch.dictationHotkeys = [patch.dictationHotkey]
+    }
+
+    const next = this.normalize({ ...this.load(), ...effectivePatch })
+
+    if (
+      patch.hotkey !== undefined ||
+      patch.agentHotkeys !== undefined ||
+      patch.dictationHotkey !== undefined ||
+      patch.dictationHotkeys !== undefined
+    ) {
+      const agentKeys = new Set((next.agentHotkeys ?? [next.hotkey]).map(shortcutKey))
+      for (const dictation of next.dictationHotkeys ?? [next.dictationHotkey ?? '']) {
+        if (dictation && agentKeys.has(shortcutKey(dictation))) {
+          throw new Error('Agent Mode and Dictation Mode cannot use the same shortcut.')
+        }
+      }
+    }
+
+    const touchesHotkeys =
+      patch.handsFreeHotkey !== undefined ||
+      patch.hotkey !== undefined ||
+      patch.agentHotkeys !== undefined ||
+      patch.dictationHotkey !== undefined ||
+      patch.dictationHotkeys !== undefined
+
+    if (touchesHotkeys && next.handsFreeHotkey) {
+      const allTriggers = [
+        ...(next.agentHotkeys ?? [next.hotkey]),
+        ...(next.dictationHotkeys ?? (next.dictationHotkey ? [next.dictationHotkey] : []))
+      ]
+      const containingTrigger = findTriggerContainingChord(next.handsFreeHotkey, allTriggers)
+      if (containingTrigger) {
+        if (patch.handsFreeHotkey !== undefined) {
+          throw new Error(
+            `Add another key: pressing the ${containingTrigger} trigger would always activate this shortcut.`
+          )
+        }
+        throw new Error(
+          `This trigger (${containingTrigger}) contains your hands-free shortcut (${next.handsFreeHotkey}) and would always activate it.`
+        )
+      }
+    }
 
     const raw = this.readRaw()
     const accounts = isRecord(raw.accounts) ? { ...raw.accounts } : {}
     const device = pickSettings(next as unknown as Record<string, unknown>, DEVICE_SETTING_KEYS)
-    const payload: Record<string, unknown> = { ...device }
+    const spaceHandsFreeHintCount = this.readSpaceHintCount(raw)
+    const payload: Record<string, unknown> = {
+      ...device,
+      ...(spaceHandsFreeHintCount > 0 ? { spaceHandsFreeHintCount } : {})
+    }
 
     if (this.accountId !== null) {
       accounts[this.accountId] = pickSettings(
