@@ -249,39 +249,142 @@ export async function startKeyHooks(
       }
     : null
 
-  uIOhook.on('keydown', onKeyDown)
-  uIOhook.on('keyup', onKeyUp)
-  if (onMouseDown) {
-    uIOhook.on('mousedown', onMouseDown)
-  }
-
-  try {
-    uIOhook.start()
-  } catch (error) {
+  const removeListeners = (): void => {
     uIOhook.off('keydown', onKeyDown)
     uIOhook.off('keyup', onKeyUp)
-    if (onMouseDown) {
-      uIOhook.off('mousedown', onMouseDown)
-    }
-    try {
-      uIOhook.stop()
-    } catch {
-      // The hook never started far enough to need cleanup.
-    }
-    throw error
+    if (onMouseDown) uIOhook.off('mousedown', onMouseDown)
   }
 
+  uIOhook.on('keydown', onKeyDown)
+  uIOhook.on('keyup', onKeyUp)
+  if (onMouseDown) uIOhook.on('mousedown', onMouseDown)
+
+  nativeHook.handles += 1
+  if (!nativeHook.started) {
+    try {
+      uIOhook.start()
+      nativeHook.started = true
+    } catch (error) {
+      removeListeners()
+      nativeHook.handles = Math.max(0, nativeHook.handles - 1)
+      throw error
+    }
+  }
+
+  let stopped = false
   return {
     stop: () => {
-      uIOhook.off('keydown', onKeyDown)
-      uIOhook.off('keyup', onKeyUp)
-      if (onMouseDown) {
-        uIOhook.off('mousedown', onMouseDown)
+      if (stopped) return
+      stopped = true
+      removeListeners()
+      nativeHook.handles = Math.max(0, nativeHook.handles - 1)
+      if (nativeHook.handles === 0 && nativeHook.started) {
+        nativeHook.started = false
+        try {
+          uIOhook.stop()
+        } catch (error) {
+          console.error('[hotkey] key-hook stop failed', error)
+        }
       }
-      try {
-        uIOhook.stop()
-      } catch (error) {
-        console.error('[hotkey] key-hook stop failed', error)
+    }
+  }
+}
+
+/** Convenience wrapper for a single chord. */
+export async function startKeyHook(
+  chord: HotkeyChord,
+  callbacks: KeyHookCallbacks,
+  options: KeyHookOptions = {}
+): Promise<KeyHookHandle> {
+  return startKeyHooks([chord], callbacks, options)
+}
+
+/**
+ * Starts a unified low-level hook that forwards every keydown/keyup token and
+ * optional mousedown event to `VoiceOsShortcutEngine`, sharing `nativeHook`
+ * refcounting with `startKeyHooks`.
+ */
+export async function startUnifiedKeyHook(
+  callbacks: UnifiedKeyHookCallbacks,
+  options: KeyHookOptions = {}
+): Promise<KeyHookHandle> {
+  const { uIOhook, UiohookKey } = await import('uiohook-napi')
+  const keyMap = UiohookKey as unknown as KeyCodeMap
+
+  const onKeyDown = (event: UiohookKeyboardEvent): void => {
+    if (options.isEventSuppressed?.()) return
+    const key = uiohookKeycodeToToken(event.keycode, keyMap)
+    try {
+      callbacks.onKeyEvent({
+        type: 'keydown',
+        key,
+        eventTimeMs: Date.now()
+      })
+    } catch (error) {
+      console.error('[hotkey] unified keydown handler failed', error)
+    }
+  }
+
+  const onKeyUp = (event: UiohookKeyboardEvent): void => {
+    if (options.isEventSuppressed?.()) return
+    const key = uiohookKeycodeToToken(event.keycode, keyMap)
+    try {
+      callbacks.onKeyEvent({
+        type: 'keyup',
+        key,
+        eventTimeMs: Date.now()
+      })
+    } catch (error) {
+      console.error('[hotkey] unified keyup handler failed', error)
+    }
+  }
+
+  const onMouseDown = callbacks.onMouseDown
+    ? (event: UiohookMouseEvent): void => {
+        try {
+          callbacks.onMouseDown?.({ x: event.x, y: event.y })
+        } catch (error) {
+          console.error('[hotkey] unified mousedown handler failed', error)
+        }
+      }
+    : null
+
+  const removeListeners = (): void => {
+    uIOhook.off('keydown', onKeyDown)
+    uIOhook.off('keyup', onKeyUp)
+    if (onMouseDown) uIOhook.off('mousedown', onMouseDown)
+  }
+
+  uIOhook.on('keydown', onKeyDown)
+  uIOhook.on('keyup', onKeyUp)
+  if (onMouseDown) uIOhook.on('mousedown', onMouseDown)
+
+  nativeHook.handles += 1
+  if (!nativeHook.started) {
+    try {
+      uIOhook.start()
+      nativeHook.started = true
+    } catch (error) {
+      removeListeners()
+      nativeHook.handles = Math.max(0, nativeHook.handles - 1)
+      throw error
+    }
+  }
+
+  let stopped = false
+  return {
+    stop: () => {
+      if (stopped) return
+      stopped = true
+      removeListeners()
+      nativeHook.handles = Math.max(0, nativeHook.handles - 1)
+      if (nativeHook.handles === 0 && nativeHook.started) {
+        nativeHook.started = false
+        try {
+          uIOhook.stop()
+        } catch (error) {
+          console.error('[hotkey] key-hook stop failed', error)
+        }
       }
     }
   }
