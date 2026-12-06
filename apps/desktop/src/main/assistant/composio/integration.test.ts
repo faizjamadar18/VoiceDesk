@@ -227,7 +227,7 @@ function makeHarness(
     sleep: async () => undefined,
     onStatus: (status) => statuses.push(status)
   })
-  return { integration, client, mcp, store, statuses }
+  return { integration, client, mcp, store, baseFile, statuses }
 }
 
 /** Make the calendar toolkit connected and advertise all four slugs. */
@@ -623,9 +623,78 @@ describe('ComposioIntegration', () => {
 
     const status = await harness.integration.initialize()
 
+    expect(status.hasKey).toBe(false)
+    expect(status.keySource).toBeNull()
     expect(status.error).toContain('consumer key')
+    expect(status.error).toContain('environment')
+    expect(status.error).toContain('Project API key')
+    expect(status.error).not.toContain('ak_')
+    expect(status.error).not.toContain('ck_')
+    expect(status.error).not.toMatch(/saved key/i)
     expect(status.sessionId).toBeNull()
     expect(harness.integration.tools).toEqual([])
     expect(harness.client.createSessionCalls).toHaveLength(0)
+  })
+
+  it('ignores environment keys completely when allowEnvFallback is false', async () => {
+    const harness = makeHarness(COMPOSIO_PROVIDERS, { allowEnvFallback: false })
+    vi.stubEnv('KESTREL_COMPOSIO_API_KEY', 'ck_abc')
+
+    const status = await harness.integration.initialize()
+
+    expect(status.hasKey).toBe(false)
+    expect(status.keySource).toBeNull()
+    expect(status.error).toBeNull()
+    expect(status.sessionId).toBeNull()
+    expect(harness.client.createSessionCalls).toHaveLength(0)
+  })
+
+  it('keeps stored consumer key errors marked as stored with plain-English copy', async () => {
+    const harness = makeHarness()
+    const scopedPath = accountScopedFilePath(harness.baseFile, 'user-1')
+    writeFileSync(
+      scopedPath,
+      JSON.stringify({ version: 0, plain: 'ck_stored_bad' }),
+      'utf8'
+    )
+
+    const status = await harness.integration.initialize()
+
+    expect(status.hasKey).toBe(true)
+    expect(status.keySource).toBe('stored')
+    expect(status.error).toContain('consumer key')
+    expect(status.error).toContain('Project API key')
+    expect(status.error).not.toContain('ak_')
+    expect(status.error).not.toContain('ck_')
+    expect(status.sessionId).toBeNull()
+    expect(harness.client.createSessionCalls).toHaveLength(0)
+  })
+
+  it('does not treat a rejected environment key as a broken saved key', async () => {
+    const harness = makeHarness()
+    vi.stubEnv('KESTREL_COMPOSIO_API_KEY', 'ak_env_revoked')
+    harness.client.sessionError = new ComposioAuthError('nope')
+
+    const status = await harness.integration.initialize()
+
+    expect(status.hasKey).toBe(false)
+    expect(status.keySource).toBeNull()
+    expect(status.error).toContain('environment')
+    expect(status.error).toMatch(/rejected/i)
+    expect(status.sessionId).toBeNull()
+  })
+
+  it('surfaces an environment consumer key without claiming a saved key after clearKey', async () => {
+    const harness = makeHarness()
+    harness.store.save('composio-secret')
+    vi.stubEnv('KESTREL_COMPOSIO_API_KEY', 'ck_abc')
+    await harness.integration.initialize()
+
+    const status = await harness.integration.clearKey()
+
+    expect(status.hasKey).toBe(false)
+    expect(status.keySource).toBeNull()
+    expect(status.error).toContain('consumer key')
+    expect(status.error).toContain('environment')
   })
 })
