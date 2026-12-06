@@ -118,13 +118,16 @@ import { NotchController } from './notch-controller'
 import { NotchWindowPresenter, createNotchWindow } from './notch-window'
 import { OverlayWindowPresenter, createOverlayWindow } from './overlay-window'
 import { SidebarWindow, createSidebarWindow } from './sidebar-window'
-import { PushToTalk } from './push-to-talk'
-import { captureDisplay, cursorScreenPoint, displayUnderCursor } from './screen-capture'
+import { captureDisplay, canCaptureScreen, cursorScreenPoint, displayUnderCursor } from './screen-capture'
 import { OverlayScreenService } from './screen-service'
 import { createNativeSelectionCapture } from './selection-capture'
 import { DEFAULT_SETTINGS, SettingsStore, type AsrMode } from './settings-store'
 import { ProviderKeyStore } from './provider-key-store'
 import { SpeechService, registerSpeechIpc } from './speech/speech-service'
+import {
+  createSystemPermissionService,
+  registerSystemPermissionIpc
+} from './system-permissions'
 import {
   KokoroSynthesizerEngine,
   SpeechSynthesizer,
@@ -145,12 +148,10 @@ let notchController: NotchController | null = null
 let overlayPresenter: OverlayWindowPresenter | null = null
 let sidebarWindow: SidebarWindow | null = null
 let screenService: OverlayScreenService | null = null
-let keyHook: KeyHookHandle | null = null
-let pushToTalk: PushToTalk | null = null
-let dictationPushToTalk: PushToTalk | null = null
+let unifiedKeyHook: KeyHookHandle | null = null
+let shortcutEngine: VoiceOsShortcutEngine | null = null
 let dictationCoordinator: DictationCoordinator | null = null
 let dictationAudioCapture: NotchAudioCaptureProvider | null = null
-let dictationKeyHook: KeyHookHandle | null = null
 let pillPresenter: ElectronPillWindowPresenter | null = null
 let pillController: PillWindowController | null = null
 let settingsStore: SettingsStore | null = null
