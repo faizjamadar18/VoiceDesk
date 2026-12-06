@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 import { useSystemTheme } from '../../context/ThemeContext'
 import { Card } from './Card'
-import { SideNotchIcon, TopNotchIcon } from './icons'
+import { SideNotchIcon, TopNotchIcon, type ProfileIconProps } from './icons'
 
 const SELECTION_BLUE = '#0A84FF'
 const WALLPAPER_BACKGROUND = [
@@ -179,17 +179,18 @@ function PreviewTile({
       aria-checked={selected}
       aria-disabled={disabled || undefined}
       onClick={disabled ? undefined : onSelect}
-      className="voiceos-preview-tile-btn"
+      className="flex flex-col items-center gap-1.5 group focus:outline-none"
       style={{ cursor: disabled ? 'default' : 'pointer' }}
     >
       <div
-        className="voiceos-preview-tile-ring"
+        className="rounded-[14px] transition-shadow duration-150"
         style={{
+          padding: 3,
           boxShadow: selected ? `0 0 0 2.5px ${SELECTION_BLUE}` : '0 0 0 2.5px transparent'
         }}
       >
         <div
-          className={`voiceos-preview-tile-box ${!disabled && !selected ? 'hover-brightness' : ''}`}
+          className={`rounded-[10px] overflow-hidden transition-[filter,opacity] duration-150 ${!disabled && !selected ? 'group-hover:brightness-110' : ''}`}
           style={{
             width,
             height,
