@@ -93,6 +93,9 @@ export interface VoiceOsNotchProps {
   /** Show the right-side stop control (agent working / speaking). */
   showCancel?: boolean;
   onCancel?: () => void;
+  /** Hands-free active listening lock-to-cancel control in right slot. */
+  handsFree?: boolean;
+  onCancelHandsFree?: () => void;
   /** Click on the resting sliver. */
   onActivate?: () => void;
   /** Toggle the agent voice from the right slot. */
@@ -216,6 +219,8 @@ export function VoiceOsNotch({
   speaking = false,
   showCancel = false,
   onCancel,
+  handsFree = false,
+  onCancelHandsFree,
   onActivate,
   onToggleVoice,
   remainingSeconds = null,
