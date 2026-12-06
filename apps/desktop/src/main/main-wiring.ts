@@ -180,8 +180,45 @@ export function buildNonProviderSettingsPatch(
     ...(hasAgentMemoryObject
       ? { agentMemory: normalizeAgentMemorySettings(input.agentMemory) }
       : {}),
+    ...(hasIntegrationActionPermissionsObject
+      ? {
+          integrationActionPermissions: normalizeIntegrationActionPermissions(
+            input.integrationActionPermissions
+          )
+        }
+      : {}),
     dictation: input.dictation
   }
+}
+
+/**
+ * Validate and apply a single integration action permission toggle while keeping
+ * non-confirmable and pinned destructive actions locked.
+ */
+export function applyIntegrationActionPermissionChange(
+  currentPermissions: Record<string, boolean> | undefined,
+  appId: unknown,
+  actionId: unknown,
+  asksFirst: unknown
+): Record<string, boolean> {
+  if (
+    !isIntegrationId(appId) ||
+    typeof actionId !== 'string' ||
+    !actionId.trim() ||
+    typeof asksFirst !== 'boolean'
+  ) {
+    throw new Error('Invalid integration action permission payload.')
+  }
+  const normalizedCurrent = normalizeIntegrationActionPermissions(currentPermissions)
+  const action = findIntegrationAction(appId, actionId)
+  if (!action || !action.confirmable || action.pinned) {
+    return normalizedCurrent
+  }
+  const key = integrationActionPermissionKey(appId, actionId)
+  return normalizeIntegrationActionPermissions({
+    ...normalizedCurrent,
+    [key]: asksFirst
+  })
 }
 
 /** Extract valid optional voice/speed synthesis overrides from an IPC payload. */
@@ -320,4 +357,372 @@ export function handleExternalWindowOpen(
     void Promise.resolve(openExternal(parsed.toString())).catch(() => undefined)
   }
   return { action: 'deny' }
+}
+
+export interface CrossModeHotkeyState {
+  agentHotkeys: readonly string[]
+  dictationHotkeys: readonly string[]
+  handsFreeHotkey?: string
+}
+
+export interface CrossModeHotkeyPlan {
+  agentChanged: boolean
+  dictationChanged: boolean
+  handsFreeChanged?: boolean
+  /** Electron accelerators leaving both modes — release these before acquiring new ones. */
+  acceleratorsToRelease: string[]
+  /** Electron accelerators newly entering the combined active set across both modes. */
+  acceleratorsToAcquire: string[]
+  /** Deduplicated Electron accelerators present in `previous`. */
+  previousAccelerators: string[]
+  /** Deduplicated Electron accelerators present in `next`. */
+  targetAccelerators: string[]
+}
+
+export interface GlobalShortcutRegistryLike {
+  isRegistered: (hotkey: string) => boolean
+  register: (hotkey: string) => boolean
+  unregister: (hotkey: string) => void
+}
+
+export interface HotkeyRegistrationBackend extends GlobalShortcutRegistryLike {
+  isCaptureActive: () => boolean
+  applyState: (state: {
+    agentHotkeys: string[]
+    dictationHotkeys: string[]
+    handsFreeHotkey?: string
+    hotkeyRegistered: boolean
+    hotkeyError: string | null
+    handsFreeHotkeyRegistered?: boolean
+    handsFreeHotkeyError?: string | null
+  }) => void
+  restartAgentHook: () => Promise<{ ok: boolean; error: string | null }>
+  restartDictationHook: () => Promise<{ ok: boolean; error: string | null }>
+  restartHandsFreeHook?: () => Promise<{ ok: boolean; error: string | null }>
+}
+
+function uniqueAccelerators(lists: readonly (readonly string[])[]): string[] {
+  const result: string[] = []
+  const seen = new Set<string>()
+  for (const list of lists) {
+    for (const hotkey of list) {
+      if (!isElectronAccelerator(hotkey)) continue
+      const key = shortcutKey(hotkey)
+      if (seen.has(key)) continue
+      seen.add(key)
+      result.push(hotkey)
+    }
+  }
+  return result
+}
+
+function sameHotkeySequence(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((hotkey, index) => hotkey === b[index])
+}
+
+function computeAgentRegistrationState(
+  agentHotkeys: readonly string[],
+  isRegistered: (hotkey: string) => boolean,
+  captureActive = false
+): { hotkeyRegistered: boolean; hotkeyError: string | null } {
+  if (captureActive) {
+    return { hotkeyRegistered: true, hotkeyError: null }
+  }
+  const unregistered = agentHotkeys
+    .filter(isElectronAccelerator)
+    .find((hotkey) => !isRegistered(hotkey))
+  return {
+    hotkeyRegistered: unregistered === undefined,
+    hotkeyError:
+      unregistered === undefined
+        ? null
+        : `Windows would not reserve ${hotkeyLabel(unregistered).join('+')}. Another app may be using it. Choose a different shortcut.`
+  }
+}
+
+function computeHandsFreeRegistrationState(
+  handsFreeHotkey: string | undefined,
+  isRegistered: (hotkey: string) => boolean,
+  captureActive = false
+): { handsFreeHotkeyRegistered: boolean; handsFreeHotkeyError: string | null } {
+  if (captureActive || !handsFreeHotkey || !isElectronAccelerator(handsFreeHotkey)) {
+    return { handsFreeHotkeyRegistered: true, handsFreeHotkeyError: null }
+  }
+  if (isRegistered(handsFreeHotkey)) {
+    return { handsFreeHotkeyRegistered: true, handsFreeHotkeyError: null }
+  }
+  return {
+    handsFreeHotkeyRegistered: false,
+    handsFreeHotkeyError: `Windows would not reserve ${hotkeyLabel(handsFreeHotkey).join('+')}. Another app may be using it. Choose a different shortcut.`
+  }
+}
+
+function buildAppliedHotkeyState(
+  state: CrossModeHotkeyState,
+  includeHandsFree: boolean,
+  isRegistered: (hotkey: string) => boolean,
+  captureActive: boolean
+) {
+  const agentReg = computeAgentRegistrationState(state.agentHotkeys, isRegistered, captureActive)
+  if (!includeHandsFree) {
+    return {
+      agentHotkeys: [...state.agentHotkeys],
+      dictationHotkeys: [...state.dictationHotkeys],
+      hotkeyRegistered: agentReg.hotkeyRegistered,
+      hotkeyError: agentReg.hotkeyError
+    }
+  }
+  const handsFreeReg = computeHandsFreeRegistrationState(
+    state.handsFreeHotkey,
+    isRegistered,
+    captureActive
+  )
+  return {
+    agentHotkeys: [...state.agentHotkeys],
+    dictationHotkeys: [...state.dictationHotkeys],
+    handsFreeHotkey: state.handsFreeHotkey,
+    hotkeyRegistered: agentReg.hotkeyRegistered,
+    hotkeyError: agentReg.hotkeyError,
+    handsFreeHotkeyRegistered: handsFreeReg.handsFreeHotkeyRegistered,
+    handsFreeHotkeyError: handsFreeReg.handsFreeHotkeyError
+  }
+}
+
+/**
+ * Plan globalShortcut transitions across Agent Mode, Dictation Mode, and the
+ * optional hands-free shortcut together so moved chords stay registered and
+ * only chords leaving the combined active set are released first.
+ */
+export function planCrossModeHotkeyChanges(
+  previous: CrossModeHotkeyState,
+  next: CrossModeHotkeyState
+): CrossModeHotkeyPlan {
+  const agentChanged = !sameHotkeySequence(previous.agentHotkeys, next.agentHotkeys)
+  const dictationChanged = !sameHotkeySequence(previous.dictationHotkeys, next.dictationHotkeys)
+  const hasHandsFree =
+    previous.handsFreeHotkey !== undefined || next.handsFreeHotkey !== undefined
+  const handsFreeChanged = (previous.handsFreeHotkey ?? '') !== (next.handsFreeHotkey ?? '')
+  const previousAccelerators = uniqueAccelerators([
+    previous.agentHotkeys,
+    previous.dictationHotkeys,
+    ...(previous.handsFreeHotkey ? [[previous.handsFreeHotkey]] : [])
+  ])
+  const targetAccelerators = uniqueAccelerators([
+    next.agentHotkeys,
+    next.dictationHotkeys,
+    ...(next.handsFreeHotkey ? [[next.handsFreeHotkey]] : [])
+  ])
+
+  const prevKeys = new Set(previousAccelerators.map(shortcutKey))
+  const targetKeys = new Set(targetAccelerators.map(shortcutKey))
+
+  return {
+    agentChanged,
+    dictationChanged,
+    ...(hasHandsFree ? { handsFreeChanged } : {}),
+    acceleratorsToRelease: previousAccelerators.filter(
+      (hotkey) => !targetKeys.has(shortcutKey(hotkey))
+    ),
+    acceleratorsToAcquire: targetAccelerators.filter(
+      (hotkey) => !prevKeys.has(shortcutKey(hotkey))
+    ),
+    previousAccelerators,
+    targetAccelerators
+  }
+}
+
+/**
+ * Apply Agent Mode, Dictation Mode, and hands-free hotkey changes as one
+ * transaction. Mode failures roll back globalShortcut, settings state, and
+ * hooks; a hands-free globalShortcut reservation failure degrades gracefully
+ * into `handsFreeHotkeyRegistered: false` + `handsFreeHotkeyError` without
+ * blocking Agent Mode or Dictation Mode.
+ */
+export async function applyCrossModeHotkeys(
+  previous: CrossModeHotkeyState,
+  next: CrossModeHotkeyState,
+  backend: HotkeyRegistrationBackend
+): Promise<{ ok: boolean; error: string | null }> {
+  const plan = planCrossModeHotkeyChanges(previous, next)
+  if (!plan.agentChanged && !plan.dictationChanged && !plan.handsFreeChanged) {
+    return { ok: true, error: null }
+  }
+
+  const hasHandsFree =
+    previous.handsFreeHotkey !== undefined || next.handsFreeHotkey !== undefined
+  const releasedFromGlobal: string[] = []
+  const newlyRegistered: string[] = []
+  let agentHookUpdated = false
+  let dictationHookUpdated = false
+  let handsFreeHookUpdated = false
+
+  const rollback = async (errorMessage: string): Promise<{ ok: false; error: string }> => {
+    for (const hotkey of newlyRegistered) backend.unregister(hotkey)
+    if (!backend.isCaptureActive()) {
+      for (const hotkey of releasedFromGlobal) {
+        if (!backend.isRegistered(hotkey)) {
+          backend.register(hotkey)
+        }
+      }
+    }
+
+    backend.applyState(
+      buildAppliedHotkeyState(
+        previous,
+        hasHandsFree,
+        backend.isRegistered,
+        backend.isCaptureActive()
+      )
+    )
+
+    if (agentHookUpdated) await backend.restartAgentHook()
+    if (dictationHookUpdated) await backend.restartDictationHook()
+    if (handsFreeHookUpdated && backend.restartHandsFreeHook) {
+      await backend.restartHandsFreeHook()
+    }
+    return { ok: false, error: errorMessage }
+  }
+
+  for (const hotkey of plan.acceleratorsToRelease) {
+    if (backend.isRegistered(hotkey)) {
+      releasedFromGlobal.push(hotkey)
+    }
+    backend.unregister(hotkey)
+  }
+
+  const modeTargetKeys = new Set(
+    uniqueAccelerators([next.agentHotkeys, next.dictationHotkeys]).map(shortcutKey)
+  )
+  const modeChordsToEnsure = uniqueAccelerators([
+    ...(plan.agentChanged ? [next.agentHotkeys] : []),
+    ...(plan.dictationChanged ? [next.dictationHotkeys] : []),
+    plan.acceleratorsToAcquire
+  ]).filter((hotkey) => modeTargetKeys.has(shortcutKey(hotkey)))
+
+  for (const hotkey of modeChordsToEnsure) {
+    if (backend.isRegistered(hotkey)) continue
+    if (!backend.register(hotkey)) {
+      backend.unregister(hotkey)
+      return rollback(
+        `Windows would not reserve ${hotkeyLabel(hotkey).join('+')}. Another app may be using it. Choose a different shortcut.`
+      )
+    }
+    newlyRegistered.push(hotkey)
+  }
+
+  const nextHandsFree = next.handsFreeHotkey
+  if (
+    nextHandsFree &&
+    isElectronAccelerator(nextHandsFree) &&
+    !modeTargetKeys.has(shortcutKey(nextHandsFree)) &&
+    (plan.handsFreeChanged ||
+      plan.acceleratorsToAcquire.some((hotkey) => shortcutKey(hotkey) === shortcutKey(nextHandsFree)))
+  ) {
+    if (!backend.isRegistered(nextHandsFree)) {
+      if (backend.register(nextHandsFree)) {
+        newlyRegistered.push(nextHandsFree)
+      } else {
+        backend.unregister(nextHandsFree)
+      }
+    }
+  }
+
+  backend.applyState(
+    buildAppliedHotkeyState(next, hasHandsFree, backend.isRegistered, backend.isCaptureActive())
+  )
+
+  if (plan.agentChanged) {
+    agentHookUpdated = true
+    const agentHook = await backend.restartAgentHook()
+    if (!agentHook.ok) {
+      return rollback(agentHook.error ?? 'The keyboard hook could not start.')
+    }
+  }
+
+  if (plan.dictationChanged) {
+    dictationHookUpdated = true
+    const dictationHook = await backend.restartDictationHook()
+    if (!dictationHook.ok) {
+      return rollback(
+        dictationHook.error ?? 'The keyboard hook could not start for this shortcut.'
+      )
+    }
+  }
+
+  if (plan.handsFreeChanged && backend.restartHandsFreeHook) {
+    handsFreeHookUpdated = true
+    const handsFreeHook = await backend.restartHandsFreeHook()
+    if (!handsFreeHook.ok) {
+      return rollback(
+        handsFreeHook.error ?? 'The keyboard hook could not start for this shortcut.'
+      )
+    }
+  }
+
+  return { ok: true, error: null }
+}
+
+/**
+ * Re-register active modes' and hands-free global accelerators after shortcut
+ * capture finishes and report any reservation failures independently.
+ */
+export function restoreShortcutsAfterCapture(
+  state: CrossModeHotkeyState,
+  registry: GlobalShortcutRegistryLike
+): {
+  hotkeyRegistered: boolean
+  hotkeyError: string | null
+  failedDictationHotkeys: string[]
+  handsFreeHotkeyRegistered?: boolean
+  handsFreeHotkeyError?: string | null
+} {
+  for (const hotkey of state.agentHotkeys) {
+    if (!isElectronAccelerator(hotkey) || registry.isRegistered(hotkey)) continue
+    if (!registry.register(hotkey)) {
+      registry.unregister(hotkey)
+    }
+  }
+
+  const unregisteredAgent = state.agentHotkeys
+    .filter(isElectronAccelerator)
+    .find((hotkey) => !registry.isRegistered(hotkey))
+  const hotkeyRegistered = unregisteredAgent === undefined
+  const hotkeyError =
+    unregisteredAgent === undefined
+      ? null
+      : `Windows would not reserve ${hotkeyLabel(unregisteredAgent).join('+')}. Another app may be using it.`
+
+  const failedDictationHotkeys: string[] = []
+  for (const hotkey of state.dictationHotkeys) {
+    if (!isElectronAccelerator(hotkey)) continue
+    if (registry.isRegistered(hotkey)) continue
+    if (!registry.register(hotkey)) {
+      registry.unregister(hotkey)
+      failedDictationHotkeys.push(hotkey)
+    }
+  }
+
+  if (state.handsFreeHotkey === undefined) {
+    return {
+      hotkeyRegistered,
+      hotkeyError,
+      failedDictationHotkeys
+    }
+  }
+
+  const hf = state.handsFreeHotkey
+  if (isElectronAccelerator(hf) && !registry.isRegistered(hf)) {
+    if (!registry.register(hf)) {
+      registry.unregister(hf)
+    }
+  }
+
+  const handsFreeReg = computeHandsFreeRegistrationState(hf, registry.isRegistered, false)
+  return {
+    hotkeyRegistered,
+    hotkeyError,
+    failedDictationHotkeys,
+    handsFreeHotkeyRegistered: handsFreeReg.handsFreeHotkeyRegistered,
+    handsFreeHotkeyError: handsFreeReg.handsFreeHotkeyError
+  }
 }
