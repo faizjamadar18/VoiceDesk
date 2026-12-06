@@ -1044,8 +1044,115 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   }
 
   return (
-    <div className="w-full h-full flex items-end justify-center pb-3 pointer-events-none select-none">
-      <div style={wrapperStyle}>
+    <div className="w-full h-full flex flex-col items-center justify-end pb-3 pointer-events-none select-none">
+      {hasVisiblePopup && (
+        <div
+          ref={popupStackRef}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            marginBottom: '2px'
+          }}
+        >
+          <PillPopup
+            isVisible={handsFreeHint !== null && !isHandsFree}
+            showTimerBar={true}
+            timerDuration={HANDS_FREE_HINT_DURATION}
+            onClose={clearHandsFreeHint}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <span style={{ fontSize: '14px', fontWeight: 600, color: '#ffffff' }}>
+                Hands-free dictation
+              </span>
+              <span
+                style={{
+                  fontSize: '14px',
+                  fontWeight: 400,
+                  color: 'rgba(255, 255, 255, 0.8)',
+                  lineHeight: '1.6'
+                }}
+              >
+                <span>Press </span>
+                {handsFreeHint &&
+                  renderInlineKeyCaps(handsFreeHint.handsFreeShortcutKeys, 'hands-free-hint', {
+                    keyStyle: POPUP_KEY_STYLE
+                  })}
+                <span>to record without holding</span>
+              </span>
+            </div>
+          </PillPopup>
+
+          <PillPopup
+            isVisible={spaceHandsFreeHint !== null}
+            showTimerBar={true}
+            timerDuration={SPACE_HANDS_FREE_HINT_DURATION}
+            onClose={clearSpaceHint}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <span style={{ fontSize: '14px', fontWeight: 600, color: '#ffffff' }}>
+                Space no longer stops hands-free
+              </span>
+              <span
+                style={{
+                  fontSize: '14px',
+                  fontWeight: 400,
+                  color: 'rgba(255, 255, 255, 0.8)',
+                  lineHeight: '1.6'
+                }}
+              >
+                <span>Press </span>
+                {spaceHandsFreeHint &&
+                  renderInlineKeyCaps(spaceHandsFreeHint.triggerKeys, 'space-hint', {
+                    keyStyle: POPUP_KEY_STYLE
+                  })}
+                <span>to stop and paste</span>
+              </span>
+            </div>
+          </PillPopup>
+
+          <PillPopup
+            isVisible={showTimeLimitPopup}
+            showTimerBar={true}
+            timerDuration={DICTATION_TIME_LIMIT_WARNING_DURATION}
+            onClose={clearTimeLimitWarning}
+          >
+            <span
+              style={{
+                fontSize: '14px',
+                fontWeight: 500,
+                color: '#ffffff',
+                whiteSpace: 'nowrap',
+                fontVariantNumeric: 'tabular-nums'
+              }}
+            >
+              {`20 min limit · pasting text in ${timeLimitCountdown ?? 0}s`}
+            </span>
+          </PillPopup>
+
+          <PillPopup
+            key={`auto-ended-${autoEndedRunId}`}
+            isVisible={showAutoEnded}
+            showTimerBar={true}
+            timerDuration={DICTATION_AUTO_ENDED_DURATION}
+            onClose={clearAutoEnded}
+          >
+            <span
+              style={{
+                fontSize: '14px',
+                fontWeight: 500,
+                color: '#ffffff',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              Dictation auto-pasted (20 min limit)
+            </span>
+          </PillPopup>
+        </div>
+      )}
+
+      <div ref={pillBoxRef} style={wrapperStyle}>
+        {renderTooltip()}
         <div
           className="pill-gradient-border"
           style={pillOuterStyle}
