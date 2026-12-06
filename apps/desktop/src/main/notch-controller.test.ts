@@ -2145,8 +2145,217 @@ describe('NotchController escape & cancel', () => {
       expect(context.turnCompletes()).toBe(1)
 
       ready = true
+      ready = true
       await context.controller.startDictation()
       expect(dictationStart).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+describe('NotchController VoiceOS hands-free & composer transitions', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('forwards handsFree on start and upgrades in place via enterHandsFree()', () => {
+    const startCalls: Array<{ sessionId: number; options?: { handsFree?: boolean; skipSound?: boolean } }> = []
+    const stopCalls: Array<{ handsFree?: boolean; skipSound?: boolean } | undefined> = []
+    const cancelCalls: Array<{ handsFree?: boolean; skipSound?: boolean } | undefined> = []
+    const base = new FakePresenter()
+    const spyPresenter: NotchPresenter = {
+      show: () => base.show(),
+      hide: () => base.hide(),
+      dismissWithAnimation: () => base.dismissWithAnimation(),
+      setSpeechActive: (active) => base.setSpeechActive(active),
+      startSession: (sessionId, options) => {
+        startCalls.push({ sessionId, options })
+        base.startSession(sessionId)
+      },
+      stopSession: (options) => {
+        stopCalls.push(options)
+        base.stopSession()
+      },
+      cancelSession: (options) => {
+        cancelCalls.push(options)
+        base.cancelSession()
+      },
+      update: (state) => base.update(state)
+    }
+
+    const controller = new NotchController({
+      presenter: spyPresenter,
+      getTranscriber: () => new FakeTranscriber(),
+      actionClient: new FakeActionClient(),
+      paste: new FakePaste(),
+      fileService: new FakeFileService(),
+      now: () => 1_000
+    })
+
+    controller.start({ handsFree: false })
+    expect(startCalls.at(-1)?.options).toEqual({ handsFree: false })
+    expect(base.payloads.at(-1)?.handsFree).toBe(false)
+
+    controller.enterHandsFree()
+    expect(base.payloads.at(-1)).toMatchObject({
+      phase: 'listening',
+      handsFree: true,
+      skipSound: true
+    })
+
+    controller.stop()
+    expect(stopCalls.at(-1)).toEqual({ handsFree: true })
+
+    controller.cancel({ skipSound: true })
+    expect(cancelCalls.at(-1)).toMatchObject({ skipSound: true })
+    controller.dispose()
+  })
+
+  it('openTextComposerFromTap cancels provisional voice silently, preserves selectedText, shows presenter, focuses window and input', () => {
+    const cancelCalls: Array<{ handsFree?: boolean; skipSound?: boolean } | undefined> = []
+    const focusableCalls: boolean[] = []
+    let focusInputCalls = 0
+    const base = new FakePresenter()
+    const spyPresenter: NotchPresenter = {
+      show: () => base.show(),
+      hide: () => base.hide(),
+      startSession: (id) => base.startSession(id),
+      stopSession: () => base.stopSession(),
+      cancelSession: (options) => {
+        cancelCalls.push(options)
+        base.cancelSession()
+      },
+      update: (state) => base.update(state),
+      setKeyboardFocusable: (focusable) => focusableCalls.push(focusable),
+      focusInput: () => {
+        focusInputCalls += 1
+      }
+    }
+
+    const transcriber = new FakeTranscriber()
+    const controller = new NotchController({
+      presenter: spyPresenter,
+      getTranscriber: () => transcriber,
+      actionClient: new FakeActionClient(),
+      paste: new FakePaste(),
+      fileService: new FakeFileService(),
+      now: () => 1_000
+    })
+
+    controller.start({ handsFree: false })
+    controller.attachSelectedText('selected snippet')
+
+    controller.openTextComposerFromTap()
+
+    expect(controller.active).toBe(false)
+    expect(transcriber.cancels).toBe(1)
+    expect(cancelCalls.at(-1)).toMatchObject({ skipSound: true })
+    expect(base.hidden).toBe(0)
+    expect(controller.selectedTextSnapshot).toEqual(['selected snippet'])
+    expect(base.payloads.at(-1)?.selectedText).toEqual(['selected snippet'])
+    expect(focusableCalls).toEqual([true])
+    expect(focusInputCalls).toBe(1)
+
+    // A late selection arriving after quick tap opens composer attaches to it,
+    // and once dismissed does not leak into the next voice turn.
+    controller.dismissResults()
+    controller.start({ handsFree: false })
+    controller.openTextComposerFromTap()
+    controller.attachSelectedText('late tap snippet')
+    expect(controller.selectedTextSnapshot).toEqual(['late tap snippet'])
+    controller.dismissResults()
+    controller.start()
+    expect(controller.selectedTextSnapshot).toEqual([])
+
+    controller.dispose()
+  })
+
+  it('silently dismisses empty hands-free turns without showing an error', async () => {
+    const cancelCalls: Array<{ handsFree?: boolean; skipSound?: boolean } | undefined> = []
+    const base = new FakePresenter()
+    const spyPresenter: NotchPresenter = {
+      show: () => base.show(),
+      hide: () => base.hide(),
+      startSession: (id) => base.startSession(id),
+      stopSession: () => base.stopSession(),
+      cancelSession: (options) => {
+        cancelCalls.push(options)
+        base.cancelSession()
+      },
+      update: (state) => base.update(state)
+    }
+    const transcriber = new FakeTranscriber()
+    transcriber.finalText = '   '
+    const actionClient = new FakeActionClient()
+
+    const controller = new NotchController({
+      presenter: spyPresenter,
+      getTranscriber: () => transcriber,
+      actionClient,
+      paste: new FakePaste(),
+      fileService: new FakeFileService(),
+      now: () => 1_000
+    })
+
+    // Empty transcript in hands-free mode -> silent cancel
+    controller.start({ handsFree: true })
+    controller.pushAudio(speech(1), 16_000)
+    controller.stop()
+    controller.audioEnded()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(actionClient.transcripts).toEqual([])
+    expect(base.payloads.some((p) => p.phase === 'error')).toBe(false)
+    expect(base.hidden).toBe(1)
+    expect(cancelCalls.at(-1)).toMatchObject({ skipSound: true })
+
+    // Zero audio samples in hands-free mode -> silent cancel
+    controller.start({ handsFree: true })
+    controller.stop()
+    controller.audioEnded()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(base.payloads.some((p) => p.phase === 'error')).toBe(false)
+    expect(base.hidden).toBe(2)
+
+    controller.dispose()
+  })
+
+  it('covers active dictation in hasActiveWork, requestEscapeDismiss, and forwards enter/cancelDictation', async () => {
+    let state: 'idle' | 'recording' | 'transcribing' | 'pasting' | 'error' = 'idle'
+    const startMock = vi.fn(async () => {
+      state = 'recording'
+    })
+    const enterHandsFreeMock = vi.fn()
+    const cancelMock = vi.fn(async () => {
+      state = 'idle'
+    })
+
+    const context = setup({
+      dictationCoordinator: {
+        getState: () => state,
+        start: startMock,
+        enterHandsFree: enterHandsFreeMock,
+        cancel: cancelMock
+      } as unknown as NonNullable<
+        ConstructorParameters<typeof NotchController>[0]['dictationCoordinator']
+      >
+    })
+
+    expect(context.controller.hasActiveWork()).toBe(false)
+
+    await context.controller.startDictation({ handsFree: true })
+    expect(startMock).toHaveBeenCalledWith({ handsFree: true })
+    expect(context.controller.hasActiveWork()).toBe(true)
+
+    context.controller.enterDictationHandsFree()
+    expect(enterHandsFreeMock).toHaveBeenCalledTimes(1)
+
+    context.controller.requestEscapeDismiss()
+    expect(cancelMock).toHaveBeenCalledWith({ skipSound: true })
+    expect(context.controller.hasActiveWork()).toBe(false)
   })
 })
