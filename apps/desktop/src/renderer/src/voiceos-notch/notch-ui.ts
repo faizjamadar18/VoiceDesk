@@ -16,12 +16,14 @@ export interface NotchCancelVisibilityInput {
 
 export interface NotchPresentationInput extends NotchCancelVisibilityInput {
   hasExpandedContent: boolean
+  handsFree?: boolean
 }
 
 export interface NotchPresentation {
   mode: VoiceOsNotchMode
   expanded: boolean
   showCancel: boolean
+  showHandsFreeLock: boolean
 }
 
 /**
@@ -45,13 +47,15 @@ export function deriveNotchPresentation({
   isSynthesizing,
   isSpeaking,
   hasExpandedContent,
-  isDismissing = false
+  isDismissing = false,
+  handsFree = false
 }: NotchPresentationInput): NotchPresentation {
   if (isDismissing) {
     return {
       mode: 'idle',
       expanded: false,
-      showCancel: false
+      showCancel: false,
+      showHandsFreeLock: false
     }
   }
 
