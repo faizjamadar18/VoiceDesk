@@ -19,8 +19,15 @@ import {
   type ActiveLanguageModelConfig
 } from '../language-model-service'
 import { clearProviderLatches } from '../language-providers'
+import {
+  getIntegrationToolMapping,
+  shouldToolRequireConfirmation
+} from '../../shared/integration-actions'
+import { createCalendarTools } from './composio/calendar'
+import { createDriveTools } from './composio/drive'
 import { createGmailTools } from './composio/gmail'
 import type { ComposioIntegration } from './composio/integration'
+import { createNotionTools } from './composio/notion'
 import { createSlackTools } from './composio/slack'
 import type { ComposioStatus } from './composio/types'
 import { GroqPlanner, RulePlanner } from './planner'
@@ -1756,5 +1763,145 @@ describe('AssistantService agent memory injection & turn completion', () => {
       message: 'Async safe.'
     })
     await Promise.resolve()
+  })
+
+  it('maps every one of the 22 Composio backend tools in integration-actions.ts', () => {
+    const noopCallTool = async () => ({ isError: false, text: '{}' })
+    const allComposioTools = [
+      ...createGmailTools({ callTool: noopCallTool }),
+      ...createCalendarTools({ callTool: noopCallTool }),
+      ...createSlackTools({ callTool: noopCallTool }),
+      ...createDriveTools({ callTool: noopCallTool }),
+      ...createNotionTools({ callTool: noopCallTool })
+    ]
+
+    expect(allComposioTools).toHaveLength(22)
+    for (const tool of allComposioTools) {
+      const mapping = getIntegrationToolMapping(tool.spec.name)
+      expect(mapping, `Missing mapping for ${tool.spec.name}`).not.toBeNull()
+    }
+  })
+
+  it('enforces shouldConfirmTool overrides in AssistantService.runAct() while keeping pinned deletes always pending', async () => {
+    const calls: Array<{ slug: string; args: Record<string, unknown> }> = []
+    const callTool = async (slug: string, args: Record<string, unknown>) => {
+      calls.push({ slug, args })
+      if (slug === 'GMAIL_FETCH_EMAILS') {
+        return {
+          isError: false,
+          text: JSON.stringify({
+            data: {
+              messages: [
+                {
+                  messageId: 'm1',
+                  threadId: 't1',
+                  sender: 'Ada Lovelace <ada@example.com>',
+                  subject: 'Notes',
+                  snippet: 'Hello',
+                  messageTimestamp: '1700000000000'
+                }
+              ]
+            }
+          })
+        }
+      }
+      if (slug === 'GOOGLECALENDAR_EVENTS_LIST') {
+        return {
+          isError: false,
+          text: JSON.stringify({
+            items: [
+              {
+                id: 'evt-1',
+                summary: 'Standup',
+                start: { dateTime: '2026-12-07T09:00:00+00:00' },
+                end: { dateTime: '2026-12-07T09:30:00+00:00' }
+              }
+            ]
+          })
+        }
+      }
+      if (slug === 'GOOGLEDRIVE_FIND_FILE') {
+        return {
+          isError: false,
+          text: JSON.stringify({
+            files: [{ id: 'file-1', name: 'Roadmap.docx' }]
+          })
+        }
+      }
+      return { isError: false, text: JSON.stringify({ ok: true }) }
+    }
+
+    const registry = new ToolRegistry()
+    for (const tool of createGmailTools({ callTool })) registry.register(tool)
+    for (const tool of createCalendarTools({ callTool })) registry.register(tool)
+    for (const tool of createDriveTools({ callTool })) registry.register(tool)
+
+    let overrides: Record<string, boolean> = {}
+    let directive: Awaited<ReturnType<Planner['plan']>> = {
+      kind: 'none',
+      message: 'none'
+    }
+    const service = new AssistantService({
+      registry,
+      planner: { plan: async () => directive },
+      shouldConfirmTool: (toolName, defaultRequiresConfirmation) =>
+        shouldToolRequireConfirmation(toolName, defaultRequiresConfirmation, overrides)
+    })
+
+    // 1. Default/unset -> gmail_send_email asks permission and does not send yet
+    directive = {
+      kind: 'tool',
+      call: {
+        name: 'gmail_send_email',
+        arguments: { recipient: 'Ada', subject: 'Hi', body: 'Hello Ada' }
+      }
+    }
+    const pendingSend = await service.act('send email to Ada')
+    expect(pendingSend.status).toBe('pending')
+    expect(pendingSend.requiresConfirmation).toBe(true)
+    expect(pendingSend.planId).toBeTruthy()
+    expect(calls.some((c) => c.slug === 'GMAIL_SEND_EMAIL')).toBe(false)
+
+    // 2. Toggle off ("Don't ask") -> very next call runs prepare() (resolves recipient) + executes immediately
+    overrides = { 'gmail:send': false }
+    calls.length = 0
+    const immediateSend = await service.act('send email to Ada')
+    expect(immediateSend.status).toBe('ok')
+    expect(immediateSend.requiresConfirmation).toBeNull()
+    expect(immediateSend.planId).toBeNull()
+    expect(immediateSend.message).toContain('ada@example.com')
+    expect(calls.some((c) => c.slug === 'GMAIL_SEND_EMAIL')).toBe(true)
+
+    // 3. Toggle back on ("Ask permission") -> asks permission again immediately
+    overrides = { 'gmail:send': true }
+    calls.length = 0
+    const reEnabledPending = await service.act('send email to Ada')
+    expect(reEnabledPending.status).toBe('pending')
+    expect(reEnabledPending.requiresConfirmation).toBe(true)
+    expect(calls.some((c) => c.slug === 'GMAIL_SEND_EMAIL')).toBe(false)
+
+    // 4. Pinned destructive deletes ALWAYS prompt even if overrides explicitly pass false
+    overrides = {
+      'googlecalendar:delete': false,
+      'googlesuper:drive-delete': false
+    }
+    calls.length = 0
+    directive = {
+      kind: 'tool',
+      call: { name: 'calendar_cancel_event', arguments: { query: 'Standup' } }
+    }
+    const pendingCalDelete = await service.act('cancel standup')
+    expect(pendingCalDelete.status).toBe('pending')
+    expect(pendingCalDelete.requiresConfirmation).toBe(true)
+    expect(calls.some((c) => c.slug === 'GOOGLECALENDAR_DELETE_EVENT')).toBe(false)
+
+    directive = {
+      kind: 'tool',
+      call: { name: 'drive_delete_file', arguments: { file: 'Roadmap' } }
+    }
+    const pendingDriveDelete = await service.act('delete Roadmap')
+    expect(pendingDriveDelete.status).toBe('pending')
+    expect(pendingDriveDelete.requiresConfirmation).toBe(true)
+    expect(calls.some((c) => c.slug === 'GOOGLEDRIVE_DELETE_FILE')).toBe(false)
   })
 })
