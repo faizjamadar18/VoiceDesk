@@ -1245,6 +1245,7 @@ function registerIpc(): void {
     notchController?.dismissResults()
   })
   ipcMain.on(IPC.notchCancelActive, () => {
+    shortcutEngine?.clearActiveState('agent')
     notchController?.cancelActiveWork()
   })
   ipcMain.on(IPC.notchDecide, (_event, payload: unknown) => {
@@ -1257,6 +1258,7 @@ function registerIpc(): void {
   })
   ipcMain.on(IPC.notchSubmitText, (_event, text: unknown) => {
     if (typeof text !== 'string') return
+    shortcutEngine?.clearActiveState('agent')
     void notchController?.submitText(text)
   })
   ipcMain.on(IPC.notchRemoveSelectedText, (_event, index: unknown) => {
