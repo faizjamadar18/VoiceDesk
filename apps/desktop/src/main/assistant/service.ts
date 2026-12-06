@@ -569,7 +569,11 @@ export class AssistantService {
       return response
     }
 
-    if (spec.requiresConfirmation && !dryRun) {
+    const requiresConfirmation = this.shouldConfirmTool
+      ? this.shouldConfirmTool(spec.name, spec.requiresConfirmation)
+      : spec.requiresConfirmation
+
+    if (requiresConfirmation && !dryRun) {
       const planId = this.pending.create(spec.name, prepared.arguments)
       this.rememberPendingMeta(planId, {
         transcript,
