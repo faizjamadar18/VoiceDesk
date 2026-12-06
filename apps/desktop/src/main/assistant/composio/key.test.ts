@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ComposioKeyStore, accountScopedFilePath } from './key'
 
 const directories: string[] = []
@@ -15,12 +15,14 @@ function setup(): { directory: string; file: string } {
 
 function createStore(
   filePath: string,
-  accountId: string | null = TEST_ACCOUNT
+  accountId: string | null = TEST_ACCOUNT,
+  options: { allowEnvFallback?: boolean } = {}
 ): ComposioKeyStore {
   const store = new ComposioKeyStore(filePath, {
     encrypt: (plain) => Buffer.from(`cipher:${plain}`, 'utf8').toString('base64'),
     decrypt: (cipher) =>
-      Buffer.from(cipher, 'base64').toString('utf8').replace(/^cipher:/, '')
+      Buffer.from(cipher, 'base64').toString('utf8').replace(/^cipher:/, ''),
+    ...options
   })
   store.setAccountId(accountId)
   return store
