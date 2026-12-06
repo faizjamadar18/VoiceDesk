@@ -430,40 +430,6 @@ export function LoginPage(): JSX.Element {
               </div>
             )}
 
-            {/* Email Input */}
-            <div className="login-input-group">
-              <input
-                type="email"
-                placeholder="Enter your email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    handleContinueWithEmail()
-                  }
-                }}
-                className="login-input"
-              />
-            </div>
-
-            {/* Continue with Email */}
-            <button
-              type="button"
-              onClick={handleContinueWithEmail}
-              disabled={!emailOk || isSubmitting}
-              className={`login-btn-email ${emailOk && !isSubmitting ? 'active' : 'disabled'}`}
-            >
-              Continue with Email
-            </button>
-
-            {/* Divider */}
-            <div className="login-divider">
-              <div className="login-divider-line" />
-              <span className="login-divider-text">Or continue with</span>
-              <div className="login-divider-line" />
-            </div>
-
             {/* Google OAuth Button */}
             <button
               type="button"
@@ -475,26 +441,11 @@ export function LoginPage(): JSX.Element {
               <span>Google</span>
             </button>
 
-            {/* Terms and Privacy */}
-            <p className="login-terms">
-              By continuing, I accept VoiceDesk&apos;s{' '}
-              <a href="https://voicedesk.ai/terms" target="_blank" rel="noreferrer">
-                Terms of Service
-              </a>{' '}
-              &amp;{' '}
-              <a href="https://voicedesk.ai/privacy" target="_blank" rel="noreferrer">
-                Privacy Policy
-              </a>
-            </p>
-
-            {/* Mode Toggle */}
+            {/* Sign up */}
             <p className="login-mode-switch">
-              {mode === 'signin' ? 'Need to create an account?' : 'Already have an account?'}
-              <button
-                type="button"
-                onClick={() => setMode((m) => (m === 'signin' ? 'signup' : 'signin'))}
-              >
-                {mode === 'signin' ? 'Sign up' : 'Log in'}
+              Don&apos;t have an account?{' '}
+              <button type="button" onClick={handleGoogleAuth} disabled={isSubmitting}>
+                Sign up
               </button>
             </p>
           </div>
