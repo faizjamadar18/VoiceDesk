@@ -66,16 +66,27 @@ export function AppRow({
         title={app.soon ? 'Coming soon' : undefined}
         onClick={(event) => event.stopPropagation()}
       >
-        <AppleSwitch
-          checked={app.soon ? false : app.connected}
-          disabled={isSwitchDisabled}
-          label={app.name}
-          variant="green"
-          onToggle={() => {
-            if (isSwitchDisabled) return
-            onToggle(app.id, !app.connected)
-          }}
-        />
+        {showSetupButton ? (
+          <button
+            type="button"
+            onClick={() => onSetup?.(app)}
+            aria-label={`Set up ${app.name}`}
+            className="mgr-list-card-badge-setup"
+          >
+            Setup
+          </button>
+        ) : (
+          <AppleSwitch
+            checked={app.soon ? false : app.connected}
+            disabled={isSwitchDisabled}
+            label={app.name}
+            variant="green"
+            onToggle={() => {
+              if (isSwitchDisabled) return
+              onToggle(app.id, !app.connected)
+            }}
+          />
+        )}
       </div>
 
       {showSeparator && <span className="app-row-separator" aria-hidden="true" />}
