@@ -302,7 +302,13 @@ export class NotchController {
     this.republish()
   }
 
-  hasActiveWork(): boolean {
+  private isDictationActive(): boolean {
+    const state = this.options.dictationCoordinator?.getState?.()
+    if (state !== undefined && state !== 'idle') return true
+    return this.dictationCapture?.isCapturing === true
+  }
+
+  private hasNotchActiveWork(): boolean {
     return (
       this.session !== null ||
       this.acting ||
@@ -312,6 +318,10 @@ export class NotchController {
       this.hideWhenSpeechEnds ||
       this.hideTimer !== null
     )
+  }
+
+  hasActiveWork(): boolean {
+    return this.hasNotchActiveWork() || this.isDictationActive()
   }
 
   private showSpeechNotReadyError(): void {
