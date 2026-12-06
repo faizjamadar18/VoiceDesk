@@ -326,75 +326,31 @@ export function AppearanceSettingsTab({
 
       {/* 2. Top Notch Card */}
       <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-        <div className="voiceos-setting-row">
-          <div className="voiceos-setting-copy flex items-center gap-2">
-            <TopNotchIcon size={20} className={isDarkMode ? 'text-gray-300' : 'text-gray-600'} />
-            <div>
-              <h3 className="voiceos-row-title">Top notch</h3>
-              <p className="voiceos-row-desc">Expands from the menu-bar notch.</p>
-            </div>
-          </div>
-          <div className="voiceos-preview-group" role="radiogroup" aria-label="Top notch">
-            <PreviewTile
-              selected={topNotch === 'liquidGlass'}
-              label="Liquid Glass"
-              onSelect={() => setTopNotch('liquidGlass')}
-              isDarkMode={isDarkMode}
-              width={128}
-              height={82}
-            >
-              <NotchPreview notch="top" material="liquidGlass" />
-            </PreviewTile>
-            <PreviewTile
-              selected={topNotch === 'solidBlack'}
-              label="Solid Black"
-              onSelect={() => setTopNotch('solidBlack')}
-              isDarkMode={isDarkMode}
-              width={128}
-              height={82}
-            >
-              <NotchPreview notch="top" material="solidBlack" />
-            </PreviewTile>
-          </div>
-        </div>
+        {renderNotchRow(
+          'top',
+          TopNotchIcon,
+          'Top notch',
+          'Expands from the menu-bar notch.',
+          topNotch,
+          setTopNotch
+        )}
       </Card>
 
       {/* 3. Side Notch Card */}
       <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-        <div className="voiceos-setting-row">
-          <div className="voiceos-setting-copy flex items-center gap-2">
-            <SideNotchIcon size={20} className={isDarkMode ? 'text-gray-300' : 'text-gray-600'} />
-            <div>
-              <h3 className="voiceos-row-title">Side notch</h3>
-              <p className="voiceos-row-desc">Docks to the left edge of the screen.</p>
-            </div>
-          </div>
-          <div className="voiceos-preview-group" role="radiogroup" aria-label="Side notch">
-            <PreviewTile
-              selected={sideNotch === 'liquidGlass'}
-              label="Liquid Glass"
-              onSelect={() => setSideNotch('liquidGlass')}
-              isDarkMode={isDarkMode}
-              width={128}
-              height={82}
-            >
-              <NotchPreview notch="side" material="liquidGlass" />
-            </PreviewTile>
-            <PreviewTile
-              selected={sideNotch === 'solidBlack'}
-              label="Solid Black"
-              onSelect={() => setSideNotch('solidBlack')}
-              isDarkMode={isDarkMode}
-              width={128}
-              height={82}
-            >
-              <NotchPreview notch="side" material="solidBlack" />
-            </PreviewTile>
-          </div>
-        </div>
+        {renderNotchRow(
+          'side',
+          SideNotchIcon,
+          'Side notch',
+          'Docks to the left edge of the screen.',
+          sideNotch,
+          setSideNotch
+        )}
       </Card>
 
-      <p className="voiceos-platform-note">Liquid Glass is available on macOS only.</p>
+      <p className={rowDescClass} style={{ marginTop: 10 }}>
+        Liquid Glass is on the roadmap — stay tuned.
+      </p>
     </div>
   )
 }
