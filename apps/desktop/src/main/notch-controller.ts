@@ -965,6 +965,10 @@ export class NotchController {
         return
       }
       if (session.totalSamples === 0) {
+        if (session.handsFree) {
+          this.cancel({ skipSound: true })
+          return
+        }
         await this.fail(session, "I didn't hear anything. Hold the shortcut and speak.")
         return
       }
@@ -989,7 +993,11 @@ export class NotchController {
     }
 
     if (this.session !== session) return
-    if (!transcript && !marked) {
+    if (!transcript.trim() && !marked) {
+      if (session.handsFree) {
+        this.cancel({ skipSound: true })
+        return
+      }
       await this.fail(session, "I didn't catch that. Try again a little closer to the mic.")
       return
     }
