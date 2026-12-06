@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import type { JSX } from 'react'
+import type { CSSProperties, JSX } from 'react'
 import { Card } from './Card'
-import { CheckIcon } from './icons'
+import { CheckIcon, ChevronRightIcon, ExternalLinkIcon } from './icons'
+import { DashboardButton } from '../../components/ui/DashboardButton'
 
 export function SubscriptionSettingsTab({
   isDarkMode = true
@@ -31,26 +32,127 @@ export function SubscriptionSettingsTab({
     'Add seats anytime'
   ]
 
+  // VoiceOS plan-pill (liquid glass)
+  const planPillClass =
+    'self-start inline-block px-2.5 py-1 text-xs font-semibold rounded-full tracking-tight mb-4 relative overflow-hidden'
+  const planPillStyle: CSSProperties = {
+    background: isDarkMode
+      ? 'linear-gradient(-75deg, rgba(140, 150, 170, 0.12), rgba(255, 255, 255, 0.18), rgba(140, 150, 170, 0.12))'
+      : 'linear-gradient(-75deg, rgba(230, 245, 255, 0.2), rgba(255, 255, 255, 0.5), rgba(230, 245, 255, 0.2))',
+    backdropFilter: 'blur(6px)',
+    WebkitBackdropFilter: 'blur(6px)',
+    color: isDarkMode ? 'rgba(255, 255, 255, 0.9)' : 'rgba(50, 50, 50, 0.9)',
+    letterSpacing: '0.01em',
+    textShadow: isDarkMode
+      ? '0 1px 2px rgba(0, 0, 0, 0.3)'
+      : '0 1px 1px rgba(255, 255, 255, 0.5)',
+    boxShadow: isDarkMode
+      ? 'rgba(0, 0, 0, 0.5) 0px 1px 2px 0px inset, rgba(255, 255, 255, 0.25) 0px -1px 1px 0px inset, rgba(0, 0, 0, 0.2) 0px 2px 4px -1px, rgba(255, 255, 255, 0.12) 0px 1px 1px 1px inset'
+      : 'rgba(0, 0, 0, 0.03) 0px 1px 2px 0px inset, rgba(255, 255, 255, 0.5) 0px -1px 1px 0px inset, rgba(30, 30, 30, 0.08) 0px 2px 3px -1px, rgba(210, 235, 255, 0.2) 0px 0px 1px 2px inset',
+    border: isDarkMode
+      ? '1px solid rgba(255, 255, 255, 0.12)'
+      : '1px solid rgba(220, 240, 255, 0.5)'
+  }
+
+  // VoiceOS current-plan ring + badge
+  const currentRingStyle: CSSProperties = {
+    borderRadius: '18px',
+    boxShadow: isDarkMode ? '0 0 0 2px rgba(255, 255, 255, 0.85)' : '0 0 0 2px rgba(17, 24, 39, 0.9)'
+  }
+
   return (
-    <div className="voiceos-tab-content">
+    <div>
       {/* Interval Toggle */}
       <div className="flex items-center justify-center mb-6 relative">
-        <div className="voiceos-segmented-track">
+        <div
+          className="inline-flex rounded-full p-0.5 backdrop-blur-sm"
+          style={{
+            backgroundColor: isDarkMode ? 'var(--dark-preview-background)' : 'rgba(0, 0, 0, 0.04)',
+            border: isDarkMode
+              ? '1px solid var(--dark-border-subtle)'
+              : '1px solid rgba(0, 0, 0, 0.06)'
+          }}
+        >
           <button
             type="button"
             onClick={() => setBillingInterval('monthly')}
-            className={`voiceos-segmented-btn ${billingInterval === 'monthly' ? 'voiceos-segmented-btn--active' : ''}`}
+            className="group relative transition-all duration-200"
+            style={{
+              padding: '6px 14px',
+              borderRadius: '999px',
+              backgroundColor:
+                billingInterval === 'monthly'
+                  ? isDarkMode
+                    ? 'var(--dark-segment-selected)'
+                    : '#ffffff'
+                  : 'transparent',
+              boxShadow:
+                billingInterval === 'monthly'
+                  ? isDarkMode
+                    ? '0 1px 3px rgba(0, 0, 0, 0.3)'
+                    : '0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06)'
+                  : 'none'
+            }}
           >
-            <span>Monthly</span>
+            <span
+              className={`text-xs font-medium transition-colors duration-200 ${
+                billingInterval === 'monthly'
+                  ? isDarkMode
+                    ? 'text-gray-50'
+                    : 'text-black'
+                  : isDarkMode
+                    ? 'text-gray-500 group-hover:text-gray-400'
+                    : 'text-gray-400 group-hover:text-gray-600'
+              }`}
+            >
+              Monthly
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setBillingInterval('yearly')}
-            className={`voiceos-segmented-btn ${billingInterval === 'yearly' ? 'voiceos-segmented-btn--active' : ''}`}
+            className="group relative transition-all duration-200"
+            style={{
+              padding: '6px 14px',
+              borderRadius: '999px',
+              backgroundColor:
+                billingInterval === 'yearly'
+                  ? isDarkMode
+                    ? 'var(--dark-segment-selected)'
+                    : '#ffffff'
+                  : 'transparent',
+              boxShadow:
+                billingInterval === 'yearly'
+                  ? isDarkMode
+                    ? '0 1px 3px rgba(0, 0, 0, 0.3)'
+                    : '0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06)'
+                  : 'none'
+            }}
           >
-            <span className="flex items-center gap-1.5">
-              <span>Yearly</span>
-              <span className="voiceos-save-badge">Save 20%</span>
+            <span
+              className={`flex items-center gap-1.5 text-xs font-medium transition-colors duration-200 ${
+                billingInterval === 'yearly'
+                  ? isDarkMode
+                    ? 'text-gray-50'
+                    : 'text-black'
+                  : isDarkMode
+                    ? 'text-gray-500 group-hover:text-gray-400'
+                    : 'text-gray-400 group-hover:text-gray-600'
+              }`}
+            >
+              Yearly
+              <span
+                className="px-1.5 py-1 rounded-full text-[9px] font-semibold leading-none"
+                style={{
+                  backgroundColor: isDarkMode
+                    ? 'rgba(0, 122, 255, 0.15)'
+                    : 'rgba(0, 122, 255, 0.12)',
+                  color: '#007AFF',
+                  textShadow: '0 0 6px rgba(0, 122, 255, 0.4)'
+                }}
+              >
+                Save 20%
+              </span>
             </span>
           </button>
         </div>
