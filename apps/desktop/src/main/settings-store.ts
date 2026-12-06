@@ -10,12 +10,17 @@ import { DEFAULT_DICTATION_SETTINGS, normalizeDictationSettings } from '../share
 import {
   DEFAULT_AGENT_MEMORY_SETTINGS,
   DEFAULT_DICTATION_HOTKEY,
+  DEFAULT_HANDS_FREE_HOTKEY,
+  MAX_SHORTCUTS_PER_MODE,
+  findTriggerContainingChord,
   getDefaultLanguageModel,
   isCloudByokSpeechModelId,
   isLanguageModelProviderId,
   isSpeechModelId,
   normalizeAgentMemorySettings,
   normalizeAppearanceTheme,
+  normalizeIntegrationActionPermissions,
+  shortcutKey,
   type AgentMemorySettings,
   type AppearanceTheme,
   type AsrMode,
@@ -29,7 +34,7 @@ import {
   type SpeechSettings
 } from '../shared/types'
 import { DEFAULT_GROQ_MODEL } from './assistant/groq'
-import { parseHotkey } from './hotkey'
+import { canonicalizeHotkey, parseHotkey, type HotkeyChord } from './hotkey'
 
 export { DEFAULT_AGENT_MEMORY_SETTINGS }
 export type { AgentMemorySettings, AppearanceTheme, AsrMode, KestrelSettings }
