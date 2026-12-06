@@ -378,19 +378,6 @@ export function LoginPage(): JSX.Element {
     }
   }
 
-  const handleContinueWithEmail = async () => {
-    if (!emailOk) return
-    try {
-      setIsSubmitting(true)
-      setErrorMessage(null)
-      await loginWithEmail(email)
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to continue with email')
-    } finally {
-      setIsSubmitting(false)
-    }
-  }
-
   return (
     <div className="voiceos-login-page">
       {/* Draggable Titlebar Strip */}
@@ -418,17 +405,11 @@ export function LoginPage(): JSX.Element {
         <div className="login-left-col">
           <div className="login-form-wrapper">
             {/* Minimalist VO Logo */}
-            <img src={logoBlack} alt="VoiceDesk Logo" className="login-logo" />
+            <img src={voiceDeskLogo} alt="VoiceDesk Logo" className="login-logo" />
 
             {/* Header */}
-            <h1 className="login-title">
-              {mode === 'signin' ? 'Welcome back!' : 'Welcome to VoiceDesk'}
-            </h1>
-            <p className="login-subtitle">
-              {mode === 'signin'
-                ? 'Log in to get started'
-                : 'Write faster in all your apps with voice.'}
-            </p>
+            <h1 className="login-title">Welcome to VoiceDesk</h1>
+            <p className="login-subtitle">Write faster in all your apps with voice.</p>
 
             {errorMessage && (
               <div
