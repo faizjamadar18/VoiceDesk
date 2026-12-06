@@ -1,11 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { BlocksIcon } from '../../components/dashboard-icons'
 import { useToast } from '../../components/Toast'
+import { useSystemTheme } from '../../context/ThemeContext'
+import {
+  findIntegrationAction,
+  integrationActionPermissionKey,
+  normalizeIntegrationActionPermissions
+} from '../../../../shared/integration-actions'
 import type { IntegrationId, IntegrationsStatus, KestrelApi } from '../../../../shared/types'
 import { AppDetailModal } from './AppDetailModal'
 import { AppRow } from './AppRow'
 import { ComposioKeyCard } from './ComposioKeyCard'
+import { ComposioSetupModal } from './ComposioSetupModal'
 import { INITIAL_APPS } from './dummy-data'
 import type { AppItem, AppsPageProps } from './types'
 
@@ -18,9 +25,10 @@ const INTEGRATION_IDS: readonly IntegrationId[] = [
   'slack'
 ]
 
-const NO_KEY_MESSAGE = 'Paste your Composio key above first, then connect an app.'
+const NO_KEY_MESSAGE = 'Connect your Composio API key first, then connect an app.'
 const CONNECT_FAILED_MESSAGE = 'Could not start the connection. Please try again.'
 const DISCONNECT_FAILED_MESSAGE = 'Could not disconnect the app. Please try again.'
+const PERMISSION_UPDATE_FAILED_MESSAGE = 'Could not update action permission. Please try again.'
 
 /** Display order for the Coming Soon section. */
 const COMING_SOON_ORDER: readonly string[] = [
