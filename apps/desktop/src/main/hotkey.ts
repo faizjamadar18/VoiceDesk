@@ -31,7 +31,56 @@ const MODIFIER_ALIASES: Record<string, keyof Pick<HotkeyChord, 'ctrl' | 'alt' | 
 }
 
 const FUNCTION_KEY = /^F(?:[1-9]|1[0-2])$/
-const PLAIN_KEY = /^(?:[A-Z0-9]|Space|Shift)$/
+
+/**
+ * Extended main keys beyond letters, digits, Space and function keys. The
+ * canonical token is what `formatHotkey` writes into the stored accelerator;
+ * `key-hook.ts` maps it back to the uiohook key name used at runtime.
+ */
+const MAIN_KEY_ALIASES: Record<string, string> = {
+  space: 'Space',
+  tab: 'Tab',
+  enter: 'Enter',
+  return: 'Enter',
+  backspace: 'Backspace',
+  delete: 'Delete',
+  del: 'Delete',
+  insert: 'Insert',
+  home: 'Home',
+  end: 'End',
+  pageup: 'PageUp',
+  pagedown: 'PageDown',
+  up: 'Up',
+  arrowup: 'Up',
+  down: 'Down',
+  arrowdown: 'Down',
+  left: 'Left',
+  arrowleft: 'Left',
+  right: 'Right',
+  arrowright: 'Right',
+  semicolon: ';',
+  ';': ';',
+  equal: '=',
+  '=': '=',
+  comma: ',',
+  ',': ',',
+  minus: '-',
+  '-': '-',
+  period: '.',
+  '.': '.',
+  slash: '/',
+  '/': '/',
+  backquote: '`',
+  '`': '`',
+  bracketleft: '[',
+  '[': '[',
+  backslash: '\\',
+  '\\': '\\',
+  bracketright: ']',
+  ']': ']',
+  quote: "'",
+  "'": "'"
+}
 
 function normalizeMainKey(value: string): string | null {
   const trimmed = value.trim()
@@ -40,9 +89,9 @@ function normalizeMainKey(value: string): string | null {
   const upper = trimmed.toUpperCase()
   if (upper === 'SPACE') return 'Space'
   if (upper === 'SHIFT') return 'Shift'
-  if (PLAIN_KEY.test(upper)) return upper
+  if (/^[A-Z0-9]$/.test(upper)) return upper
   if (FUNCTION_KEY.test(upper)) return upper
-  return null
+  return MAIN_KEY_ALIASES[trimmed.toLowerCase()] ?? null
 }
 
 
