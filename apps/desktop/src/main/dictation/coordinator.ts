@@ -194,10 +194,12 @@ export class DictationCoordinator {
     }
   }
 
-  async start(): Promise<void> {
+  async start(options?: { handsFree?: boolean }): Promise<void> {
     if (this.session.state !== 'idle') return
 
     const token = (this.contextToken += 1)
+    const generation = (this.sessionGeneration += 1)
+    this.handsFree = Boolean(options?.handsFree)
     this.capturedWindowContext = null
     this.windowContextConsumed = false
 
@@ -220,7 +222,10 @@ export class DictationCoordinator {
 
     const name = initialContext ? targetAppName(initialContext) : DEFAULT_TARGET_APP_NAME
     const icon = initialContext?.icon
-    this.pillController?.startRecording({ targetApp: { name, icon } })
+    this.pillController?.startRecording({
+      targetApp: { name, icon },
+      ...(options?.handsFree !== undefined ? { handsFree: options.handsFree } : {})
+    })
     this.session.dispatch({ type: 'start' })
     this.onStateChange?.(this.session.state)
 
