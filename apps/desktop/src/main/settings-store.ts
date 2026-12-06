@@ -84,6 +84,71 @@ function migrateHotkey(hotkey: string): string {
   return hotkey === 'Control+Space' ? 'Control+Alt' : hotkey
 }
 
+/**
+ * Normalize an array of accelerators: valid, canonical, unique, max 5.
+ * Invalid entries are dropped; an empty result means "use the fallback".
+ */
+function normalizeHotkeyList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const result: string[] = []
+  const seen = new Set<string>()
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const canonical = canonicalizeHotkey(item)
+    if (!canonical) continue
+    const key = shortcutKey(canonical)
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(canonical)
+    if (result.length >= MAX_SHORTCUTS_PER_MODE) break
+  }
+  return result
+}
+
+/** Validate a caller-supplied shortcut list, throwing a user-facing error. */
+function validateHotkeyList(value: unknown, label: string): string[] {
+  if (!Array.isArray(value)) {
+    throw new Error(`${label} must be a list of shortcuts.`)
+  }
+  if (value.length === 0) {
+    throw new Error(`${label} needs at least one shortcut.`)
+  }
+  if (value.length > MAX_SHORTCUTS_PER_MODE) {
+    throw new Error(`${label} supports up to ${MAX_SHORTCUTS_PER_MODE} shortcuts.`)
+  }
+
+  const seen = new Set<string>()
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      throw new Error('Each shortcut must be a string.')
+    }
+    const canonical = canonicalizeHotkey(item)
+    if (!canonical) {
+      throw new Error('Use a key combination, for example Control+Alt or Alt+F8.')
+    }
+    const key = shortcutKey(canonical)
+    if (seen.has(key)) {
+      throw new Error('The same shortcut is listed more than once.')
+    }
+    seen.add(key)
+  }
+  return value as string[]
+}
+
+const HANDS_FREE_NEEDS_MODIFIER_MESSAGE =
+  "Include at least one modifier key (fn, ⌃, ⌥, ⌘, ⇧) or mouse button so normal typing can't trigger hands-free mode."
+
+function hasModifierKey(chord: HotkeyChord): boolean {
+  return chord.ctrl || chord.alt || chord.shift || chord.meta
+}
+
+function normalizeHandsFreeHotkey(value: unknown): string {
+  if (typeof value !== 'string') return DEFAULT_HANDS_FREE_HOTKEY
+  const parsed = parseHotkey(value)
+  if (!parsed || !hasModifierKey(parsed)) return DEFAULT_HANDS_FREE_HOTKEY
+  return canonicalizeHotkey(value) ?? DEFAULT_HANDS_FREE_HOTKEY
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -91,7 +156,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Settings shared by every account signed in to this PC. */
 const DEVICE_SETTING_KEYS = [
   'hotkey',
+  'agentHotkeys',
   'dictationHotkey',
+  'dictationHotkeys',
+  'handsFreeHotkey',
+  'dictationDoubleTapEnabled',
+  'agentDoubleTapEnabled',
   'asrMode',
   'appearanceTheme'
 ] as const
