@@ -810,31 +810,14 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
 
   const current = settingsStore.load()
   settings = current
-  const nextHotkey = patch.hotkey?.trim() || current.hotkey
-  const nextAsrMode = patch.asrMode ?? current.asrMode
-  const nextAppearanceTheme =
-    patch.appearanceTheme !== undefined
-      ? normalizeAppearanceTheme(patch.appearanceTheme)
-      : current.appearanceTheme
-
-  if (nextHotkey !== current.hotkey) {
-    const result = await applyHotkey(nextHotkey)
-    if (!result.ok) throw new Error(result.error ?? 'The shortcut could not be changed.')
+  if (patch.dictationHotkey !== undefined && typeof patch.dictationHotkey !== 'string') {
+    throw new Error('The dictation shortcut must be a string.')
   }
-
-  if (nextAsrMode !== current.asrMode) {
-    settings = { ...settings, asrMode: nextAsrMode }
-    await restartAsr()
+  if (patch.agentHotkeys !== undefined && !Array.isArray(patch.agentHotkeys)) {
+    throw new Error('Agent Mode shortcuts must be a list.')
   }
-
-  let nextDictationHotkey = current.dictationHotkey
-  if (patch.dictationHotkey !== undefined && typeof patch.dictationHotkey === 'string') {
-    const candidate = patch.dictationHotkey.trim()
-    if (candidate !== current.dictationHotkey) {
-      nextDictationHotkey = candidate
-      settings = { ...settings, dictationHotkey: nextDictationHotkey }
-      await ensureDictationKeyHook()
-    }
+  if (patch.dictationHotkeys !== undefined && !Array.isArray(patch.dictationHotkeys)) {
+    throw new Error('Dictation Mode shortcuts must be a list.')
   }
 
   let nextDictation = current.dictation
@@ -843,6 +826,140 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
       throw new Error('Invalid dictation settings.')
     }
     nextDictation = normalizeDictationSettings(patch.dictation)
+  }
+
+  const currentAgentHotkeys = resolveAgentHotkeys(current)
+  const currentDictationHotkeys = resolveDictationHotkeys(current)
+  const currentHandsFreeHotkey = resolveHandsFreeHotkey(current)
+  const nextAgentHotkeys =
+    patch.agentHotkeys !== undefined
+      ? patch.agentHotkeys
+      : patch.hotkey !== undefined
+        ? [patch.hotkey.trim()].filter(Boolean)
+        : currentAgentHotkeys
+  const nextDictationHotkeys =
+    patch.dictationHotkeys !== undefined
+      ? patch.dictationHotkeys
+      : patch.dictationHotkey !== undefined
+        ? [patch.dictationHotkey.trim()].filter(Boolean)
+        : currentDictationHotkeys
+
+  let nextHandsFreeHotkey = currentHandsFreeHotkey
+  if (patch.handsFreeHotkey !== undefined) {
+    if (typeof patch.handsFreeHotkey !== 'string' || !patch.handsFreeHotkey.trim()) {
+      throw new Error(HANDS_FREE_NEEDS_MODIFIER_MESSAGE)
+    }
+    const parsedHandsFree = parseHotkey(patch.handsFreeHotkey)
+    const hasModifier =
+      parsedHandsFree !== null &&
+      (parsedHandsFree.ctrl || parsedHandsFree.alt || parsedHandsFree.shift || parsedHandsFree.meta)
+    if (!parsedHandsFree || !hasModifier) {
+      if (
+        !parsedHandsFree &&
+        (patch.handsFreeHotkey.includes('+') ||
+          parseHotkey(`Control+${patch.handsFreeHotkey}`) === null)
+      ) {
+        throw new Error('Use a key combination, for example Control+Shift+Space.')
+      }
+      throw new Error(HANDS_FREE_NEEDS_MODIFIER_MESSAGE)
+    }
+    nextHandsFreeHotkey = canonicalizeHotkey(patch.handsFreeHotkey) ?? currentHandsFreeHotkey
+  }
+
+  if (
+    patch.dictationDoubleTapEnabled !== undefined &&
+    typeof patch.dictationDoubleTapEnabled !== 'boolean'
+  ) {
+    throw new Error('Invalid dictation double-tap setting.')
+  }
+  if (
+    patch.agentDoubleTapEnabled !== undefined &&
+    typeof patch.agentDoubleTapEnabled !== 'boolean'
+  ) {
+    throw new Error('Invalid agent double-tap setting.')
+  }
+  const nextDictationDoubleTapEnabled =
+    patch.dictationDoubleTapEnabled !== undefined
+      ? patch.dictationDoubleTapEnabled
+      : current.dictationDoubleTapEnabled !== false
+  const nextAgentDoubleTapEnabled =
+    patch.agentDoubleTapEnabled !== undefined
+      ? patch.agentDoubleTapEnabled
+      : current.agentDoubleTapEnabled !== false
+
+  const nextAsrMode = patch.asrMode ?? current.asrMode
+  const nextAppearanceTheme =
+    patch.appearanceTheme !== undefined
+      ? normalizeAppearanceTheme(patch.appearanceTheme)
+      : current.appearanceTheme
+
+  // Validate both modes before touching any registration so a bad dictation
+  // key cannot leave the agent shortcuts half-applied.
+  let canonicalAgent: string[]
+  let canonicalDictation: string[]
+  let currentCanonicalAgent: string[]
+  let currentCanonicalDictation: string[]
+  try {
+    canonicalAgent = canonicalizeHotkeyList(nextAgentHotkeys, 'Agent Mode')
+    canonicalDictation = canonicalizeHotkeyList(nextDictationHotkeys, 'Dictation Mode')
+    currentCanonicalAgent = canonicalizeHotkeyList(currentAgentHotkeys, 'Agent Mode')
+    currentCanonicalDictation = canonicalizeHotkeyList(
+      currentDictationHotkeys,
+      'Dictation Mode'
+    )
+  } catch (error) {
+    throw new Error(shellErrorMessage(error))
+  }
+
+  const agentKeys = new Set(canonicalAgent.map(shortcutKey))
+  for (const hotkey of canonicalDictation) {
+    if (agentKeys.has(shortcutKey(hotkey))) {
+      throw new Error('Agent Mode and Dictation Mode cannot use the same shortcut.')
+    }
+  }
+
+  const touchesHotkeys =
+    patch.handsFreeHotkey !== undefined ||
+    patch.hotkey !== undefined ||
+    patch.agentHotkeys !== undefined ||
+    patch.dictationHotkey !== undefined ||
+    patch.dictationHotkeys !== undefined
+  if (touchesHotkeys) {
+    const containingTrigger = findTriggerContainingChord(nextHandsFreeHotkey, [
+      ...canonicalAgent,
+      ...canonicalDictation
+    ])
+    if (containingTrigger) {
+      if (patch.handsFreeHotkey !== undefined) {
+        throw new Error(
+          `Add another key: pressing the ${containingTrigger} trigger would always activate this shortcut.`
+        )
+      }
+      throw new Error(
+        `This trigger (${containingTrigger}) contains your hands-free shortcut (${nextHandsFreeHotkey}) and would always activate it.`
+      )
+    }
+  }
+
+  const hotkeysChanged =
+    canonicalAgent.join('|') !== currentCanonicalAgent.join('|') ||
+    canonicalDictation.join('|') !== currentCanonicalDictation.join('|') ||
+    nextHandsFreeHotkey !== currentHandsFreeHotkey
+  if (hotkeysChanged) {
+    const result = await applyHotkeysTransaction(
+      currentCanonicalAgent,
+      currentCanonicalDictation,
+      currentHandsFreeHotkey,
+      canonicalAgent,
+      canonicalDictation,
+      nextHandsFreeHotkey
+    )
+    if (!result.ok) throw new Error(result.error ?? 'The shortcut could not be changed.')
+  }
+
+  if (nextAsrMode !== current.asrMode) {
+    settings = { ...settings, asrMode: nextAsrMode }
+    await restartAsr()
   }
 
   const nextAgentVoiceId =
@@ -860,18 +977,41 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
       ? patch.agentVoiceEnabled !== false
       : current.agentVoiceEnabled
 
+  let nextIntegrationActionPermissions: Record<string, boolean> | undefined
+  if (patch.integrationActionPermissions !== undefined) {
+    if (
+      typeof patch.integrationActionPermissions !== 'object' ||
+      patch.integrationActionPermissions === null ||
+      Array.isArray(patch.integrationActionPermissions)
+    ) {
+      throw new Error('Invalid integration action permissions.')
+    }
+    nextIntegrationActionPermissions = normalizeIntegrationActionPermissions(
+      patch.integrationActionPermissions
+    )
+  }
+
   settings = settingsStore.save(
     buildNonProviderSettingsPatch({
-      hotkey: settings.hotkey,
-      dictationHotkey: nextDictationHotkey,
+      hotkey: canonicalAgent[0],
+      agentHotkeys: canonicalAgent,
+      dictationHotkey: canonicalDictation[0],
+      dictationHotkeys: canonicalDictation,
+      handsFreeHotkey: nextHandsFreeHotkey,
+      dictationDoubleTapEnabled: nextDictationDoubleTapEnabled,
+      agentDoubleTapEnabled: nextAgentDoubleTapEnabled,
       asrMode: nextAsrMode,
       appearanceTheme: nextAppearanceTheme,
       agentVoiceId: nextAgentVoiceId,
       agentVoiceSpeed: nextAgentVoiceSpeed,
       agentVoiceEnabled: nextAgentVoiceEnabled,
+      ...(nextIntegrationActionPermissions !== undefined
+        ? { integrationActionPermissions: nextIntegrationActionPermissions }
+        : {}),
       dictation: nextDictation
     })
   )
+  syncShortcutEngineConfig()
   const resolvedSystemTheme = syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
   updateTray()
   broadcastSettings()
