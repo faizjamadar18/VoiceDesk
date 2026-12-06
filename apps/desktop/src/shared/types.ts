@@ -981,10 +981,16 @@ export const IPC = {
   integrationsDisconnect: 'kestrel:integrations-disconnect',
   integrationsRefresh: 'kestrel:integrations-refresh',
   integrationsChanged: 'kestrel:integrations-changed',
+  integrationsGetActionPermissions: 'kestrel:integrations-get-action-permissions',
+  integrationsSetActionPermission: 'kestrel:integrations-set-action-permission',
   historyList: 'kestrel:history-list',
   historyDelete: 'kestrel:history-delete',
   historyChanged: 'kestrel:history-changed',
   insightsGet: 'kestrel:insights-get',
+  permissionsGetStatus: 'kestrel:permissions-get-status',
+  permissionsRequestMicrophone: 'kestrel:permissions-request-microphone',
+  permissionsRequestAccessibility: 'kestrel:permissions-request-accessibility',
+  permissionsRequestScreen: 'kestrel:permissions-request-screen',
   accountDelete: 'kestrel:account-delete',
   sidebarRestoreHistory: 'kestrel:sidebar-restore-history',
   sidebarSetInteractive: 'kestrel:sidebar-set-interactive',
@@ -1055,6 +1061,8 @@ export interface KestrelRuntimeState {
   hotkeyLabel: string[]
   hotkeyRegistered: boolean
   hotkeyError: string | null
+  handsFreeHotkeyRegistered?: boolean
+  handsFreeHotkeyError?: string | null
   triggerCount: number
   lastTriggeredAt: number | null
   windowFocused: boolean
