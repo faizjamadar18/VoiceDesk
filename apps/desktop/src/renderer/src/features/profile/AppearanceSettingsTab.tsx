@@ -204,7 +204,7 @@ function PreviewTile({
         </div>
       </div>
       <span
-        className="voiceos-preview-tile-label"
+        className="text-xs"
         style={{
           fontWeight: selected ? 600 : 400,
           opacity: disabled ? 0.5 : 1,
@@ -233,22 +233,80 @@ export function AppearanceSettingsTab({
   const [topNotch, setTopNotch] = useState<'liquidGlass' | 'solidBlack'>('liquidGlass')
   const [sideNotch, setSideNotch] = useState<'liquidGlass' | 'solidBlack'>('liquidGlass')
 
+  const rowTitleClass = `text-sm font-medium ${isDarkMode ? 'text-gray-100' : 'text-gray-900'}`
+  const rowDescClass = `text-xs mt-0.5 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`
+  const rowIconClass = `w-5 h-5 mr-1 ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`
+
   const themeOptions: Array<{ value: 'system' | 'light' | 'dark'; label: string }> = [
     { value: 'system', label: 'Auto' },
     { value: 'light', label: 'Light' },
     { value: 'dark', label: 'Dark' }
   ]
 
+  // Liquid Glass is not selectable on this platform; VoiceOS renders the
+  // Liquid Glass preview disabled/dimmed and keeps Solid Black selected.
+  const glassSelectable = false
+
+  const renderNotchRow = (
+    notch: 'top' | 'side',
+    Icon: (props: ProfileIconProps) => JSX.Element,
+    title: string,
+    desc: string,
+    selected: 'liquidGlass' | 'solidBlack',
+    onSetMaterial: (material: 'liquidGlass' | 'solidBlack') => void
+  ): JSX.Element => (
+    <div className="flex items-center justify-between">
+      <div className="flex items-center gap-2 min-w-0 pr-6">
+        <Icon className={rowIconClass} />
+        <div>
+          <h3 className={rowTitleClass}>{title}</h3>
+          <p className={rowDescClass}>{desc}</p>
+        </div>
+      </div>
+      <div
+        className="flex items-start gap-3 flex-shrink-0"
+        role="radiogroup"
+        aria-label={title}
+      >
+        <PreviewTile
+          selected={glassSelectable && selected === 'liquidGlass'}
+          disabled={!glassSelectable}
+          label="Liquid Glass"
+          onSelect={() => onSetMaterial('liquidGlass')}
+          isDarkMode={isDarkMode}
+          width={128}
+          height={82}
+        >
+          <NotchPreview notch={notch} material="liquidGlass" />
+        </PreviewTile>
+        <PreviewTile
+          selected={!glassSelectable || selected === 'solidBlack'}
+          label="Solid Black"
+          onSelect={() => onSetMaterial('solidBlack')}
+          isDarkMode={isDarkMode}
+          width={128}
+          height={82}
+        >
+          <NotchPreview notch={notch} material="solidBlack" />
+        </PreviewTile>
+      </div>
+    </div>
+  )
+
   return (
-    <div className="voiceos-tab-content">
+    <div>
       {/* 1. Theme Card */}
       <Card isDarkMode={isDarkMode} className="p-5">
-        <div className="voiceos-setting-row">
-          <div className="voiceos-setting-copy">
-            <h3 className="voiceos-row-title">Theme</h3>
-            <p className="voiceos-row-desc">How VoiceDesk windows look.</p>
+        <div className="flex items-center justify-between">
+          <div className="min-w-0 pr-6">
+            <h3 className={rowTitleClass}>Theme</h3>
+            <p className={rowDescClass}>How VoiceDesk windows look.</p>
           </div>
-          <div className="voiceos-preview-group" role="radiogroup" aria-label="Theme">
+          <div
+            className="flex items-start gap-3 flex-shrink-0"
+            role="radiogroup"
+            aria-label="Theme"
+          >
             {themeOptions.map((opt) => (
               <PreviewTile
                 key={opt.value}
