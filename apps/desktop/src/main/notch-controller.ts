@@ -1371,11 +1371,16 @@ export class NotchController {
 
   private hidePresenter(): void {
     this.clearEscapeHideTimer()
+    this.selectionFromPress = false
     this.visible = false
     this.options.presenter.hide()
   }
 
-  private clearActiveState(options: { cancelPresenterSession: boolean; logLabel?: string }): void {
+  private clearActiveState(options: {
+    cancelPresenterSession: boolean
+    cancelOptions?: { handsFree?: boolean; skipSound?: boolean }
+    logLabel?: string
+  }): void {
     this.submissionGeneration += 1
     this.acting = false
     const session = this.session
@@ -1389,7 +1394,16 @@ export class NotchController {
       this.clearSessionTimers(session)
       session.turn?.cancel()
       if (options.cancelPresenterSession) {
-        this.options.presenter.cancelSession()
+        if (options.cancelOptions) {
+          this.options.presenter.cancelSession({
+            ...(session.handsFree ? { handsFree: true } : {}),
+            ...options.cancelOptions
+          })
+        } else if (session.handsFree) {
+          this.options.presenter.cancelSession({ handsFree: true })
+        } else {
+          this.options.presenter.cancelSession()
+        }
       }
       if (options.logLabel) {
         console.log(`[notch] ${options.logLabel} session=${session.id}`)
