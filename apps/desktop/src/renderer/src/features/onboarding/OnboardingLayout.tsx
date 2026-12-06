@@ -3,13 +3,27 @@ import type { JSX, ReactNode } from 'react'
 export interface OnboardingLayoutProps {
   leftContent: ReactNode
   rightContent?: ReactNode
+  /** Fill the right half edge-to-edge instead of centering a rounded panel. */
+  splitScreen?: boolean
 }
 
 export function OnboardingLayout({
   leftContent,
-  rightContent
+  rightContent,
+  splitScreen = false
 }: OnboardingLayoutProps): JSX.Element {
   const hasRightContent = Boolean(rightContent)
+
+  if (splitScreen && hasRightContent) {
+    return (
+      <div className="relative grid h-full w-full grid-cols-[59%_41%] overflow-hidden bg-transparent">
+        <div className="flex h-full flex-col justify-center px-8 sm:px-12 xl:px-14">
+          {leftContent}
+        </div>
+        <div className="h-full overflow-hidden">{rightContent}</div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex flex-row h-full w-full items-center justify-center relative overflow-hidden bg-transparent">
