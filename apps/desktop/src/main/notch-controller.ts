@@ -1333,6 +1333,11 @@ export class NotchController {
       resultsLabel: extras?.resultsLabel ?? null,
       decision: extras?.decision ?? null,
       selectedText: this.selectedText.length > 0 ? [...this.selectedText] : null,
+      ...(extras?.handsFree !== undefined ? { handsFree: extras.handsFree } : {}),
+      ...(extras?.skipSound !== undefined ? { skipSound: extras.skipSound } : {}),
+      ...(extras?.remainingSeconds !== undefined
+        ? { remainingSeconds: extras.remainingSeconds }
+        : {}),
       at: this.options.now?.() ?? Date.now()
     }
     this.lastState = state
@@ -1354,6 +1359,7 @@ export class NotchController {
       selectedText: this.selectedText.length > 0 ? [...this.selectedText] : null,
       at: this.options.now?.() ?? Date.now()
     }
+    this.lastState = state
     this.options.presenter.update(state)
     this.options.onActivity?.(state)
   }
