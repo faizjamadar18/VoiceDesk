@@ -563,6 +563,21 @@ export class NotchController {
     }
   }
 
+  openTextComposerFromTap(): void {
+    if (this.disposed) return
+    this.clearEscapeHideTimer()
+    this.selectionFromPress = false
+    this.clearActiveState({
+      cancelPresenterSession: true,
+      cancelOptions: { skipSound: true },
+      logLabel: 'open-composer'
+    })
+    this.showPresenter()
+    this.emit('result', '', null, 'ok', { spoken: null })
+    this.options.presenter.setKeyboardFocusable?.(true)
+    this.options.presenter.focusInput?.()
+  }
+
   startTyping(): void {
     if (this.disposed) return
     this.clearEscapeHideTimer()
@@ -729,10 +744,18 @@ export class NotchController {
     this.emit('result', prompt, reply, 'ok', { spoken: null })
   }
 
-  cancel(): void {
-    this.selectedText = []
-    this.selectionFromPress = false
-    this.clearActiveState({ cancelPresenterSession: true, logLabel: 'cancel' })
+  cancel(options?: { skipSound?: boolean; preserveSelectedText?: boolean }): void {
+    if (!options?.preserveSelectedText) {
+      this.selectedText = []
+      this.selectionFromPress = false
+    }
+    this.clearActiveState({
+      cancelPresenterSession: true,
+      ...(options?.skipSound !== undefined
+        ? { cancelOptions: { skipSound: options.skipSound } }
+        : {}),
+      logLabel: 'cancel'
+    })
     this.hidePresenter()
     this.options.onTurnComplete?.()
   }
