@@ -689,11 +689,11 @@ export default function HeroSection() {
               </div>
 
               {/* Microcopy */}
-              <p className="mt-2 text-xs text-gray-500">Windows release shipping soon.</p>
+              <p className="mt-3 md:mt-2 text-xs text-gray-500">Windows release shipping soon.</p>
             </div>
 
             {/* Desktop Screen Mock */}
-            <div className="flex justify-center w-full mt-6 mb-12 md:mb-16" style={{ zIndex: 3 }}>
+            <div className="flex justify-center w-full mt-10 md:mt-6 mb-12 md:mb-16" style={{ zIndex: 3 }}>
               <div aria-hidden="true" className="jsx-1573246498 hero-screen">
                 <picture className="jsx-1573246498">
                   <source
