@@ -413,61 +413,56 @@ export function GeneralSettingsTab({
       </div>
 
       {/* 2. General Section */}
-      <div className="voiceos-settings-section">
-        <h3 className="voiceos-section-header">General</h3>
+      <div className="mb-8">
+        <h3
+          className={`text-xl font-bold mb-4 ${sectionTitleColor}`}
+          style={{ letterSpacing: '-0.01em' }}
+        >
+          General
+        </h3>
 
-        {/* Languages */}
-        <Card isDarkMode={isDarkMode} className="p-5">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <GlobeIcon size={20} className="text-gray-300" />
+        {/* Launch at Login with nested background option */}
+        <Card isDarkMode={isDarkMode} className="p-5 mt-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <LogInIcon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Languages</h3>
-                <p className="voiceos-row-desc">
-                  Select the languages for dictation. VoiceDesk will automatically detect.
+                <h3 className={`text-sm font-medium ${titleColor}`}>Launch at Login</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
+                  Open VoiceDesk automatically when your computer starts.
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <div className="voiceos-language-badge">
-                <span>English (US)</span>
-                <span className="voiceos-primary-pill">Primary</span>
-              </div>
-            </div>
+            <ToggleSwitch
+              checked={launchAtLogin}
+              onCheckedChange={setLaunchAtLogin}
+              isDarkMode={isDarkMode}
+              aria-label="Launch at Login"
+            />
           </div>
-        </Card>
 
-        {/* Launch at Login with Windows nested background option */}
-        <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div>
-            <div className="voiceos-setting-row">
-              <div className="voiceos-setting-copy flex items-center gap-2">
-                <LogInIcon size={20} className="text-gray-300" />
-                <div>
-                  <h3 className="voiceos-row-title">Launch at Login</h3>
-                  <p className="voiceos-row-desc">Open VoiceDesk automatically when your computer starts.</p>
-                </div>
-              </div>
-              <AppleSwitch
-                checked={launchAtLogin}
-                onToggle={() => setLaunchAtLogin((prev) => !prev)}
-                label="Launch at Login"
-              />
-            </div>
-
-            {/* Nested Windows startInBackground */}
-            <div className={`voiceos-nested-subrow ${launchAtLogin ? '' : 'opacity-50'}`}>
-              <div className="voiceos-setting-copy">
-                <h4 className="voiceos-row-title">Start in background</h4>
-                <p className="voiceos-row-desc">
+          <div
+            className={`ml-8 mt-4 border-t pt-4 ${
+              isDarkMode ? 'border-white/10' : 'border-black/5'
+            }`}
+          >
+            <div
+              className={`flex items-center justify-between gap-4 ${
+                launchAtLogin ? '' : 'opacity-50'
+              }`}
+            >
+              <div className="min-w-0">
+                <h3 className={`text-sm font-medium ${titleColor}`}>Start in background</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
                   Keep the window hidden at startup. Open VoiceDesk from the system tray.
                 </p>
               </div>
-              <AppleSwitch
+              <ToggleSwitch
                 checked={startInBackground}
+                onCheckedChange={setStartInBackground}
                 disabled={!launchAtLogin}
-                onToggle={() => setStartInBackground((prev) => !prev)}
-                label="Start in background"
+                isDarkMode={isDarkMode}
+                aria-label="Start in background"
               />
             </div>
           </div>
@@ -475,178 +470,274 @@ export function GeneralSettingsTab({
 
         {/* Close to tray */}
         <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <CloseIcon size={20} className="text-gray-300" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <CloseIcon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Close to tray</h3>
-                <p className="voiceos-row-desc">
+                <h3 className={`text-sm font-medium ${titleColor}`}>Close to tray</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
                   Minimize to system tray instead of quitting when you close the window.
                 </p>
               </div>
             </div>
-            <AppleSwitch
+            <ToggleSwitch
               checked={closeToTray}
-              onToggle={() => setCloseToTray((prev) => !prev)}
-              label="Close to tray"
-            />
-          </div>
-        </Card>
-
-        {/* Context Awareness */}
-        <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <SparklesIcon size={20} className="text-gray-300" />
-              <div>
-                <h3 className="voiceos-row-title">Context Awareness</h3>
-                <p className="voiceos-row-desc">
-                  Use limited text content from the app to spell names correctly
-                </p>
-              </div>
-            </div>
-            <AppleSwitch
-              checked={contextAwareness}
-              onToggle={() => setContextAwareness((prev) => !prev)}
-              label="Context Awareness"
+              onCheckedChange={setCloseToTray}
+              isDarkMode={isDarkMode}
+              aria-label="Close to tray"
             />
           </div>
         </Card>
       </div>
 
       {/* 3. Visibility Section */}
-      <div className="voiceos-settings-section">
-        <h3 className="voiceos-section-header">Visibility</h3>
+      <div className="mb-8">
+        <h3
+          className={`text-xl font-bold mb-4 ${sectionTitleColor}`}
+          style={{ letterSpacing: '-0.01em' }}
+        >
+          Visibility
+        </h3>
 
         {/* Hide dictation pill */}
         <Card isDarkMode={isDarkMode} className="p-5">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <EyeOffIcon size={20} className="text-gray-300" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <EyeOffIcon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Hide dictation pill</h3>
-                <p className="voiceos-row-desc">
+                <h3 className={`text-sm font-medium ${titleColor}`}>Hide dictation pill</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
                   Only show the pill while you&apos;re dictating, not all the time.
                 </p>
               </div>
             </div>
-            <AppleSwitch
+            <ToggleSwitch
               checked={dictationPill}
-              onToggle={() => setDictationPill((prev) => !prev)}
-              label="Hide dictation pill"
+              onCheckedChange={setDictationPill}
+              isDarkMode={isDarkMode}
+              aria-label="Hide dictation pill"
             />
           </div>
         </Card>
 
         {/* Hide side notch when minimized */}
         <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <SideNotchIcon size={20} className="text-gray-300" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <SideNotchIcon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Hide side notch when minimized</h3>
-                <p className="voiceos-row-desc">
+                <h3 className={`text-sm font-medium ${titleColor}`}>
+                  Hide side notch when minimized
+                </h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
                   Hide the side notch and let clicks pass through. Turn this off to restore it.
                 </p>
               </div>
             </div>
-            <AppleSwitch
+            <ToggleSwitch
               checked={hideSideNotch}
-              onToggle={() => setHideSideNotch((prev) => !prev)}
-              label="Hide side notch when minimized"
+              onCheckedChange={setHideSideNotch}
+              isDarkMode={isDarkMode}
+              aria-label="Hide side notch when minimized"
             />
           </div>
         </Card>
 
         {/* Hide top notch */}
         <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <MinusIcon size={20} className="text-gray-300" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <TopNotchIcon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Hide top notch</h3>
-                <p className="voiceos-row-desc">
-                  No notch, hover effect, or haptic at the top of the screen. Click where it sits to open it.
+                <h3 className={`text-sm font-medium ${titleColor}`}>Hide top notch</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
+                  No notch, hover effect, or haptic at the top of the screen. Click where it sits
+                  to open it.
                 </p>
               </div>
             </div>
-            <AppleSwitch
+            <ToggleSwitch
               checked={hideTopNotch}
-              onToggle={() => setHideTopNotch((prev) => !prev)}
-              label="Hide top notch"
+              onCheckedChange={setHideTopNotch}
+              isDarkMode={isDarkMode}
+              aria-label="Hide top notch"
             />
           </div>
         </Card>
       </div>
 
       {/* 4. Audio & Speech Section */}
-      <div className="voiceos-settings-section">
-        <h3 className="voiceos-section-header">Audio & Speech</h3>
+      <div className="mb-8">
+        <h3
+          className={`text-xl font-bold mb-4 ${sectionTitleColor}`}
+          style={{ letterSpacing: '-0.01em' }}
+        >
+          Audio &amp; Speech
+        </h3>
 
         {/* Select default microphone */}
         <Card isDarkMode={isDarkMode} className="p-5">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <MicIcon size={20} className="text-gray-300" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <MicIcon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Select default microphone</h3>
-                <p className="voiceos-row-desc">Select the microphone VoiceDesk will use by default.</p>
+                <h3 className={`text-sm font-medium ${titleColor}`}>Select default microphone</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
+                  Select the microphone VoiceDesk will use by default.
+                </p>
               </div>
             </div>
-            <div className="voiceos-select-wrapper">
-              <select
-                value={selectedMic}
-                onChange={(e) => setSelectedMic(e.target.value)}
-                className="voiceos-select"
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMicDropdownOpen((prev) => !prev)}
+                aria-haspopup="menu"
+                aria-expanded={micDropdownOpen}
+                className={`px-4 py-1.5 rounded-lg flex items-center gap-2 text-xs font-medium transition-all duration-200 focus:outline-none ${
+                  isDarkMode
+                    ? 'text-gray-200 border border-white/[0.04] bg-clip-padding bg-gradient-to-b from-white/[0.08] to-white/[0.01] hover:text-white hover:border-white/[0.08]'
+                    : 'text-gray-700 border border-black/[0.04] bg-clip-padding bg-gradient-to-b from-white to-black/[0.02] hover:text-gray-900 hover:border-black/[0.08]'
+                }`}
               >
-                <option value="Auto select">Auto select</option>
-                <option value="Default - Microphone Array">Default - Microphone Array</option>
-              </select>
+                <span className="truncate">{selectedMic}</span>
+                <ChevronsUpDownIcon
+                  className={`h-3.5 w-3.5 flex-shrink-0 ${
+                    isDarkMode ? 'text-gray-400' : 'text-gray-600'
+                  }`}
+                />
+              </button>
+              {micDropdownOpen && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Close microphone menu"
+                    className="fixed inset-0 z-40 cursor-default"
+                    onClick={() => setMicDropdownOpen(false)}
+                  />
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full z-50 mt-1 min-w-[220px] rounded-xl border p-1 shadow-lg"
+                    style={{
+                      backgroundColor: isDarkMode ? 'var(--dark-modal-elevated)' : '#ffffff',
+                      borderColor: isDarkMode ? 'var(--dark-modal-border)' : 'rgba(0, 0, 0, 0.06)'
+                    }}
+                  >
+                    {microphoneOptions.map((option) => {
+                      const isSelected = selectedMic === option
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isSelected}
+                          onClick={() => {
+                            setSelectedMic(option)
+                            setMicDropdownOpen(false)
+                          }}
+                          className={`w-full rounded-lg px-3 py-2 text-left text-xs transition-colors ${
+                            isSelected
+                              ? isDarkMode
+                                ? 'bg-white/10 text-gray-100'
+                                : 'bg-gray-100 text-gray-900'
+                              : isDarkMode
+                                ? 'text-gray-300 hover:bg-white/5'
+                                : 'text-gray-600 hover:bg-gray-50'
+                          }`}
+                        >
+                          {option}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </Card>
 
         {/* Interaction sounds */}
         <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <Volume2Icon size={20} className="text-gray-300" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Volume2Icon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Interaction sounds</h3>
-                <p className="voiceos-row-desc">
+                <h3 className={`text-sm font-medium ${titleColor}`}>Interaction sounds</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
                   Play a sound when VoiceDesk starts and stops recording.
                 </p>
               </div>
             </div>
-            <AppleSwitch
+            <ToggleSwitch
               checked={interactionSounds}
-              onToggle={() => setInteractionSounds((prev) => !prev)}
-              label="Interaction sounds"
+              onCheckedChange={setInteractionSounds}
+              isDarkMode={isDarkMode}
+              aria-label="Interaction sounds"
             />
           </div>
         </Card>
 
         {/* Lower media volume while talking */}
         <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <VolumeXIcon size={20} className="text-gray-300" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Volume2Icon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Lower media volume while talking</h3>
-                <p className="voiceos-row-desc">
+                <h3 className={`text-sm font-medium ${titleColor}`}>
+                  Lower media volume while talking
+                </h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
                   Quiets music and other media while you talk, then restores it when you finish.
                 </p>
               </div>
             </div>
-            <AppleSwitch
+            <ToggleSwitch
               checked={muteWhenDictating}
-              onToggle={() => setMuteWhenDictating((prev) => !prev)}
-              label="Lower media volume while talking"
+              onCheckedChange={setMuteWhenDictating}
+              isDarkMode={isDarkMode}
+              aria-label="Lower media volume while talking"
             />
           </div>
         </Card>
       </div>
+
+      <TriggerKeyModal
+        open={triggerKeyModalMode !== null}
+        onOpenChange={(open) => {
+          if (!open) setTriggerKeyModalMode(null)
+        }}
+        mode={triggerKeyModalMode ?? 'dictation'}
+        title={triggerKeyModalMode === 'agent' ? 'Agent Mode' : 'Dictation Mode'}
+        description={
+          triggerKeyModalMode === 'agent'
+            ? 'Ask AI to do things in Slack, Gmail, and more'
+            : 'Hold to dictate'
+        }
+        shortcuts={triggerKeyModalMode === 'agent' ? agentHotkeys : dictationHotkeys}
+        otherModeShortcuts={triggerKeyModalMode === 'agent' ? dictationHotkeys : agentHotkeys}
+        handsFreeHotkey={handsFreeHotkey}
+        onSaveShortcuts={(nextShortcuts) =>
+          saveShortcut(
+            triggerKeyModalMode === 'agent'
+              ? { agentHotkeys: nextShortcuts }
+              : { dictationHotkeys: nextShortcuts }
+          )
+        }
+        isDarkMode={isDarkMode}
+      />
+
+      <SingleShortcutModal
+        open={singleShortcutModal === 'hands-free'}
+        onOpenChange={(open) => {
+          if (!open) setSingleShortcutModal(null)
+        }}
+        editorId="hands-free"
+        title="Hands-Free Dictation"
+        description="Use either option to start and stop without holding a key"
+        currentKeys={acceleratorToDisplayKeys(handsFreeHotkey)}
+        registrationError={handsFreeHotkeyError}
+        onSave={handleSaveHandsFreeKeys}
+        isDarkMode={isDarkMode}
+      />
     </div>
   )
 }
-
