@@ -7495,14 +7495,89 @@ html:not(.dark) .app-action-pill--locked,
   animation: cursor-blink 1s steps(2) infinite;
 }
 
-/* Composio key card (new) */
-.composio-key-card { margin-bottom: 16px; }
-.composio-key-card-body { margin: 0 0 12px; font-size: 12px; line-height: 1.5; color: rgba(255, 255, 255, 0.55); }
-.composio-key-card-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.composio-key-card-label { font-size: 12px; color: rgba(255, 255, 255, 0.7); }
-.composio-key-card-input { width: 220px; }
-.composio-key-card-link { background: none; border-color: transparent; }
-.composio-key-card-error { margin: 12px 0 0; font-size: 12px; color: #f87171; }
+/* Composio setup banner, connected pill, and modal icon */
+.composio-setup-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--vx-subtle);
+  border: 1px solid var(--vx-line);
+}
+
+.composio-setup-banner-text {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.composio-setup-banner-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--vx-ink);
+}
+
+.composio-setup-banner-desc {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--vx-muted);
+}
+
+.composio-setup-banner-btn {
+  flex-shrink: 0;
+}
+
+.composio-manage-btn {
+  flex-shrink: 0;
+}
+
+.composio-modal-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  background: var(--vx-select);
+  color: var(--vx-accent);
+  border: 1px solid var(--vx-line);
+}
+
+.composio-modal-app-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--vx-line);
+}
+
+.app-detail-setup-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #9ca3af;
+}
+
+.apps-page .app-row-item:hover .mgr-list-card-badge-setup {
+  border-color: rgba(0, 0, 0, 0.14);
+  color: #111827;
+  background: #f9fafb;
+}
+
+.apps-page.is-dark .app-row-item:hover .mgr-list-card-badge-setup,
+.dark .apps-page .app-row-item:hover .mgr-list-card-badge-setup {
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.1);
+}
 
 /* ==========================================================================
    Models Tabs (Speech & Language Models) & Modals — Aligned to Dashboard Theme
