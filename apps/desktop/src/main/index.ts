@@ -1266,6 +1266,7 @@ function registerIpc(): void {
     notchController?.removeSelectedText(index)
   })
   ipcMain.on(IPC.notchStartTyping, () => {
+    shortcutEngine?.clearActiveState('agent')
     notchController?.startTyping()
   })
   ipcMain.on(IPC.notchSetFocusable, (_event, focusable: unknown) => {
@@ -1333,6 +1334,32 @@ function registerIpc(): void {
       ({ ok: false, message: 'Integrations are not available.' } satisfies IntegrationDisconnectResult)
     )
   })
+  ipcMain.handle(IPC.integrationsGetActionPermissions, () =>
+    normalizeIntegrationActionPermissions(
+      settingsStore
+        ? settingsStore.load().integrationActionPermissions
+        : settings.integrationActionPermissions
+    )
+  )
+  ipcMain.handle(
+    IPC.integrationsSetActionPermission,
+    (_event, appId: unknown, actionId: unknown, asksFirst: unknown) => {
+      if (!settingsStore) {
+        throw new Error('Settings are not ready yet.')
+      }
+      const nextPermissions = applyIntegrationActionPermissionChange(
+        settingsStore.load().integrationActionPermissions,
+        appId,
+        actionId,
+        asksFirst
+      )
+      settingsStore.save({ integrationActionPermissions: nextPermissions })
+      settings = settingsStore.load()
+      broadcastSettings()
+      broadcastState()
+      return settings.integrationActionPermissions ?? {}
+    }
+  )
   ipcMain.handle(
     IPC.slackFetchMessages,
     async (
