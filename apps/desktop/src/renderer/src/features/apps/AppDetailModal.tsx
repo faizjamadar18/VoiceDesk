@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { JSX } from 'react'
 import { createPortal } from 'react-dom'
+import {
+  findIntegrationAction,
+  integrationActionPermissionKey,
+  resolveIntegrationActionAsksFirst
+} from '../../../../shared/integration-actions'
 import { useSystemTheme } from '../../context/ThemeContext'
 import { AppleSwitch } from '../agent/AppleSwitch'
 import { getAppActions } from './app-actions-catalog'
@@ -11,8 +16,28 @@ export interface AppDetailModalProps {
   onClose: () => void
   onToggleConnect?: (id: string, connected: boolean) => void
   onToggleActionPermission?: (appId: string, actionId: string, asksFirst: boolean) => void
+  actionPermissions?: Record<string, boolean>
+  requiresSetup?: boolean
   isDarkMode?: boolean
   portal?: boolean
+}
+
+function buildActionPermissionsMap(
+  appId: string,
+  actions: AppActionItem[],
+  actionPermissions?: Record<string, boolean> | null
+): Record<string, boolean> {
+  const map: Record<string, boolean> = {}
+  for (const action of actions) {
+    if (!action.confirmable) continue
+    if (findIntegrationAction(appId, action.id)) {
+      map[action.id] = resolveIntegrationActionAsksFirst(appId, action.id, actionPermissions)
+    } else {
+      const key = integrationActionPermissionKey(appId, action.id)
+      map[action.id] = action.pinned ? true : (actionPermissions?.[key] ?? action.asksFirst ?? true)
+    }
+  }
+  return map
 }
 
 function CloseIcon({ size = 18 }: { size?: number }): JSX.Element {
