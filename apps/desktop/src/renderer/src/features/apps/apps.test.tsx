@@ -6,9 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   IntegrationConnectResult,
   IntegrationsStatus,
-  KestrelApi
+  KestrelApi,
+  KestrelSettings
 } from '../../../../shared/types'
+import { INTEGRATION_ACTIONS } from '../../../../shared/integration-actions'
 import { ToastProvider } from '../../components/Toast'
+import { APP_ACTIONS_CATALOG, getAppActions } from './app-actions-catalog'
 import { AppDetailModal } from './AppDetailModal'
 import { AppsPage } from './AppsPage'
 import { INITIAL_APPS } from './dummy-data'
@@ -490,36 +493,105 @@ describe('AppsPage floating toasts', () => {
     return (minDocument as unknown as { body: MockDomNode }).body
   }
 
-  it('shows warning toast when connecting without a Composio key and renders no inline status banner', async () => {
+  it('renders no initial red error or ak_/ck_ jargon when unconfigured, shows Setup buttons on wired rows, and connects seamlessly via modal', async () => {
     const noKeyStatus: IntegrationsStatus = { ...MOCK_STATUS, hasKey: false, keySource: null }
+    const readyStatus: IntegrationsStatus = { ...MOCK_STATUS, hasKey: true, keySource: 'stored', error: null }
+    const connectIntegration = vi.fn(
+      async (): Promise<IntegrationConnectResult> => ({
+        ok: true,
+        url: 'https://composio.dev/connect/slack',
+        message: 'Approve access in your browser, then come back here.'
+      })
+    )
+    const setIntegrationsKey = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...noKeyStatus,
+        hasKey: true,
+        error:
+          'That looks like a Composio consumer key rather than a Project API key. In Composio Dashboard, open Settings → Project Settings → API Keys and copy your Project API key.'
+      })
+      .mockResolvedValueOnce(readyStatus)
+
     ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel = {
       getIntegrationsStatus: vi.fn(async () => noKeyStatus),
       onIntegrationsChanged: vi.fn(() => () => {}),
-      connectIntegration: vi.fn(),
+      setIntegrationsKey,
+      connectIntegration,
       disconnectIntegration: vi.fn(),
-      refreshIntegrations: vi.fn(async () => noKeyStatus)
+      refreshIntegrations: vi.fn(async () => readyStatus)
     }
 
     const body = await renderAppsWithToast()
+
+    // No initial red error banner and no raw ak_ / ck_ jargon on screen
+    expect(
+      findNode(container, (n) => hasClass(n, 'composio-key-card-error') || hasClass(n, 'ai-error-container'))
+    ).toBeNull()
+    const pageText = getNodeText(container)
+    expect(pageText).not.toContain('ak_')
+    expect(pageText).not.toContain('ck_')
+    expect(pageText).not.toContain('Fix your Composio key')
+
+    // Wired rows display Setup buttons instead of active-looking switches while no key is set
     const slackRow = findRowByAppName(container, 'Slack')
-    const sw = findNode(slackRow, (n) => getAttr(n, 'role') === 'switch')!
-    await clickNode(sw)
+    expect(findNode(slackRow, (n) => getAttr(n, 'role') === 'switch')).toBeNull()
+    const setupBtn = findNode(
+      slackRow,
+      (n) => isTag(n, 'button') && getNodeText(n) === 'Setup'
+    )
+    expect(setupBtn).not.toBeNull()
+
+    // Clicking Setup on Slack opens the Composio setup modal targeted at Slack
+    await clickNode(setupBtn!)
+    const modal = findNode(body, (n) => getAttr(n, 'role') === 'dialog')
+    expect(modal).not.toBeNull()
+    expect(getNodeText(modal)).toContain('Slack')
+    expect(getNodeText(modal)).not.toContain('ak_')
+
+    const keyInput = findNode(modal!, (n) => getAttr(n, 'id') === 'composio-key-input')!
+    const saveBtn = findNode(
+      modal!,
+      (n) => isTag(n, 'button') && getNodeText(n).startsWith('Save')
+    )!
+
+    // Invalid key shows inline error inside modal, without firing a toast
+    await act(async () => {
+      const props = getProps(keyInput)
+      ;(props?.onChange as (e: { target: { value: string } }) => void)({
+        target: { value: 'ck_bad' }
+      })
+    })
+    await clickNode(saveBtn)
     await act(async () => {
       await Promise.resolve()
     })
 
-    expect(findNode(container, (n) => getAttr(n, 'role') === 'status' && hasClass(n, 'composio-key-card-error'))).toBeNull()
-    const toast = findNode(body, (n) => hasClass(n, 'toast'))
-    expect(toast).not.toBeNull()
-    expect(hasClass(toast!, 'toast-warning')).toBe(true)
-    expect(getNodeText(findNode(toast!, (n) => hasClass(n, 'toast-message')))).toBe(
-      'Paste your Composio key above first, then connect an app.'
+    const inlineError = findNode(
+      modal!,
+      (n) => hasClass(n, 'ai-error-container') && getAttr(n, 'role') === 'alert'
     )
+    expect(inlineError).not.toBeNull()
+    expect(getNodeText(inlineError)).toContain('consumer key')
+    expect(findAllNodes(body, (n) => hasClass(n, 'toast'))).toHaveLength(0)
 
-    act(() => {
-      vi.advanceTimersByTime(4000)
+    // Valid key saves, closes modal, unlocks switches, and kicks off Slack connection
+    await act(async () => {
+      const props = getProps(keyInput)
+      ;(props?.onChange as (e: { target: { value: string } }) => void)({
+        target: { value: 'valid_project_key' }
+      })
     })
-    expect(hasClass(findNode(body, (n) => hasClass(n, 'toast'))!, 'toast-closing')).toBe(true)
+    await clickNode(saveBtn)
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(findNode(body, (n) => getAttr(n, 'role') === 'dialog')).toBeNull()
+    expect(connectIntegration).toHaveBeenCalledWith('slack')
+    const updatedSlackRow = findRowByAppName(container, 'Slack')
+    expect(findNode(updatedSlackRow, (n) => getAttr(n, 'role') === 'switch')).not.toBeNull()
   })
 
   it('shows info toast on connect initiated, success toast on disconnect, and error toast on failure', async () => {
