@@ -423,6 +423,8 @@ export function AppsPage({
                   <AppRow
                     key={app.id}
                     app={app}
+                    requiresSetup={statusLoaded && !isComposioReady && isIntegrationId(app.id)}
+                    onSetup={(target) => openComposioSetup(target)}
                     onToggle={handleToggle}
                     onSelect={(selected) => setSelectedApp(selected)}
                     showSeparator={showRowSeparator(index, availableApps.length)}
@@ -453,13 +455,29 @@ export function AppsPage({
         </div>
       </div>
 
-      {selectedApp && (
+      {liveSelectedApp && (
         <AppDetailModal
-          app={selectedApp}
+          app={liveSelectedApp}
+          actionPermissions={actionPermissions}
+          requiresSetup={statusLoaded && !isComposioReady && isIntegrationId(liveSelectedApp.id)}
           onClose={() => setSelectedApp(null)}
           onToggleConnect={(id, connected) => handleToggle(id, connected)}
+          onToggleActionPermission={handleToggleActionPermission}
         />
       )}
+
+      <ComposioSetupModal
+        isOpen={setupOpen}
+        status={status}
+        pendingApp={pendingApp}
+        isDarkMode={isDarkMode}
+        onClose={() => {
+          setSetupOpen(false)
+          setPendingApp(null)
+        }}
+        onSaved={handleSetupSaved}
+        onDisconnected={handleSetupDisconnected}
+      />
     </div>
   )
 }
