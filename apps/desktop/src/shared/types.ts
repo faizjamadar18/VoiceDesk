@@ -1839,6 +1839,8 @@ export interface KestrelApi {
   retryHotkey: () => Promise<KestrelRuntimeState>
   getSettings: () => Promise<KestrelSettings>
   saveSettings: (settings: Partial<KestrelSettings>) => Promise<SaveSettingsResult>
+  /** Suspend push-to-talk triggers while a shortcut is being recorded. */
+  setShortcutCapture?: (enabled: boolean) => void
   hideWindow: () => void
   quitApp: () => void
   minimizeWindow: () => void
@@ -1848,14 +1850,21 @@ export interface KestrelApi {
   onSettingsChanged: (callback: (settings: KestrelSettings) => void) => () => void
   getSystemTheme?: () => Promise<EffectiveTheme>
   onSystemThemeChanged?: (callback: (theme: EffectiveTheme) => void) => () => void
+  getSystemPermissions?: () => Promise<SystemPermissionSnapshot>
+  requestMicrophonePermission?: () => Promise<SystemPermissionRequestResult>
+  requestAccessibilityPermission?: () => Promise<SystemPermissionRequestResult>
+  requestScreenPermission?: () => Promise<SystemPermissionRequestResult>
   onNotchShow: (callback: () => void) => () => void
   onNotchHide: (callback: () => void) => () => void
   onNotchDismiss: (callback: () => void) => () => void
   onNotchStart: (callback: (payload: NotchStartPayload) => void) => () => void
-  onNotchStop: (callback: () => void) => () => void
-  onNotchCancel: (callback: () => void) => () => void
+  onNotchStop: (callback: (payload?: NotchStopPayload) => void) => () => void
+  onNotchCancel: (callback: (payload?: NotchCancelPayload) => void) => () => void
   onNotchState: (callback: (state: NotchStatePayload) => void) => () => void
   onNotchActivity: (callback: (activity: NotchActivity) => void) => () => void
+  onNotchFocusInput?: (callback: () => void) => () => void
+  onNotchTimeLimitWarning?: (callback: (payload: TimeLimitWarningPayload) => void) => () => void
+  onNotchAutoEnded?: (callback: () => void) => () => void
   sendNotchAudio: (samples: Float32Array, sampleRate: number) => void
   sendNotchAudioEnd: () => void
   sendNotchAudioError: (message: string) => void
