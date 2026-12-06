@@ -1255,6 +1255,27 @@ export default function Notch(): JSX.Element {
       setSelectedText([])
     })
 
+    const offFocusInput = api.onNotchFocusInput?.(() => {
+      dismissAnimator.cancel()
+      setIsDismissing(false)
+      setHandsFree(false)
+      teardown(false, { skipSound: true })
+      setPhase('result')
+      setTranscript('')
+      setTypedDraft('')
+      window.kestrel?.setNotchFocusable(true)
+      setIsEditingText(true)
+    })
+
+    const offTimeLimitWarning = api.onNotchTimeLimitWarning?.(({ remainingSeconds: nextSeconds }) => {
+      if (phaseRef.current !== 'listening' && sessionRef.current === null) return
+      startTimeLimitCountdown(nextSeconds)
+    })
+
+    const offAutoEnded = api.onNotchAutoEnded?.(() => {
+      clearCountdown()
+    })
+
     const offDismiss = api.onNotchDismiss(() => {
       setIsEditingText(false)
       setTypedDraft('')
@@ -1321,8 +1342,11 @@ export default function Notch(): JSX.Element {
       offCancel()
       offState()
       offHide()
+      offFocusInput?.()
+      offTimeLimitWarning?.()
+      offAutoEnded?.()
       offRestore?.()
-      teardown(false)
+      teardown(false, { skipSound: true })
       if (countdownRef.current !== null) {
         clearInterval(countdownRef.current)
         countdownRef.current = null
