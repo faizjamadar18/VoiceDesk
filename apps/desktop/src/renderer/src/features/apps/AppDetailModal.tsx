@@ -314,13 +314,18 @@ export function AppDetailModal({
                       {isConfirmable && (
                         <button
                           type="button"
-                          disabled={action.pinned}
+                          disabled={isPinned}
+                          title={
+                            isPinned
+                              ? 'Always asks permission for destructive actions'
+                              : undefined
+                          }
                           aria-pressed={asksFirst}
                           aria-label={`${action.name}: ${asksFirst ? 'Ask permission' : "Don't ask"}`}
-                          onClick={() => handleTogglePermission(action.id, asksFirst)}
+                          onClick={() => handleTogglePermission(action, asksFirst)}
                           className={`app-action-pill ${
                             asksFirst ? 'app-action-pill--active' : 'app-action-pill--inactive'
-                          }`}
+                          }${isPinned ? ' app-action-pill--locked' : ''}`}
                         >
                           {asksFirst ? (
                             <LockIcon size={11} />
