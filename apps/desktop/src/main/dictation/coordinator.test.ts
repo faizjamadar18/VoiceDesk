@@ -10,6 +10,10 @@ import type { TranscriptionClient } from './transcription'
 import type { WindowInfo } from './window-context'
 import type { PillWindowController } from './pill-window'
 import {
+  PillWindowController as RealPillWindowController,
+  type PillWindowPresenter
+} from './pill-window'
+import {
   normalizeDictationSettings,
   type DictationSettings
 } from '../../shared/dictation'
@@ -245,5 +249,148 @@ describe('DictationCoordinator dictation settings', () => {
     expect(polishSpy).not.toHaveBeenCalled()
     expect(polished).toBe('So https://cal.com/me for Cal.com is ready')
     expect(harness.meta()?.polishedBy).toBe('rules')
+  })
+})
+
+describe('DictationCoordinator hands-free & cancellation race', () => {
+  it('supports start({ handsFree }), enterHandsFree(), and cancel({ skipSound }) on PillWindowController', async () => {
+    const presenterCalls: Array<{ method: string; arg?: unknown }> = []
+    const presenter: PillWindowPresenter = {
+      show: () => presenterCalls.push({ method: 'show' }),
+      hide: () => presenterCalls.push({ method: 'hide' }),
+      update: (payload) => presenterCalls.push({ method: 'update', arg: structuredClone(payload) }),
+      setAudioLevel: (lvl) => presenterCalls.push({ method: 'setAudioLevel', arg: lvl }),
+      reposition: () => undefined,
+      handleReady: () => undefined,
+      dispose: () => undefined,
+      sendHandsFreeHint: (payload) => presenterCalls.push({ method: 'handsFreeHint', arg: payload }),
+      sendSpaceHandsFreeHint: (payload) => presenterCalls.push({ method: 'spaceHint', arg: payload }),
+      sendTimeLimitWarning: (payload) => presenterCalls.push({ method: 'timeWarning', arg: payload }),
+      sendAutoEnded: () => presenterCalls.push({ method: 'autoEnded' })
+    }
+    const pillController = new RealPillWindowController(presenter)
+    const paste = new FakePasteService()
+    const coordinator = new DictationCoordinator({
+      audioCapture: fakeAudioCapture(),
+      transcriptionClient: fakeTranscription('hands free text'),
+      pasteService: paste,
+      resolveWindowContext: () => ({ appName: 'Slack' }),
+      pillController
+    })
+
+    await coordinator.start({ handsFree: false })
+    expect(coordinator.isHandsFree()).toBe(false)
+    expect(pillController.getState().handsFree).toBe(false)
+
+    coordinator.enterHandsFree()
+    expect(coordinator.isHandsFree()).toBe(true)
+    expect(pillController.getState()).toMatchObject({
+      mode: 'recording',
+      handsFree: true,
+      skipSound: true
+    })
+
+    pillController.showHandsFreeHint({
+      currentShortcutKeys: ['control', 'shift'],
+      handsFreeShortcutKeys: ['control', 'shift', 'space']
+    })
+    pillController.showSpaceHandsFreeHint({ triggerKeys: ['control', 'shift'] })
+    pillController.showTimeLimitWarning(60)
+    pillController.showAutoEnded()
+
+    expect(presenterCalls.some((c) => c.method === 'handsFreeHint')).toBe(true)
+    expect(presenterCalls.some((c) => c.method === 'spaceHint')).toBe(true)
+    expect(presenterCalls).toContainEqual({ method: 'timeWarning', arg: { remainingSeconds: 60 } })
+    expect(presenterCalls.some((c) => c.method === 'autoEnded')).toBe(true)
+
+    await coordinator.cancel({ skipSound: true })
+    expect(coordinator.isHandsFree()).toBe(false)
+    expect(coordinator.getState()).toBe('idle')
+    expect(pillController.getState()).toMatchObject({ mode: 'idle', skipSound: true })
+
+    await coordinator.start({ handsFree: true })
+    expect(coordinator.isHandsFree()).toBe(true)
+    expect(pillController.getState()).toMatchObject({ mode: 'recording', handsFree: true })
+    await coordinator.stop()
+    expect(coordinator.isHandsFree()).toBe(false)
+    expect(paste.pasted).toEqual(['Hands free text'])
+
+    pillController.dispose()
+  })
+
+  it('never pastes or flips to success when cancel() happens during async transcribe() or polish()', async () => {
+    let resolveTranscribe!: (res: { text: string; latencyMs: number }) => void
+    const paste = new FakePasteService()
+    const mockPill = {
+      startRecording: vi.fn(),
+      updateTargetApp: vi.fn(),
+      startTranscribing: vi.fn(),
+      showSuccess: vi.fn(),
+      showError: vi.fn(),
+      setAudioLevel: vi.fn(),
+      cancel: vi.fn(),
+      setHandsFree: vi.fn()
+    } as unknown as PillWindowController
+
+    const coordinator = new DictationCoordinator({
+      audioCapture: fakeAudioCapture(),
+      transcriptionClient: {
+        transcribe: () =>
+          new Promise((resolve) => {
+            resolveTranscribe = resolve
+          })
+      },
+      pasteService: paste,
+      resolveWindowContext: () => ({ appName: 'Slack' }),
+      pillController: mockPill
+    })
+
+    await coordinator.start()
+    const stopPromise = coordinator.stop()
+    expect(coordinator.getState()).toBe('transcribing')
+    await new Promise((r) => setTimeout(r, 0))
+
+    // User cancels mid-transcription
+    await coordinator.cancel({ skipSound: true })
+    expect(coordinator.getState()).toBe('idle')
+
+    // Late transcription resolves -> must NOT paste or showSuccess
+    resolveTranscribe({ text: 'late transcript', latencyMs: 5 })
+    const result = await stopPromise
+
+    expect(result).toBeNull()
+    expect(paste.pasted).toEqual([])
+    expect(mockPill.showSuccess).not.toHaveBeenCalled()
+    expect(mockPill.showError).not.toHaveBeenCalled()
+    expect(coordinator.getState()).toBe('idle')
+
+    // Also test cancel() during async polishLlm
+    let resolvePolish!: (text: string) => void
+    const coordinator2 = new DictationCoordinator({
+      audioCapture: fakeAudioCapture(),
+      transcriptionClient: fakeTranscription('raw text'),
+      pasteService: paste,
+      resolveWindowContext: () => ({ appName: 'Slack' }),
+      polishLlm: {
+        isConfigured: () => true,
+        polish: () =>
+          new Promise((resolve) => {
+            resolvePolish = resolve
+          })
+      },
+      pillController: mockPill
+    })
+
+    await coordinator2.start()
+    const stopPromise2 = coordinator2.stop()
+    await new Promise((r) => setTimeout(r, 0))
+    await coordinator2.cancel({ skipSound: true })
+
+    resolvePolish('Polished late text')
+    const result2 = await stopPromise2
+
+    expect(result2).toBeNull()
+    expect(paste.pasted).toEqual([])
+    expect(mockPill.showSuccess).toHaveBeenCalledTimes(0)
   })
 })
