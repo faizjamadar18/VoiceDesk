@@ -7148,8 +7148,8 @@ html:not(.dark) .app-action-pill--active,
   color: #111827;
 }
 
-html:not(.dark) .app-action-pill--active:hover,
-.light .app-action-pill--active:hover {
+html:not(.dark) .app-action-pill--active:hover:not(:disabled),
+.light .app-action-pill--active:hover:not(:disabled) {
   background: rgba(0, 0, 0, 0.12);
 }
 
@@ -7159,10 +7159,18 @@ html:not(.dark) .app-action-pill--inactive,
   color: #6b7280;
 }
 
-html:not(.dark) .app-action-pill--inactive:hover,
-.light .app-action-pill--inactive:hover {
+html:not(.dark) .app-action-pill--inactive:hover:not(:disabled),
+.light .app-action-pill--inactive:hover:not(:disabled) {
   background: rgba(0, 0, 0, 0.07);
   color: #374151;
+}
+
+html:not(.dark) .app-action-pill:disabled,
+html:not(.dark) .app-action-pill--locked,
+.light .app-action-pill:disabled,
+.light .app-action-pill--locked {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 
