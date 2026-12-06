@@ -118,13 +118,19 @@ export class TabNavigationCoordinator<TWindow extends NavigableWindowLike> {
 
 export interface NonProviderSettingsInput {
   hotkey: string
+  agentHotkeys?: string[]
   dictationHotkey?: string
+  dictationHotkeys?: string[]
+  handsFreeHotkey?: string
+  dictationDoubleTapEnabled?: boolean
+  agentDoubleTapEnabled?: boolean
   asrMode: AsrMode
   appearanceTheme?: AppearanceTheme
   agentVoiceId?: string
   agentVoiceSpeed?: number
   agentVoiceEnabled?: boolean
   agentMemory?: AgentMemorySettings
+  integrationActionPermissions?: Record<string, boolean>
   dictation: DictationSettings
 }
 
@@ -139,10 +145,25 @@ export function buildNonProviderSettingsPatch(
     typeof input.agentMemory === 'object' &&
     input.agentMemory !== null &&
     !Array.isArray(input.agentMemory)
+  const hasIntegrationActionPermissionsObject =
+    typeof input.integrationActionPermissions === 'object' &&
+    input.integrationActionPermissions !== null &&
+    !Array.isArray(input.integrationActionPermissions)
 
   return {
     hotkey: input.hotkey,
+    ...(input.agentHotkeys !== undefined ? { agentHotkeys: [...input.agentHotkeys] } : {}),
     ...(input.dictationHotkey !== undefined ? { dictationHotkey: input.dictationHotkey } : {}),
+    ...(input.dictationHotkeys !== undefined
+      ? { dictationHotkeys: [...input.dictationHotkeys] }
+      : {}),
+    ...(input.handsFreeHotkey !== undefined ? { handsFreeHotkey: input.handsFreeHotkey } : {}),
+    ...(input.dictationDoubleTapEnabled !== undefined
+      ? { dictationDoubleTapEnabled: input.dictationDoubleTapEnabled !== false }
+      : {}),
+    ...(input.agentDoubleTapEnabled !== undefined
+      ? { agentDoubleTapEnabled: input.agentDoubleTapEnabled !== false }
+      : {}),
     asrMode: input.asrMode,
     ...(input.appearanceTheme !== undefined
       ? { appearanceTheme: normalizeAppearanceTheme(input.appearanceTheme) }
