@@ -25,13 +25,20 @@ import type { ScreenFrame, ScreenService, ScreenTurn } from './screen-service'
 export interface NotchPresenter {
   show(): void
   hide(): void
-  startSession(sessionId: number): void
-  stopSession(): void
-  cancelSession(): void
+  startSession(
+    sessionId: number,
+    options?: { handsFree?: boolean; skipSound?: boolean }
+  ): void
+  stopSession(options?: { handsFree?: boolean; skipSound?: boolean }): void
+  cancelSession(options?: { handsFree?: boolean; skipSound?: boolean }): void
   update(state: NotchStatePayload): void
   setSpeechActive?(active: boolean): void
   dismissWithAnimation?(): void
   reposition?(targetDisplay?: unknown): void
+  setKeyboardFocusable?(focusable: boolean): void
+  focusInput?(): void
+  sendTimeLimitWarning?(remainingSeconds: number): void
+  sendAutoEnded?(): void
 }
 
 /**
@@ -100,6 +107,9 @@ interface StateExtras {
   results?: NotchFileResult[] | null
   resultsLabel?: string | null
   decision?: NotchDecision | null
+  handsFree?: boolean
+  skipSound?: boolean
+  remainingSeconds?: number | null
 }
 
 /** A write the user still has to decide on. Kept in the main process only. */
