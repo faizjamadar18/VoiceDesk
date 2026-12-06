@@ -1807,7 +1807,7 @@ async function initialize(): Promise<void> {
     process.env.KESTREL_COMPOSIO_KEY_PATH?.trim() ||
     join(app.getPath('userData'), 'kestrel-composio.json')
   const composioUserIdPath = join(app.getPath('userData'), 'kestrel-composio-user.json')
-  composioKeyStore = new ComposioKeyStore(composioKeyPath)
+  composioKeyStore = new ComposioKeyStore(composioKeyPath, { allowEnvFallback: false })
   composioIntegration = new ComposioIntegration({
     keyStore: composioKeyStore,
     userId: loadOrCreateUserId(composioUserIdPath),
@@ -1824,6 +1824,13 @@ async function initialize(): Promise<void> {
     mcpConfigPath: join(app.getAppPath(), 'mcp_servers.json'),
     integrations: composioIntegration,
     history: historyStore,
+    shouldConfirmTool: (toolName, defaultRequiresConfirmation) =>
+      shouldToolRequireConfirmation(
+        toolName,
+        defaultRequiresConfirmation,
+        settingsStore?.load().integrationActionPermissions ??
+          settings.integrationActionPermissions
+      ),
     getLanguageModelConfig: () => languageModelService?.getActiveConfig() ?? null,
     getMemoryContext: () => agentMemoryService?.getPromptContext() ?? null,
     onAgentTurnCompleted: (turn) => {
