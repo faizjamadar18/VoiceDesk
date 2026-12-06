@@ -303,11 +303,14 @@ export class DictationCoordinator {
     try {
       audioData = await this.audioCapture.stop()
     } catch (err) {
+      if (generation !== this.sessionGeneration) return null
       const error = err instanceof Error ? err : new Error(String(err))
       this.releaseFailure(error)
       this.onError?.(error)
       throw error
     }
+
+    if (generation !== this.sessionGeneration) return null
 
     if (!audioData.audio || audioData.audio.length === 0) {
       this.releaseFailure(new Error('No audio detected'))
@@ -327,11 +330,14 @@ export class DictationCoordinator {
         mimeType: audioData.mimeType
       })
     } catch (err) {
+      if (generation !== this.sessionGeneration) return null
       const error = err instanceof Error ? err : new Error(String(err))
       this.releaseFailure(error)
       this.onError?.(error)
       throw error
     }
+
+    if (generation !== this.sessionGeneration) return null
 
     // Whatever context arrived by now is final; a later resolver must not
     // retroactively change this session's classification.
