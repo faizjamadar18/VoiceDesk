@@ -227,6 +227,7 @@ export function AppsPage({
     return () => {
       cancelled = true
       unsubscribe?.()
+      unsubscribeSettings?.()
     }
   }, [])
 
@@ -234,7 +235,18 @@ export function AppsPage({
     app.id in appOverrides ? { ...app, connected: appOverrides[app.id] } : app
   )
 
-  const handleToggle = (id: string, connected: boolean): void => {
+  const isComposioReady = Boolean(status?.hasKey && !status?.error)
+
+  const openComposioSetup = (targetApp: AppItem | null = null): void => {
+    setPendingApp(targetApp)
+    setSetupOpen(true)
+  }
+
+  const handleToggle = (
+    id: string,
+    connected: boolean,
+    statusOverride?: IntegrationsStatus | null
+  ): void => {
     const app = apps.find((entry) => entry.id === id)
     if (app?.soon) {
       return
