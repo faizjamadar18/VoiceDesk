@@ -189,6 +189,7 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
   show(): void {
     if (this.disposed || this.win.isDestroyed()) return
     this.reposition(getActiveDisplay())
+    this.clearInteraction()
     this.send(IPC.pillShow)
     this.win.showInactive()
     if (typeof this.win.moveTop === 'function') {
@@ -216,6 +217,7 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
 
   hide(): void {
     if (this.disposed || this.win.isDestroyed()) return
+    this.clearInteraction()
     this.send(IPC.pillHide)
     this.win.hide()
   }
