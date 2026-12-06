@@ -169,6 +169,12 @@ export function hotkeyLabel(hotkey: string): string[] {
   return hotkey.split('+').map((key) => (key === 'Control' ? 'Ctrl' : key))
 }
 
+/** Canonical accelerator string for a parsed chord, or null when invalid. */
+export function canonicalizeHotkey(value: string): string | null {
+  const chord = parseHotkey(value)
+  return chord ? formatHotkey(chord) : null
+}
+
 export interface HotkeyBinding {
   /** Each group is one logical modifier; any code in the group satisfies it. */
   modifierGroups: readonly (readonly number[])[]
