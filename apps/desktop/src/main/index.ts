@@ -86,6 +86,8 @@ import {
 } from '../shared/agent-voices'
 import {
   TabNavigationCoordinator,
+  applyCrossModeHotkeys,
+  applyIntegrationActionPermissionChange,
   broadcastToWindows,
   buildMainWindowAppearanceOptions,
   buildNonProviderSettingsPatch,
@@ -94,7 +96,9 @@ import {
   resolveNativeSystemTheme,
   resolveRuntimeAsrState,
   resolveSpeechSynthesisOptions,
-  syncNativeThemeSource
+  restoreShortcutsAfterCapture,
+  syncNativeThemeSource,
+  type GlobalShortcutRegistryLike
 } from './main-wiring'
 import { NativePasteService } from './native-paste'
 import {
