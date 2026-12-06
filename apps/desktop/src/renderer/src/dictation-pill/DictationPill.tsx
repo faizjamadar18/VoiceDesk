@@ -1,5 +1,21 @@
-import React, { useEffect, useRef, useState } from 'react'
-import type { PillStatePayload } from '../../../shared/types'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  DEFAULT_DICTATION_HOTKEY,
+  type HandsFreeHintPayload,
+  type KestrelSettings,
+  type NotchInteractiveRegion,
+  type PillStatePayload,
+  type SpaceHandsFreeHintPayload
+} from '../../../shared/types'
+import { KeyboardKey } from '../features/profile/KeyTile'
+import { acceleratorToDisplayKeys, sortDisplayKeys } from '../features/profile/shortcut-keys'
+import {
+  INITIAL_SOUND_GATE,
+  playSound,
+  preloadSounds,
+  reduceSoundGate,
+  type SoundGateState
+} from '../voiceos-notch/sound'
 import { AudioBars } from './AudioBars'
 import { AppIcon } from './AppIcon'
 import { DictationProgressRing } from './DictationProgressRing'
@@ -8,11 +24,331 @@ import { AgcNormalizer } from './audio-waveform'
 
 const DICTATION_BAR_WIDTH = 80
 const DICTATION_BAR_NO_ICON_WIDTH = 60
+const DICTATION_HANDS_FREE_WIDTH = 102
 const DICTATION_PILL_HEIGHT = 30
 const PROCESSING_CIRCLE_SIZE = 30
+const HANDS_FREE_CONTROL_SIZE = 18
+
+const HANDS_FREE_HINT_DURATION = 10_000
+const SPACE_HANDS_FREE_HINT_DURATION = 6_000
+const DICTATION_TIME_LIMIT_WARNING_DURATION = 60_000
+const DICTATION_AUTO_ENDED_DURATION = 5_000
 
 const PILL_GLASS_BACKGROUND =
   'linear-gradient(180deg, rgba(22,22,27,0.96) 0%, rgba(12,12,15,0.96) 100%)'
+
+const PILL_TOOLTIP_SURFACE_STYLE: React.CSSProperties = {
+  zIndex: 100,
+  background: 'linear-gradient(180deg, rgba(20,20,24,0.98) 0%, rgba(16,16,20,0.98) 100%)',
+  border: '1px solid rgba(255, 255, 255, 0.09)',
+  boxShadow: '0 6px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.03)',
+  color: 'white',
+  padding: '8px 12px',
+  fontSize: '13px',
+  fontWeight: 500,
+  borderRadius: '14px',
+  whiteSpace: 'nowrap',
+  pointerEvents: 'none'
+}
+
+const POPUP_KEY_STYLE: React.CSSProperties = {
+  padding: '2px 6px',
+  height: '18px',
+  minWidth: '22px',
+  fontSize: '10px',
+  background: 'rgba(255, 255, 255, 0.2)',
+  borderColor: 'rgba(255, 255, 255, 0.3)',
+  color: 'rgba(255, 255, 255, 0.92)',
+  display: 'inline-flex',
+  verticalAlign: 'middle',
+  marginRight: '3px'
+}
+
+function renderInlineKeyCaps(
+  keys: readonly string[],
+  idPrefix: string,
+  options: { joinWithPlus?: boolean; keyStyle?: React.CSSProperties } = {}
+): React.JSX.Element {
+  const sorted = sortDisplayKeys(keys)
+  const { joinWithPlus = false, keyStyle } = options
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+      {sorted.map((key, idx) => (
+        <React.Fragment key={`${idPrefix}-${key}-${idx}`}>
+          <KeyboardKey
+            keyboardKey={key}
+            variant="inline"
+            isDarkMode={true}
+            hideModifierSide={true}
+            className="px-1.5 py-0.5 text-[11px]"
+            style={keyStyle}
+          />
+          {joinWithPlus && idx < sorted.length - 1 && (
+            <span style={{ fontSize: '10px', color: 'rgba(255, 255, 255, 0.55)' }}>+</span>
+          )}
+        </React.Fragment>
+      ))}
+    </span>
+  )
+}
+
+function measureInteractiveRegion(elements: Array<HTMLElement | null>): NotchInteractiveRegion | null {
+  let minLeft = Number.POSITIVE_INFINITY
+  let minTop = Number.POSITIVE_INFINITY
+  let maxRight = Number.NEGATIVE_INFINITY
+  let maxBottom = Number.NEGATIVE_INFINITY
+
+  for (const el of elements) {
+    if (!el || typeof el.getBoundingClientRect !== 'function') continue
+    const rect = el.getBoundingClientRect()
+    if (!Number.isFinite(rect.width) || !Number.isFinite(rect.height)) continue
+    if (rect.width <= 0 || rect.height <= 0) continue
+    minLeft = Math.min(minLeft, rect.left)
+    minTop = Math.min(minTop, rect.top)
+    maxRight = Math.max(maxRight, rect.left + rect.width)
+    maxBottom = Math.max(maxBottom, rect.top + rect.height)
+  }
+
+  if (!Number.isFinite(minLeft) || maxRight <= minLeft || maxBottom <= minTop) {
+    return null
+  }
+
+  return {
+    left: Math.round(minLeft),
+    top: Math.round(minTop),
+    width: Math.round(maxRight - minLeft),
+    height: Math.round(maxBottom - minTop)
+  }
+}
+
+interface PillControlButtonProps {
+  onClick: () => void
+  ariaLabel: string
+  size?: number
+  onHoverChange: (active: boolean) => void
+  children: (hovered: boolean) => React.ReactNode
+}
+
+function PillControlButton({
+  onClick,
+  ariaLabel,
+  size = HANDS_FREE_CONTROL_SIZE,
+  onHoverChange,
+  children
+}: PillControlButtonProps): React.JSX.Element {
+  const [hovered, setHovered] = useState(false)
+
+  const setActive = (next: boolean): void => {
+    setHovered(next)
+    onHoverChange(next)
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={ariaLabel}
+      onClick={(event) => {
+        event.stopPropagation()
+        onClick()
+      }}
+      onMouseDown={(event) => event.stopPropagation()}
+      onMouseEnter={() => setActive(true)}
+      onMouseLeave={() => setActive(false)}
+      onFocus={() => setActive(true)}
+      onBlur={() => setActive(false)}
+      style={{
+        background: hovered ? 'rgba(255, 255, 255, 0.3)' : 'transparent',
+        border: 'none',
+        borderRadius: '50%',
+        cursor: 'pointer',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: `${size}px`,
+        height: `${size}px`,
+        minWidth: `${size}px`,
+        minHeight: `${size}px`,
+        padding: 0,
+        flexShrink: 0,
+        position: 'relative',
+        transition: 'background 0.15s ease'
+      }}
+    >
+      {children(hovered)}
+    </button>
+  )
+}
+
+function HandsFreeLockSubmitButton({
+  onClick,
+  ariaLabel,
+  size = HANDS_FREE_CONTROL_SIZE,
+  onHoverChange
+}: {
+  onClick: () => void
+  ariaLabel: string
+  size?: number
+  onHoverChange: (active: boolean) => void
+}): React.JSX.Element {
+  return (
+    <PillControlButton onClick={onClick} ariaLabel={ariaLabel} size={size} onHoverChange={onHoverChange}>
+      {(hovered) => (
+        <>
+          <span
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: hovered ? 0 : 1,
+              transition: 'opacity 0.15s ease'
+            }}
+          >
+            <svg width="12" height="15" viewBox="0 0 14 18" fill="none">
+              <rect x="1" y="7.5" width="12" height="9.5" rx="2" fill="white" />
+              <path
+                d="M3.5 7.5V5a3.5 3.5 0 0 1 7 0v2.5"
+                stroke="white"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+              <circle cx="7" cy="11.6" r="1.5" fill="#1c1c1e" />
+              <rect x="6.25" y="11.6" width="1.5" height="3" rx="0.75" fill="#1c1c1e" />
+            </svg>
+          </span>
+          <span
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: hovered ? 1 : 0,
+              transition: 'opacity 0.15s ease'
+            }}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M12 19V5M12 5L6 11M12 5L18 11"
+                stroke="white"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
+        </>
+      )}
+    </PillControlButton>
+  )
+}
+
+interface PillPopupProps {
+  isVisible: boolean
+  timerDuration?: number
+  showTimerBar?: boolean
+  onClose?: () => void
+  children: React.ReactNode
+}
+
+function PillPopup({
+  isVisible,
+  timerDuration = 5_000,
+  showTimerBar = false,
+  onClose,
+  children
+}: PillPopupProps): React.JSX.Element | null {
+  if (!isVisible) return null
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
+        padding: 0,
+        marginBottom: '6px',
+        background: 'linear-gradient(180deg, rgba(20,20,24,0.98) 0%, rgba(16,16,20,0.98) 100%)',
+        border: '0.8px solid rgba(255, 255, 255, 0.09)',
+        borderRadius: '10px',
+        pointerEvents: 'auto',
+        boxShadow: '0 6px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.03)',
+        overflow: 'hidden',
+        maxWidth: '90vw'
+      }}
+    >
+      <div
+        style={{
+          padding: '7px 10px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '8px'
+        }}
+      >
+        {children}
+        {onClose && (
+          <button
+            type="button"
+            aria-label="Close notification"
+            onClick={(event) => {
+              event.stopPropagation()
+              onClose()
+            }}
+            onMouseDown={(event) => event.stopPropagation()}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '18px',
+              height: '18px',
+              padding: 0,
+              marginLeft: '2px',
+              borderRadius: '999px',
+              background: 'transparent',
+              border: 'none',
+              cursor: 'pointer',
+              color: 'rgba(255, 255, 255, 0.42)',
+              flexShrink: 0
+            }}
+          >
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M6 6L18 18M6 18L18 6"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        )}
+      </div>
+      {showTimerBar && (
+        <div
+          style={{
+            height: '1px',
+            backgroundColor: 'rgba(255, 255, 255, 0.06)',
+            width: '100%'
+          }}
+        >
+          <div
+            style={{
+              height: '100%',
+              backgroundColor: 'var(--color-voiceos-blue, #4d9eff)',
+              opacity: 0.6,
+              animation: `shrinkWidth ${timerDuration}ms linear forwards`
+            }}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
 
 export interface DictationPillProps {
   initialState?: PillStatePayload
