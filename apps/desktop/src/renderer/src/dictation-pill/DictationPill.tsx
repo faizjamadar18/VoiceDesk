@@ -363,7 +363,32 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   const recordingStartTimeRef = useRef<number>(0)
   const [recordingDurationMs, setRecordingDurationMs] = useState<number>(0)
   const prevModeRef = useRef<string>(state.mode)
+  const lastSoundModeRef = useRef<PillStatePayload['mode']>(state.mode)
+  const soundGateRef = useRef<SoundGateState>(
+    state.mode === 'recording'
+      ? { armed: true, livePlayed: false }
+      : INITIAL_SOUND_GATE
+  )
+  const micAudioSentRef = useRef<boolean>(false)
   const agcRef = useRef<AgcNormalizer>(new AgcNormalizer())
+
+  const [primaryHotkey, setPrimaryHotkey] = useState<string>(DEFAULT_DICTATION_HOTKEY)
+  const [hoveredControl, setHoveredControl] = useState<'cancel' | 'finish' | null>(null)
+  const [handsFreeHint, setHandsFreeHint] = useState<HandsFreeHintPayload | null>(null)
+  const [spaceHandsFreeHint, setSpaceHandsFreeHint] =
+    useState<SpaceHandsFreeHintPayload | null>(null)
+  const [timeLimitCountdown, setTimeLimitCountdown] = useState<number | null>(null)
+  const [showAutoEnded, setShowAutoEnded] = useState<boolean>(false)
+  const [autoEndedRunId, setAutoEndedRunId] = useState<number>(0)
+
+  const pillBoxRef = useRef<HTMLDivElement | null>(null)
+  const popupStackRef = useRef<HTMLDivElement | null>(null)
+  const lastReportedRegionRef = useRef<string | null | undefined>(undefined)
+
+  const handsFreeHintTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const spaceHintTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const autoEndedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const timeLimitIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const streamRef = useRef<MediaStream | null>(null)
   const contextRef = useRef<AudioContext | null>(null)
@@ -371,6 +396,38 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   const processorRef = useRef<ScriptProcessorNode | null>(null)
   const sinkRef = useRef<GainNode | null>(null)
   const sessionRef = useRef<number>(0)
+
+  const clearHandsFreeHint = (): void => {
+    if (handsFreeHintTimeoutRef.current !== null) {
+      clearTimeout(handsFreeHintTimeoutRef.current)
+      handsFreeHintTimeoutRef.current = null
+    }
+    setHandsFreeHint(null)
+  }
+
+  const clearSpaceHint = (): void => {
+    if (spaceHintTimeoutRef.current !== null) {
+      clearTimeout(spaceHintTimeoutRef.current)
+      spaceHintTimeoutRef.current = null
+    }
+    setSpaceHandsFreeHint(null)
+  }
+
+  const clearTimeLimitWarning = (): void => {
+    if (timeLimitIntervalRef.current !== null) {
+      clearInterval(timeLimitIntervalRef.current)
+      timeLimitIntervalRef.current = null
+    }
+    setTimeLimitCountdown(null)
+  }
+
+  const clearAutoEnded = (): void => {
+    if (autoEndedTimeoutRef.current !== null) {
+      clearTimeout(autoEndedTimeoutRef.current)
+      autoEndedTimeoutRef.current = null
+    }
+    setShowAutoEnded(false)
+  }
 
   const pushVolume = (vol: number): void => {
     const next = [...volumeHistoryRef.current, vol]
