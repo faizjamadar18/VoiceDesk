@@ -1496,59 +1496,125 @@ function registerIpc(): void {
   }
 }
 
-function createPushToTalk(): void {
-  pushToTalk = new PushToTalk({
-    onListeningStart: () => {
-      triggerCount += 1
-      lastTriggeredAt = Date.now()
-      broadcastState()
-      console.log('[ptt] listening')
-      notchController?.start()
+function createShortcutEngine(): void {
+  shortcutEngine = new VoiceOsShortcutEngine(
+    {
+      enabled: !shortcutCaptureEnabled,
+      agentHotkeys: resolveAgentHotkeys(settings),
+      dictationHotkeys: resolveDictationHotkeys(settings),
+      handsFreeHotkey: resolveHandsFreeHotkey(settings),
+      dictationDoubleTapEnabled: settings.dictationDoubleTapEnabled !== false,
+      agentDoubleTapEnabled: settings.agentDoubleTapEnabled !== false,
+      spaceHandsFreeHintCount: settingsStore?.getSpaceHandsFreeHintCount() ?? 0
     },
-    onListeningStop: (holdMs) => {
-      console.log(`[ptt] stop holdMs=${holdMs}`)
-      notchController?.stop()
-    },
-    onCancel: () => {
-      notchController?.cancel()
-    }
-  })
-}
-
-function createDictationPushToTalk(): void {
-  dictationPushToTalk = new PushToTalk({
-    onListeningStart: () => {
-      console.log('[dictation-ptt] listening')
-      const startPromise = notchController
-        ? notchController.startDictation()
-        : dictationCoordinator?.start()
-      startPromise?.catch((err) => {
-        console.error('[dictation-ptt] start error:', err)
-      })
-    },
-    onListeningStop: (holdMs) => {
-      console.log(`[dictation-ptt] stop holdMs=${holdMs}`)
-      const stopPromise = notchController
-        ? notchController.stopDictation()
-        : dictationCoordinator?.stop()
-      stopPromise
-        ?.catch((err) => {
+    {
+      canStartDictation: () => Boolean(notchController || dictationCoordinator),
+      onDictationStart: ({ handsFree }) => {
+        console.log(`[dictation-ptt] listening handsFree=${handsFree}`)
+        const startPromise = notchController
+          ? notchController.startDictation({ handsFree }).then((started) => {
+              if (!started) {
+                shortcutEngine?.clearActiveState('dictation')
+              }
+            })
+          : dictationCoordinator?.start({ handsFree })
+        startPromise?.catch((err) => {
+          console.error('[dictation-ptt] start error:', err)
+          shortcutEngine?.clearActiveState('dictation')
+        })
+      },
+      onDictationEnterHandsFree: () => {
+        console.log('[dictation-ptt] enter hands-free')
+        if (notchController) {
+          notchController.enterDictationHandsFree()
+        } else {
+          dictationCoordinator?.enterHandsFree()
+        }
+      },
+      onDictationStop: () => {
+        console.log('[dictation-ptt] stop')
+        const stopPromise = notchController
+          ? notchController.stopDictation()
+          : dictationCoordinator?.stop()
+        stopPromise?.catch((err) => {
           console.error('[dictation-ptt] stop error:', err)
         })
-        .finally(() => {
-          // Release the hold gate so the next press can arm a new session.
-          dictationPushToTalk?.reset()
+      },
+      onDictationCancel: ({ skipSound }) => {
+        console.log(`[dictation-ptt] cancel skipSound=${skipSound}`)
+        const cancelPromise = notchController
+          ? notchController.cancelDictation({ skipSound })
+          : dictationCoordinator?.cancel({ skipSound })
+        cancelPromise?.catch((err) => {
+          console.error('[dictation-ptt] cancel error:', err)
         })
-    },
-    onCancel: () => {
-      const cancelPromise = notchController
-        ? notchController.cancelDictation()
-        : dictationCoordinator?.cancel()
-      cancelPromise?.catch((err) => {
-        console.error('[dictation-ptt] cancel error:', err)
-      })
+      },
+      onAgentCaptureSelection: () => {
+        void captureHighlightedText()
+      },
+      onAgentStart: ({ handsFree }) => {
+        triggerCount += 1
+        lastTriggeredAt = Date.now()
+        broadcastState()
+        console.log(`[ptt] listening handsFree=${handsFree}`)
+        notchController?.start({ handsFree })
+        if (notchController && !notchController.active) {
+          shortcutEngine?.clearActiveState('agent')
+        }
+      },
+      onAgentEnterHandsFree: () => {
+        console.log('[ptt] enter hands-free')
+        notchController?.enterHandsFree()
+      },
+      onAgentStop: () => {
+        console.log('[ptt] stop')
+        notchController?.stop()
+      },
+      onAgentCancel: ({ skipSound, preserveSelectedText }) => {
+        console.log(
+          `[ptt] cancel skipSound=${skipSound} preserveSelectedText=${preserveSelectedText}`
+        )
+        notchController?.cancel({ skipSound, preserveSelectedText })
+      },
+      onAgentOpenComposer: () => {
+        console.log('[ptt] open composer from tap')
+        notchController?.openTextComposerFromTap()
+      },
+      onEscapeIdle: () => {
+        notchController?.requestEscapeDismiss()
+      },
+      onHandsFreeHint: ({ currentShortcutTokens, handsFreeShortcutTokens }) => {
+        pillController?.showHandsFreeHint({
+          currentShortcutKeys: currentShortcutTokens,
+          handsFreeShortcutKeys: handsFreeShortcutTokens
+        })
+      },
+      onSpaceHandsFreeHint: (newCount) => {
+        settingsStore?.setSpaceHandsFreeHintCount(newCount)
+        const trigger = resolveDictationHotkeys(settings)[0]
+        if (trigger) {
+          pillController?.showSpaceHandsFreeHint({
+            triggerKeys: shortcutTokens(trigger)
+          })
+        }
+      },
+      onTimeLimitWarning: (remainingSeconds, mode) => {
+        if (mode === 'agent') {
+          notchController?.notifyTimeLimitWarning(remainingSeconds)
+        } else {
+          pillController?.showTimeLimitWarning(remainingSeconds)
+        }
+      },
+      onAutoEnded: (mode) => {
+        if (mode === 'agent') {
+          notchController?.notifyAutoEnded()
+        } else {
+          pillController?.showAutoEnded()
+        }
+      }
     }
-  })
+  )
+  syncShortcutEngineConfig()
 }
 
 function createDictationPill(): void {
@@ -1631,10 +1697,7 @@ function createNotch(): void {
     polishLlm: transcriptPolisher,
     getDictationSettings: () => settings.dictation,
     onActivity: (activity: NotchActivity) => sendToMain(IPC.notchActivity, activity),
-    onTurnComplete: () => {
-      pushToTalk?.reset()
-      dictationPushToTalk?.reset()
-    }
+    onTurnComplete: () => undefined
   })
 
 
