@@ -32,6 +32,8 @@ export interface ComposioKeyStoreOptions {
   /** Injectable so tests never touch Electron. */
   encrypt?: (plain: string) => string
   decrypt?: (cipher: string) => string
+  /** Set false to prevent inheriting `.env` / process Composio keys on user accounts. */
+  allowEnvFallback?: boolean
 }
 
 /** Shape of the on-disk file. `version` selects `cipher` or `plain`. */
@@ -46,8 +48,7 @@ const FILE_VERSION_PLAIN = 0
 const ENV_VARIABLES = ['KESTREL_COMPOSIO_API_KEY', 'COMPOSIO_API_KEY'] as const
 
 const CONSUMER_KEY_MESSAGE =
-  'That is your Composio consumer key (ck_...). Use your Platform project key ' +
-  'instead: Settings → Project Settings → API Keys (it starts with ak_).'
+  'That looks like a Composio consumer key rather than a Project API key. In Composio Dashboard, open Settings → Project Settings → API Keys and copy your Project API key.'
 
 /** A specific, actionable message when the key is the wrong kind. */
 export function keyProblem(key: string): string | null {
