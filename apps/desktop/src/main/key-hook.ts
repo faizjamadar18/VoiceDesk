@@ -145,7 +145,8 @@ export function buildKeyBinding(
   chord: HotkeyChord,
   keys: KeyCodeMap
 ): HotkeyBinding | null {
-  const mainCode = chord.key ? keys[chord.key] : null
+  const mainKeyName = chord.key ? (MAIN_KEY_CODES[chord.key] ?? chord.key) : null
+  const mainCode = mainKeyName ? keys[mainKeyName] : null
   const escapeCode = keys.Escape
   if (
     (mainCode !== null && typeof mainCode !== 'number') ||
@@ -180,39 +181,63 @@ function safe(callback: () => void, label: string): () => void {
 }
 
 /**
- * Starts the global low-level keyboard hook for a configurable chord.
+ * Shared access to the native hook. Agent and dictation each register their own
+ * trackers, but uiohook is a process-wide singleton: starting one hook must not
+ * stop the other, and it is only stopped when the last handle is released.
+ */
+const nativeHook = { handles: 0, started: false }
+
+/**
+ * Starts the global low-level keyboard hook for one or more chords.
  *
- * The tracker is edge-triggered: Windows auto-repeat cannot restart a hold,
+ * Each tracker is edge-triggered: Windows auto-repeat cannot restart a hold,
  * Escape cancels the active hold, and releasing either the modifier or the main
  * key ends the recording. `globalShortcut` is registered separately by the main
- * process so the chord is also consumed before it reaches other apps.
+ * process so each chord is also consumed before it reaches other apps.
  */
-export async function startKeyHook(
-  chord: HotkeyChord,
+export async function startKeyHooks(
+  chords: readonly HotkeyChord[],
   callbacks: KeyHookCallbacks,
   options: KeyHookOptions = {}
 ): Promise<KeyHookHandle> {
-  const { uIOhook, UiohookKey } = await import('uiohook-napi')
-
-  const binding = buildKeyBinding(chord, UiohookKey as unknown as KeyCodeMap)
-  if (!binding) {
-    throw new Error(`The hotkey "${chord.key}" is not supported by the keyboard hook.`)
+  if (chords.length === 0) {
+    throw new Error('At least one shortcut is required by the keyboard hook.')
   }
 
-  const tracker = new HotkeyChordTracker(binding, {
-    onPress: safe(callbacks.onPress, 'press'),
-    onRelease: safe(callbacks.onRelease, 'release'),
-    onCancel: safe(callbacks.onCancel, 'cancel'),
-    onEscape: callbacks.onEscape ? safe(callbacks.onEscape, 'escape') : undefined
+  const { uIOhook, UiohookKey } = await import('uiohook-napi')
+  const keyMap = UiohookKey as unknown as KeyCodeMap
+  const escapeCode = keyMap.Escape
+  const safeEscape = callbacks.onEscape ? safe(callbacks.onEscape, 'escape') : null
+
+  const trackers = chords.map((chord) => {
+    const binding = buildKeyBinding(chord, keyMap)
+    if (!binding) {
+      throw new Error(`The hotkey "${chord.key}" is not supported by the keyboard hook.`)
+    }
+    return new HotkeyChordTracker(binding, {
+      onPress: safe(callbacks.onPress, 'press'),
+      onRelease: safe(callbacks.onRelease, 'release'),
+      onCancel: safe(callbacks.onCancel, 'cancel')
+    })
   })
 
+  // Handle Escape centrally across all trackers so an active hold on chord
+  // #2..#N never causes an inactive tracker #1 to also fire onEscape.
+  let escapeDown = false
   const onKeyDown = (event: UiohookKeyboardEvent): void => {
     if (options.isEventSuppressed?.()) return
-    tracker.keyDown(event.keycode)
+    const isEscape = event.keycode === escapeCode
+    const anyActive = isEscape && trackers.some((tracker) => tracker.isActive)
+    for (const tracker of trackers) tracker.keyDown(event.keycode)
+    if (isEscape && !escapeDown) {
+      escapeDown = true
+      if (!anyActive) safeEscape?.()
+    }
   }
   const onKeyUp = (event: UiohookKeyboardEvent): void => {
     if (options.isEventSuppressed?.()) return
-    tracker.keyUp(event.keycode)
+    if (event.keycode === escapeCode) escapeDown = false
+    for (const tracker of trackers) tracker.keyUp(event.keycode)
   }
   const onMouseDown = callbacks.onMouseDown
     ? (event: UiohookMouseEvent): void => {
