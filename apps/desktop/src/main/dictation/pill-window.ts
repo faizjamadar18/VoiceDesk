@@ -152,6 +152,7 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
     })
     win.webContents.on('render-process-gone', (...args: unknown[]) => {
       this.ready = false
+      this.clearInteraction()
       const details = args[1] as { reason?: unknown } | undefined
       console.error(`[pill] render-process-gone reason=${String(details?.reason ?? 'unknown')}`)
     })
@@ -174,6 +175,7 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
     })
     win.on('closed', () => {
       this.disposed = true
+      this.stopInteractionPolling()
     })
   }
 
