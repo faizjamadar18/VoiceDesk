@@ -825,6 +825,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   }
 
   const wrapperStyle: React.CSSProperties = {
+    position: 'relative',
     opacity: isVisible ? 1 : 0,
     transform: isVisible ? 'scale(1)' : 'scale(0.8)',
     transformOrigin: 'center center',
@@ -849,7 +850,93 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       'width 0.15s ease, height 0.15s ease, background-color 0.15s ease, border-radius 0.15s ease, box-shadow 0.15s ease'
   }
 
+  const handleHandsFreeCancel = (): void => {
+    window.kestrel?.cancelPillHandsFree?.()
+  }
+
+  const handleHandsFreeStop = (): void => {
+    window.kestrel?.stopPillHandsFree?.()
+  }
+
+  const finishHotkeyTokens = acceleratorToDisplayKeys(primaryHotkey)
+
+  const renderTooltip = (): React.JSX.Element | null => {
+    if (!isHandsFree || hoveredControl === null) return null
+
+    const alignStyle: React.CSSProperties =
+      hoveredControl === 'cancel'
+        ? { position: 'absolute', bottom: 'calc(100% + 14px)', left: 0 }
+        : { position: 'absolute', bottom: 'calc(100% + 14px)', right: 0 }
+
+    return (
+      <div role="tooltip" style={{ ...PILL_TOOLTIP_SURFACE_STYLE, ...alignStyle }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', lineHeight: 1 }}>
+          <span>{hoveredControl === 'cancel' ? 'Cancel' : 'Finish & paste'}</span>
+          {hoveredControl === 'cancel'
+            ? renderInlineKeyCaps(['esc'], 'pill-cancel-tooltip')
+            : finishHotkeyTokens.length > 0 &&
+              renderInlineKeyCaps(finishHotkeyTokens, 'pill-finish-tooltip', { joinWithPlus: true })}
+        </div>
+      </div>
+    )
+  }
+
   const renderContent = (): React.JSX.Element | null => {
+    if (state.mode === 'recording' && isHandsFree) {
+      return (
+        <PillContentBlurSwap swapKey="recording-hands-free" animate={false}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '100%',
+              height: '100%',
+              gap: '4px',
+              padding: '0 6px'
+            }}
+          >
+            <PillControlButton
+              ariaLabel="Cancel"
+              onClick={handleHandsFreeCancel}
+              onHoverChange={(active) =>
+                setHoveredControl((current) => (active ? 'cancel' : current === 'cancel' ? null : current))
+              }
+            >
+              {() => (
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M6 6L18 18M6 18L18 6"
+                    stroke="white"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              )}
+            </PillControlButton>
+            <AudioBars
+              volumeHistory={volumeHistory}
+              barColor="#ffffff"
+              barCount={7}
+              direction="right-to-left"
+              maxBarHeight={18}
+              barWidth={2.5}
+              barGap={1.5}
+              marginLeft={0}
+              marginRight={0}
+            />
+            <HandsFreeLockSubmitButton
+              ariaLabel="Finish & paste"
+              onClick={handleHandsFreeStop}
+              onHoverChange={(active) =>
+                setHoveredControl((current) => (active ? 'finish' : current === 'finish' ? null : current))
+              }
+            />
+          </div>
+        </PillContentBlurSwap>
+      )
+    }
+
     if (state.mode === 'recording') {
       return (
         <PillContentBlurSwap swapKey="recording" animate={false}>
