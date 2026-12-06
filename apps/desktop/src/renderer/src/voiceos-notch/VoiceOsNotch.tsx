@@ -366,8 +366,12 @@ export function VoiceOsNotch({
     const node = expandedBodyContentRef.current;
     if (!node) return;
     const measure = (): void => {
+      const measuredHeight =
+        typeof node.offsetHeight === "number" && Number.isFinite(node.offsetHeight)
+          ? node.offsetHeight
+          : 0;
       setExpandedContentHeight(
-        node.offsetHeight +
+        measuredHeight +
           EXPANDED_SURFACE_CONTENT_TOP_INSET_PX +
           EXPANDED_SURFACE_CONTENT_BOTTOM_INSET_PX
       );
@@ -540,11 +544,59 @@ export function VoiceOsNotch({
                   </span>
                 </button>
               )}
+              {!showCancel && isListening && handsFree && (
+                <button
+                  type="button"
+                  className="agent-notch-hands-free-cancel group/recording-cancel"
+                  aria-label="Cancel hands-free recording"
+                  title="Cancel hands-free recording"
+                  data-agent-notch-skip-focus
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onCancelHandsFree?.();
+                  }}
+                >
+                  <svg
+                    className="agent-notch-hands-free-cancel-lock"
+                    width="14"
+                    height="18"
+                    viewBox="0 0 14 18"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <rect x="1" y="7.5" width="12" height="9.5" rx="2" fill="#ffffff" />
+                    <path
+                      d="M3.5 7.5V5a3.5 3.5 0 0 1 7 0v2.5"
+                      stroke="#ffffff"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="7" cy="11.6" r="1.5" fill="#1c1c1e" />
+                    <rect x="6.25" y="11.6" width="1.5" height="3" rx="0.75" fill="#1c1c1e" />
+                  </svg>
+                  <svg
+                    className="agent-notch-hands-free-cancel-close"
+                    width="14"
+                    height="18"
+                    viewBox="0 0 14 18"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="m3 5 8 8M11 5l-8 8"
+                      stroke="white"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+              )}
               {!isExpanded && bandAccessory && (
                 <div
                   style={{
                     position: "absolute",
-                    right: 0,
+                    right: isListening && handsFree ? 26 : 0,
                     top: "50%",
                     transform: "translateY(-50%)",
                     display: "flex",
