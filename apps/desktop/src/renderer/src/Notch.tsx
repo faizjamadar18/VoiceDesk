@@ -916,27 +916,28 @@ export default function Notch(): JSX.Element {
       setRemainingSeconds(null)
     }
 
-    const startCountdown = (): void => {
-      clearCountdown()
-      const deadline = Date.now() + NOTCH_RECORDING_CAP_SECONDS * 1000
-      const tick = (): void => {
-        const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
-        if (remaining <= NOTCH_WARNING_THRESHOLD_SECONDS) {
-          setRemainingSeconds(remaining)
-          if (remaining > 0 && !warningPlayedRef.current) {
-            warningPlayedRef.current = true
-            playSound('alert')
-          }
-        } else {
-          setRemainingSeconds(null)
-        }
-        if (remaining <= 0 && countdownRef.current !== null) {
-          clearInterval(countdownRef.current)
-          countdownRef.current = null
-        }
+    const startTimeLimitCountdown = (initialRemainingSeconds: number): void => {
+      const clamped = Math.max(0, Math.ceil(initialRemainingSeconds))
+      if (clamped <= 0) {
+        clearCountdown()
+        return
       }
-      tick()
-      countdownRef.current = setInterval(tick, 1000)
+      const alreadyWarned = warningPlayedRef.current
+      clearCountdown()
+      warningPlayedRef.current = true
+      if (!alreadyWarned) {
+        playSound('alert')
+      }
+      const deadline = Date.now() + clamped * 1000
+      setRemainingSeconds(clamped)
+      countdownRef.current = setInterval(() => {
+        const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+        if (remaining <= 0) {
+          clearCountdown()
+          return
+        }
+        setRemainingSeconds(remaining)
+      }, 1000)
     }
 
     const resetContent = (): void => {
@@ -954,12 +955,12 @@ export default function Notch(): JSX.Element {
       respondedPlanIdRef.current = null
     }
 
-    const stopCaptureResources = (): void => {
+    const stopCaptureResources = (options?: { skipSound?: boolean }): void => {
       sessionRef.current = null
       audioLevelRef.current = 0
       agcRef.current.reset()
       clearCountdown()
-      endSoundGate()
+      endSoundGate(options?.skipSound ?? false)
 
       if (processorRef.current) {
         processorRef.current.onaudioprocess = null
