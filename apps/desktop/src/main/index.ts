@@ -2001,8 +2001,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', () => {
     getActiveWindowService().stop()
     stopKeyHook()
-    pushToTalk?.dispose()
-    dictationPushToTalk?.dispose()
+    shortcutEngine?.reset()
+    shortcutEngine = null
     globalShortcut.unregisterAll()
 
     screenService?.dispose()
