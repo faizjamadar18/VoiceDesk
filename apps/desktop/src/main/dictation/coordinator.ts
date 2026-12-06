@@ -281,6 +281,7 @@ export class DictationCoordinator {
    * back to idle so the next hold is not dead.
    */
   private releaseFailure(error: Error): void {
+    this.handsFree = false
     this.windowContextConsumed = true
     this.pillController?.showError(error.message)
     this.session.dispatch({ type: 'failure', error: error.message })
@@ -292,6 +293,8 @@ export class DictationCoordinator {
   async stop(): Promise<string | null> {
     if (this.session.state !== 'recording') return null
 
+    const generation = this.sessionGeneration
+    this.handsFree = false
     this.session.dispatch({ type: 'stop' })
     this.onStateChange?.(this.session.state)
     this.pillController?.startTranscribing()
