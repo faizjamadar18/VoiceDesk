@@ -139,7 +139,7 @@ export class NotchWindowPresenter implements NotchPresenter {
   handleReady(): void {
     this.ready = true
     if (this.pendingStart !== null) {
-      this.send(IPC.notchStart, { sessionId: this.pendingStart })
+      this.send(IPC.notchStart, this.pendingStart)
       this.pendingStart = null
     }
     if (this.lastState) this.send(IPC.notchState, this.lastState)
@@ -309,25 +309,37 @@ export class NotchWindowPresenter implements NotchPresenter {
     }
   }
 
-  startSession(sessionId: number): void {
+  startSession(
+    sessionId: number,
+    options?: { handsFree?: boolean; skipSound?: boolean }
+  ): void {
     this.lastState = null
     this.inputEnabled = false
     this.speechActive = false
     this.contentHeight = NOTCH_HEIGHT
     this.clearInteraction()
     this.applyBounds()
-    this.pendingStart = sessionId
+    const payload: NotchStartPayload = {
+      sessionId,
+      ...(options?.handsFree !== undefined ? { handsFree: options.handsFree } : {}),
+      ...(options?.skipSound !== undefined ? { skipSound: options.skipSound } : {})
+    }
+    this.pendingStart = payload
     if (this.ready) {
-      this.send(IPC.notchStart, { sessionId })
+      this.send(IPC.notchStart, payload)
       this.pendingStart = null
     }
   }
 
-  stopSession(): void {
-    this.send(IPC.notchStop)
+  stopSession(options?: NotchStopPayload): void {
+    if (options && (options.handsFree !== undefined || options.skipSound !== undefined)) {
+      this.send(IPC.notchStop, options)
+    } else {
+      this.send(IPC.notchStop)
+    }
   }
 
-  cancelSession(): void {
+  cancelSession(options?: NotchCancelPayload): void {
     this.lastState = null
     this.inputEnabled = false
     this.speechActive = false
