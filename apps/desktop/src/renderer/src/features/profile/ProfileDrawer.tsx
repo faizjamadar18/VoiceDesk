@@ -53,69 +53,120 @@ export function ProfileDrawer({
   return (
     <div
       ref={popoverRef}
-      className="profile-drawer-menu"
       role="menu"
       aria-label="Account options"
+      className="absolute bottom-full left-0 right-0 mb-2 z-[9999]"
       style={{
+        // Collapsed sidebar is too narrow for a usable menu; let the popup
+        // outgrow the trigger to the right in that case only.
         minWidth: isCollapsed ? '192px' : undefined,
+        opacity: 1,
+        transform: 'translateY(0) scale(1)',
+        pointerEvents: 'auto',
+        // Match the dashboard cards rather than the darker content canvas so
+        // this reads as an elevated menu in both themes.
         background: isDarkMode
-          ? 'var(--dark-dashboard-card-background, #1e1f23)'
+          ? 'var(--dark-dashboard-card-background)'
           : 'linear-gradient(165deg, rgb(252, 252, 252), rgb(248, 248, 248))',
         border: isDarkMode
           ? '1px solid rgba(255, 255, 255, 0.08)'
-          : '1px solid rgba(0, 0, 0, 0.08)',
-        boxShadow: isDarkMode
-          ? '0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05)'
-          : '0 12px 32px rgba(0, 0, 0, 0.15)'
+          : '1px solid rgba(255, 255, 255, 0.8)',
+        boxShadow: isDarkMode ? '0 4px 20px rgba(0, 0, 0, 0.5)' : '0 4px 20px rgba(0, 0, 0, 0.15)',
+        borderRadius: '12px',
+        padding: '4px',
+        transition: 'opacity 150ms ease-out, transform 150ms ease-out'
       }}
     >
-      <div className="profile-drawer-user-row">
-        <span className="profile-drawer-avatar" aria-hidden="true">
-          <span className="profile-drawer-avatar-text">{(userName || 'User').charAt(0).toUpperCase()}</span>
+      <div className="flex items-center gap-2.5 px-3 py-2">
+        <span
+          className="profile-drawer-avatar flex-shrink-0"
+          aria-hidden="true"
+          style={{ width: '24px', height: '24px' }}
+        >
+          <span className="profile-drawer-avatar-text">
+            {(userName || 'User').charAt(0).toUpperCase()}
+          </span>
           <img src={lensOverlay} alt="" className="profile-drawer-avatar-lens" />
         </span>
-        <span
-          className="profile-drawer-user-name"
-          style={{
-            color: isDarkMode ? 'rgba(255, 255, 255, 0.95)' : 'rgba(0, 0, 0, 0.9)'
-          }}
+        <p
+          className="text-sm font-medium truncate"
+          style={{ color: isDarkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.6)' }}
         >
           {userName}
-        </span>
+        </p>
       </div>
 
       <div
-        className="profile-drawer-divider"
+        className="mx-2 mb-1"
         style={{
+          height: '1px',
           backgroundColor: isDarkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)'
         }}
       />
 
-      <div className="profile-drawer-actions">
+      <div className="space-y-1">
         <button
           type="button"
           role="menuitem"
-          className="profile-drawer-item"
           onClick={() => {
             onClose()
             onOpenSettings()
           }}
+          className="w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium transition-colors duration-150"
+          style={{
+            backgroundColor: 'transparent',
+            color: isDarkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.6)',
+            borderRadius: '8px'
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor = isDarkMode
+              ? 'rgba(255, 255, 255, 0.08)'
+              : 'rgba(0, 0, 0, 0.06)'
+            e.currentTarget.style.color = isDarkMode
+              ? 'rgba(255, 255, 255, 0.95)'
+              : 'rgba(0, 0, 0, 0.9)'
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = 'transparent'
+            e.currentTarget.style.color = isDarkMode
+              ? 'rgba(255, 255, 255, 0.7)'
+              : 'rgba(0, 0, 0, 0.6)'
+          }}
         >
-          <SettingsGearIcon size={16} className="profile-drawer-item-icon" />
-          <span>Settings</span>
+          <SettingsGearIcon className="w-4 h-4" />
+          Settings
         </button>
 
         <button
           type="button"
           role="menuitem"
-          className="profile-drawer-item"
           onClick={() => {
             onClose()
             onOpenHelpCenter()
           }}
+          className="w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium transition-colors duration-150"
+          style={{
+            backgroundColor: 'transparent',
+            color: isDarkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.6)',
+            borderRadius: '8px'
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor = isDarkMode
+              ? 'rgba(255, 255, 255, 0.08)'
+              : 'rgba(0, 0, 0, 0.06)'
+            e.currentTarget.style.color = isDarkMode
+              ? 'rgba(255, 255, 255, 0.95)'
+              : 'rgba(0, 0, 0, 0.9)'
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = 'transparent'
+            e.currentTarget.style.color = isDarkMode
+              ? 'rgba(255, 255, 255, 0.7)'
+              : 'rgba(0, 0, 0, 0.6)'
+          }}
         >
-          <HelpCircleIcon size={16} className="profile-drawer-item-icon" />
-          <span>Help Center</span>
+          <HelpCircleIcon className="w-4 h-4" />
+          Help Center
         </button>
       </div>
     </div>
