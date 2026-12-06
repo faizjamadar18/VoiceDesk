@@ -674,6 +674,43 @@ export function getVoiceOsNotchStyleSheet(transitionMs: number, easing: string):
         .agent-notch-request-cancel:active {
           background: rgba(255, 255, 255, 0.24);
         }
+        .agent-notch-hands-free-cancel {
+          -webkit-app-region: no-drag;
+          position: absolute;
+          inset: 0;
+          padding: 0;
+          border: 0;
+          background: transparent;
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          cursor: pointer;
+          pointer-events: auto;
+          transition: opacity 160ms ease;
+        }
+        .agent-notch-hands-free-cancel-lock {
+          opacity: 1;
+          transition: opacity 140ms ease;
+        }
+        .agent-notch-hands-free-cancel-close {
+          position: absolute;
+          right: 0;
+          opacity: 0;
+          transition: opacity 140ms ease;
+        }
+        .agent-notch-hands-free-cancel:hover .agent-notch-hands-free-cancel-lock,
+        .agent-notch-hands-free-cancel:focus-visible .agent-notch-hands-free-cancel-lock {
+          opacity: 0;
+        }
+        .agent-notch-hands-free-cancel:hover .agent-notch-hands-free-cancel-close,
+        .agent-notch-hands-free-cancel:focus-visible .agent-notch-hands-free-cancel-close {
+          opacity: 1;
+        }
+        .agent-notch-hands-free-cancel:focus-visible {
+          outline: 2px solid rgba(255, 255, 255, 0.80);
+          outline-offset: 2px;
+          border-radius: 4px;
+        }
         .agent-notch-response-minimize {
           width: auto;
           padding: 0 8px;
