@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import './login.css'
-import logoBlack from '../../assets/voiceOsLogoBlack.png'
+import voiceDeskLogo from '../../../../../../../assets/logo.svg'
 import skyClouds from '../../assets/skyClouds.webp'
 import notionIcon from '../../assets/notion.webp'
 import slackIcon from '../../assets/slack.webp'
@@ -362,14 +362,9 @@ export function AppPillAnimation(): JSX.Element {
 // --- Main LoginPage Component ---
 export function LoginPage(): JSX.Element {
   useDocumentThemeOverride('light')
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin')
-  const [email, setEmail] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const { loginWithGoogle, loginWithEmail } = useAuth()
-
-  const isValidEmail = (val: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim())
-  const emailOk = isValidEmail(email)
+  const { loginWithGoogle } = useAuth()
 
   const handleGoogleAuth = async () => {
     try {
