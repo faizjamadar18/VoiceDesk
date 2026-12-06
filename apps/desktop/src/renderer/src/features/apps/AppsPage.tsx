@@ -259,8 +259,16 @@ export function AppsPage({
       return
     }
 
+    const effectiveStatus = statusOverride ?? status
+    const effectiveReady = Boolean(effectiveStatus?.hasKey && !effectiveStatus?.error)
+    if (connected && !effectiveReady) {
+      setSelectedApp(null)
+      openComposioSetup(app ?? null)
+      return
+    }
+
     void (async () => {
-      const outcome = await runIntegrationToggle(id, connected, status, window.kestrel)
+      const outcome = await runIntegrationToggle(id, connected, effectiveStatus, window.kestrel)
       const duration = outcome.toastType === 'success' ? 3000 : 4000
       showToast(outcome.message, outcome.toastType, duration)
       if (outcome.refresh) {
@@ -269,6 +277,87 @@ export function AppsPage({
         } catch {
           // Best-effort: the push channel delivers the real status anyway.
         }
+      }
+    })()
+  }
+
+  const handleSetupSaved = (next: IntegrationsStatus, targetApp: AppItem | null): void => {
+    setStatus(next)
+    setStatusLoaded(true)
+    if (!next.hasKey || next.error) {
+      return
+    }
+    setSetupOpen(false)
+    setPendingApp(null)
+    if (targetApp) {
+      handleToggle(targetApp.id, true, next)
+      return
+    }
+    showToast('Composio connected', 'success', 2000)
+  }
+
+  const handleSetupDisconnected = (next: IntegrationsStatus): void => {
+    setStatus(next)
+    setStatusLoaded(true)
+    setSetupOpen(false)
+    setPendingApp(null)
+    showToast('Composio disconnected', 'success', 2000)
+  }
+
+  const handleToggleActionPermission = (
+    appId: string,
+    actionId: string,
+    asksFirst: boolean
+  ): void => {
+    if (!isIntegrationId(appId)) {
+      return
+    }
+    const action = findIntegrationAction(appId, actionId)
+    if (!action || !action.confirmable || action.pinned) {
+      return
+    }
+
+    const key = integrationActionPermissionKey(appId, actionId)
+    const previous = actionPermissionsRef.current
+    const hadPrevious = Object.prototype.hasOwnProperty.call(previous, key)
+    const previousValue = previous[key]
+
+    const seq = ++permissionSyncSeqRef.current
+    const optimistic = normalizeIntegrationActionPermissions({
+      ...previous,
+      [key]: asksFirst
+    })
+    actionPermissionsRef.current = optimistic
+    setActionPermissions(optimistic)
+
+    const persist = window.kestrel?.setIntegrationActionPermission
+    if (!persist) {
+      return
+    }
+
+    void (async () => {
+      try {
+        const canonical = await persist(appId, actionId, asksFirst)
+        if (canonical && permissionSyncSeqRef.current === seq) {
+          const normalized = normalizeIntegrationActionPermissions(canonical)
+          actionPermissionsRef.current = normalized
+          setActionPermissions(normalized)
+        }
+      } catch (err) {
+        setActionPermissions((current) => {
+          const reverted = { ...current }
+          if (hadPrevious) {
+            reverted[key] = previousValue
+          } else {
+            delete reverted[key]
+          }
+          const normalized = normalizeIntegrationActionPermissions(reverted)
+          actionPermissionsRef.current = normalized
+          return normalized
+        })
+        const message =
+          err instanceof Error && err.message ? err.message : PERMISSION_UPDATE_FAILED_MESSAGE
+        showToast(message, 'error', 4000)
       }
     })()
   }
