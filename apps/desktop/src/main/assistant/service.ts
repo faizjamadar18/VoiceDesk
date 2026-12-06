@@ -169,6 +169,8 @@ export interface AssistantServiceOptions {
   getMemoryContext?: () => AgentMemoryContext | null
   /** Fire-and-forget callback invoked after an Agent Mode turn completes cleanly. */
   onAgentTurnCompleted?: (turn: AgentTurnCompletedEvent) => void | Promise<void>
+  /** Optional runtime policy override determining whether a tool needs confirmation. */
+  shouldConfirmTool?: (toolName: string, defaultRequiresConfirmation: boolean) => boolean
 }
 
 export interface HealthResponse {
@@ -324,10 +326,15 @@ export class AssistantService {
   private manager: McpManager | null
   private readonly mcpConfigPath: string
   private readonly home: string
+  private readonly shouldConfirmTool?: (
+    toolName: string,
+    defaultRequiresConfirmation: boolean
+  ) => boolean
   private initialized = false
 
   constructor(options: AssistantServiceOptions = {}) {
     this.options = options
+    this.shouldConfirmTool = options.shouldConfirmTool
     this.clock = options.clock ?? (() => new Date())
     this.home = options.home ?? homedir()
     this.executor = options.actionExecutor ?? new WindowsActionExecutor()
