@@ -83,7 +83,6 @@ export function HelpCenterModal({ isOpen, onClose }: HelpCenterModalProps): JSX.
       aria-modal="true"
       aria-label="Help Center"
     >
-      {/* Dimmed Backdrop (no blur, matching VoiceOS) */}
       <div
         className="absolute inset-0 transition-all duration-300"
         style={{
@@ -94,14 +93,11 @@ export function HelpCenterModal({ isOpen, onClose }: HelpCenterModalProps): JSX.
         onClick={onClose}
       />
 
-      {/* Modal Panel */}
       <div
-        className={`help-center-modal relative z-[110] mx-4 flex min-h-0 w-full max-w-md flex-col overflow-hidden transition-all duration-300 ease-out ${themeClass}`}
+        className="relative z-[110] mx-4 flex min-h-0 w-full max-w-md flex-col overflow-hidden transition-all duration-300 ease-out"
         style={{
           backgroundColor: isDarkMode ? 'var(--dark-modal-background)' : '#f3f3f3',
-          border: isDarkMode
-            ? '1px solid var(--dark-modal-border)'
-            : '1px solid rgba(0, 0, 0, 0.08)',
+          border: isDarkMode ? '1px solid var(--dark-modal-border)' : '1px solid rgba(0, 0, 0, 0.08)',
           borderRadius: '20px',
           boxShadow: isDarkMode
             ? 'var(--dark-modal-shadow)'
