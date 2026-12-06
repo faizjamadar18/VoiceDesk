@@ -248,20 +248,27 @@ export function AppDetailModal({
               <p className="app-detail-desc">{app.description}</p>
 
               {(!app.connected || app.soon) && (
-                <div className="app-detail-connect-row">
-                  <button
-                    type="button"
-                    disabled={Boolean(app.soon)}
-                    title={app.soon ? 'Coming soon' : undefined}
-                    onClick={() => {
-                      if (app.soon) return
-                      onToggleConnect?.(app.id, true)
-                    }}
-                    className="app-detail-connect-btn"
-                  >
-                    Connect
-                  </button>
-                </div>
+                <>
+                  <div className="app-detail-connect-row">
+                    <button
+                      type="button"
+                      disabled={Boolean(app.soon)}
+                      title={app.soon ? 'Coming soon' : undefined}
+                      onClick={() => {
+                        if (app.soon) return
+                        onToggleConnect?.(app.id, true)
+                      }}
+                      className="app-detail-connect-btn"
+                    >
+                      Connect
+                    </button>
+                  </div>
+                  {requiresSetup && !app.soon && (
+                    <p className="app-detail-setup-note">
+                      Requires a free Composio API key — click Connect to set up.
+                    </p>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -290,7 +297,10 @@ export function AppDetailModal({
               <div className="app-actions-card">
                 {actions.map((action) => {
                   const isConfirmable = Boolean(action.confirmable)
-                  const asksFirst = permissions[action.id] ?? action.asksFirst ?? true
+                  const isPinned = Boolean(action.pinned)
+                  const asksFirst = isPinned
+                    ? true
+                    : (permissions[action.id] ?? action.asksFirst ?? true)
 
                   return (
                     <div key={action.id} className="app-action-row">
