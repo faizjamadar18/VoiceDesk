@@ -902,6 +902,7 @@ export interface KestrelSettings {
   speech: SpeechSettings
   languageModel: LanguageModelSettings
   agentMemory: AgentMemorySettings
+  integrationActionPermissions?: Record<string, boolean>
 }
 
 
@@ -919,6 +920,7 @@ export const IPC = {
   getSettings: 'kestrel:get-settings',
   saveSettings: 'kestrel:save-settings',
   settingsChanged: 'kestrel:settings-changed',
+  shortcutCapture: 'kestrel:shortcut-capture',
   getSystemTheme: 'kestrel:get-system-theme',
   systemThemeChanged: 'kestrel:system-theme-changed',
   getDictationState: 'kestrel:get-dictation-state',
