@@ -1079,3 +1079,14 @@ button.jsx-2ae46a08699e61e9{-webkit-tap-highlight-color:transparent;border:none!
 .glassmorphic-button.is-status:hover span::after {
   background-position: 0;
 }
+
+/* Hero headline: larger on phones/tablets, original desktop scale. */
+.hero-title {
+  font-size: clamp(2.5rem, 11.5vw, 5rem);
+}
+
+@media (min-width: 1024px) {
+  .hero-title {
+    font-size: clamp(2.1rem, 10.2vw, 4.75rem);
+  }
+}
