@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,7 +11,7 @@ import {
   ComposioIntegration,
   DEFAULT_CALLBACK_URL
 } from './integration'
-import { ComposioKeyStore } from './key'
+import { ComposioKeyStore, accountScopedFilePath } from './key'
 import { COMPOSIO_PROVIDERS } from './providers'
 import type {
   ComposioProviderSpec,
