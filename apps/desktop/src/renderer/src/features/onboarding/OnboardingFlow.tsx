@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import type { OnboardingStep, OnboardingFlowProps } from './types'
 import { OnboardingProgress } from './OnboardingProgress'
 import { Screen1Permissions } from './Screen1Permissions'
+import { Screen2LocalModel } from './Screen2LocalModel'
 import { Screen2AgentKeyTester } from './Screen2AgentKeyTester'
 import { Screen3DictationIntro } from './Screen3DictationIntro'
 import { Screen4DictationKeyTester } from './Screen4DictationKeyTester'
@@ -14,26 +15,35 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
   useDocumentThemeOverride('light')
   const [currentStep, setCurrentStep] = useState<OnboardingStep>(1)
   const [screenPermissionGranted, setScreenPermissionGranted] = useState(false)
-  const [isMuted, setIsMuted] = useState(false)
+  const modelBackHandlerRef = useRef<(() => boolean) | null>(null)
   const { signOut, user } = useAuth()
+  const handleGrantScreenPermission = useCallback(() => {
+    setScreenPermissionGranted(true)
+  }, [])
 
   // Calculate progress
   // Step 1: 15% before screen permission, 25% after
-  // Step 2: 50%
-  // Step 3: 75%
-  // Step 4: 100%
+  // Step 2: 40% local AI model
+  // Step 3: 60% agent key tester
+  // Step 4: 80% dictation intro
+  // Step 5: 100% dictation key tester
   let progress = 15
   if (currentStep === 1) {
     progress = screenPermissionGranted ? 25 : 15
   } else if (currentStep === 2) {
-    progress = 50
+    progress = 40
   } else if (currentStep === 3) {
-    progress = 75
+    progress = 60
   } else if (currentStep === 4) {
+    progress = 80
+  } else if (currentStep === 5) {
     progress = 100
   }
 
   const handleBack = (): void => {
+    if (currentStep === 2 && modelBackHandlerRef.current?.()) {
+      return
+    }
     if (currentStep > 1) {
       setCurrentStep((prev) => (prev - 1) as OnboardingStep)
     }
