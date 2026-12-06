@@ -317,6 +317,7 @@ function syncSettingsFromStore(): void {
   if (settingsStore) {
     settings = settingsStore.load()
   }
+  syncShortcutEngineConfig()
   syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
   if (effectiveAsrMode() !== 'fake') {
     asrReady = speechService?.isReady() ?? false
@@ -344,6 +345,7 @@ function applyAccountScope(accountId: string | null): void {
   composioKeyStore?.setAccountId(accountId)
 
   settings = settingsStore ? settingsStore.load() : { ...DEFAULT_SETTINGS }
+  syncShortcutEngineConfig()
   syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
   broadcastSettings()
   broadcastSystemTheme()
