@@ -678,6 +678,15 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
           const volume = agcRef.current.normalizeVolume(rms)
           pushVolume(volume)
 
+          if (!micAudioSentRef.current) {
+            micAudioSentRef.current = true
+            const gate = reduceSoundGate(soundGateRef.current, { type: 'mic-audio' })
+            soundGateRef.current = gate.state
+            if (gate.play === 'toggleOn') {
+              playSound('toggleOn')
+            }
+          }
+
           window.kestrel?.sendNotchAudio?.(new Float32Array(channel), context.sampleRate)
         }
 
@@ -731,13 +740,77 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   }, [])
 
   const isVisible = state.mode !== 'idle'
+  const isHandsFree = state.mode === 'recording' && Boolean(state.handsFree)
   const hasAppIcon = Boolean(state.targetApp?.icon)
+  const showTimeLimitPopup =
+    state.mode === 'recording' && timeLimitCountdown !== null && timeLimitCountdown > 0
+  const hasVisiblePopup = Boolean(
+    (handsFreeHint !== null && !isHandsFree) ||
+      spaceHandsFreeHint !== null ||
+      showTimeLimitPopup ||
+      showAutoEnded
+  )
+
+  useLayoutEffect(() => {
+    const kestrel = window.kestrel
+    if (!kestrel?.setPillRegion) return
+
+    const syncRegion = (): void => {
+      if (!isHandsFree) {
+        if (lastReportedRegionRef.current !== null) {
+          lastReportedRegionRef.current = null
+          kestrel.setPillRegion?.(null)
+        }
+        return
+      }
+
+      const nextRegion = measureInteractiveRegion([
+        pillBoxRef.current,
+        hasVisiblePopup ? popupStackRef.current : null
+      ])
+      const key = nextRegion
+        ? `${nextRegion.left},${nextRegion.top},${nextRegion.width},${nextRegion.height}`
+        : null
+      if (key !== lastReportedRegionRef.current) {
+        lastReportedRegionRef.current = key
+        kestrel.setPillRegion?.(nextRegion)
+      }
+    }
+
+    syncRegion()
+
+    if (typeof ResizeObserver === 'undefined') {
+      return
+    }
+    const observer = new ResizeObserver(() => {
+      syncRegion()
+    })
+    if (pillBoxRef.current) observer.observe(pillBoxRef.current)
+    if (hasVisiblePopup && popupStackRef.current) observer.observe(popupStackRef.current)
+
+    return () => {
+      observer.disconnect()
+    }
+  }, [isHandsFree, hasVisiblePopup, hoveredControl])
+
+  useEffect(() => {
+    return () => {
+      if (lastReportedRegionRef.current !== null && lastReportedRegionRef.current !== undefined) {
+        lastReportedRegionRef.current = null
+        window.kestrel?.setPillRegion?.(null)
+      }
+    }
+  }, [])
 
   let width: number
   let height: number = DICTATION_PILL_HEIGHT
 
   if (state.mode === 'recording') {
-    width = hasAppIcon ? DICTATION_BAR_WIDTH : DICTATION_BAR_NO_ICON_WIDTH
+    width = isHandsFree
+      ? DICTATION_HANDS_FREE_WIDTH
+      : hasAppIcon
+        ? DICTATION_BAR_WIDTH
+        : DICTATION_BAR_NO_ICON_WIDTH
     height = DICTATION_PILL_HEIGHT
   } else if (state.mode === 'transcribing' || state.mode === 'success') {
     width = PROCESSING_CIRCLE_SIZE
