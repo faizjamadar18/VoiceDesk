@@ -1,38 +1,240 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { JSX } from 'react'
-import { AppleSwitch } from '../agent/AppleSwitch'
+import {
+  DEFAULT_DICTATION_HOTKEY,
+  DEFAULT_HANDS_FREE_HOTKEY,
+  DEFAULT_HOTKEY,
+  type KestrelRuntimeState,
+  type KestrelSettings
+} from '../../../../shared/types'
 import { Card } from './Card'
-import { KeyTile } from './KeyTile'
+import { HandsFreeShortcutOptions } from './HandsFreeShortcutOptions'
+import { KeyboardKey } from './KeyTile'
+import { SingleShortcutModal } from './SingleShortcutModal'
+import { ToggleSwitch } from './ToggleSwitch'
+import { TriggerKeyModal } from './TriggerKeyModal'
+import {
+  type ShortcutMode,
+  acceleratorToDisplayKeys,
+  detectShortcutPlatform,
+  ipcErrorMessage,
+  validateHandsFreeKeys
+} from './shortcut-keys'
 import {
   AISparkleIcon,
-  ClipboardPasteIcon,
   CloseIcon,
   EyeOffIcon,
-  GlobeIcon,
   HandIcon,
   LogInIcon,
   MicIcon,
-  MinusIcon,
   SideNotchIcon,
-  SparklesIcon,
-  Volume2Icon,
-  VolumeXIcon
+  TopNotchIcon,
+  Volume2Icon
 } from './icons'
+
+function ChevronsUpDownIcon({ className }: { className?: string }): JSX.Element {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m7 15 5 5 5-5" />
+      <path d="m7 9 5-5 5 5" />
+    </svg>
+  )
+}
+
+function ShortcutKeyGroup({
+  keys,
+  isDarkMode
+}: {
+  keys: string[]
+  isDarkMode: boolean
+}): JSX.Element {
+  return (
+    <div className="flex items-center gap-2">
+      {keys.map((key, index) => (
+        <KeyboardKey
+          key={`${key}-${index}`}
+          keyboardKey={key}
+          isDarkMode={isDarkMode}
+          style={{ width: '35px', height: '35px' }}
+        />
+      ))}
+    </div>
+  )
+}
+
+/**
+ * VoiceOS renders each row's alternate shortcut set separated by a small "or".
+ * Rows with a single shortcut omit the separator; rows with multiple shortcuts
+ * render "or" between each key group.
+ */
+function ShortcutOptions({
+  shortcuts,
+  isDarkMode
+}: {
+  shortcuts: string[][]
+  isDarkMode: boolean
+}): JSX.Element {
+  return (
+    <div className="flex items-center gap-2">
+      {shortcuts.map((keys, shortcutIndex) => (
+        <div key={shortcutIndex} className="flex items-center gap-2">
+          {shortcutIndex > 0 && (
+            <span
+              className={`text-[10px] font-medium ${
+                isDarkMode ? 'text-gray-500' : 'text-gray-400'
+              }`}
+            >
+              or
+            </span>
+          )}
+          <ShortcutKeyGroup keys={keys} isDarkMode={isDarkMode} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function resolveHotkeyList(list: unknown, fallback: unknown): string[] | null {
+  if (Array.isArray(list)) {
+    const valid = list.filter(
+      (value): value is string => typeof value === 'string' && value.trim().length > 0
+    )
+    if (valid.length > 0) return valid
+  }
+  if (typeof fallback === 'string' && fallback.trim().length > 0) {
+    return [fallback]
+  }
+  return null
+}
 
 export function GeneralSettingsTab({
   isDarkMode = true
 }: {
   isDarkMode?: boolean
 }): JSX.Element {
+  const platform = useMemo(() => detectShortcutPlatform(), [])
+
   // Shortcut states
-  const [dictationDoubleTap, setDictationDoubleTap] = useState(false)
-  const [agentDoubleTap, setAgentDoubleTap] = useState(false)
+  const [dictationDoubleTapEnabled, setDictationDoubleTapEnabled] = useState(true)
+  const [agentDoubleTapEnabled, setAgentDoubleTapEnabled] = useState(true)
+  const [agentHotkeys, setAgentHotkeys] = useState<string[]>([DEFAULT_HOTKEY])
+  const [dictationHotkeys, setDictationHotkeys] = useState<string[]>([DEFAULT_DICTATION_HOTKEY])
+  const [handsFreeHotkey, setHandsFreeHotkey] = useState<string>(DEFAULT_HANDS_FREE_HOTKEY)
+  const [handsFreeHotkeyError, setHandsFreeHotkeyError] = useState<string | null>(null)
+  const [triggerKeyModalMode, setTriggerKeyModalMode] = useState<ShortcutMode | null>(null)
+  const [singleShortcutModal, setSingleShortcutModal] = useState<'hands-free' | null>(null)
+
+  const applySettings = (next: Partial<KestrelSettings> | null | undefined): void => {
+    if (!next) return
+    const nextAgent = resolveHotkeyList(next.agentHotkeys, next.hotkey)
+    if (nextAgent) {
+      setAgentHotkeys(nextAgent)
+    }
+    const nextDictation = resolveHotkeyList(next.dictationHotkeys, next.dictationHotkey)
+    if (nextDictation) {
+      setDictationHotkeys(nextDictation)
+    }
+    if (typeof next.handsFreeHotkey === 'string' && next.handsFreeHotkey.trim().length > 0) {
+      setHandsFreeHotkey(next.handsFreeHotkey)
+    }
+    if (typeof next.dictationDoubleTapEnabled === 'boolean') {
+      setDictationDoubleTapEnabled(next.dictationDoubleTapEnabled)
+    }
+    if (typeof next.agentDoubleTapEnabled === 'boolean') {
+      setAgentDoubleTapEnabled(next.agentDoubleTapEnabled)
+    }
+  }
+
+  const applyRuntimeState = (next: Partial<KestrelRuntimeState> | null | undefined): void => {
+    if (!next) return
+    if ('handsFreeHotkeyError' in next) {
+      setHandsFreeHotkeyError(next.handsFreeHotkeyError ?? null)
+    }
+  }
+
+  // Reflect the shortcuts and registration state the main process actually holds.
+  useEffect(() => {
+    let active = true
+    const apply = (next: Partial<KestrelSettings> | null | undefined): void => {
+      if (active) applySettings(next)
+    }
+    const applyState = (next: Partial<KestrelRuntimeState> | null | undefined): void => {
+      if (active) applyRuntimeState(next)
+    }
+    void Promise.resolve(window.kestrel?.getSettings?.())
+      .then(apply)
+      .catch(() => undefined)
+    void Promise.resolve(window.kestrel?.getState?.())
+      .then(applyState)
+      .catch(() => undefined)
+    const unsubscribeSettings = window.kestrel?.onSettingsChanged?.(apply)
+    const unsubscribeState = window.kestrel?.onState?.(applyState)
+    return () => {
+      active = false
+      unsubscribeSettings?.()
+      unsubscribeState?.()
+    }
+  }, [])
+
+  const saveShortcut = async (patch: Partial<KestrelSettings>): Promise<void> => {
+    const save = window.kestrel?.saveSettings
+    if (!save) throw new Error('Settings are not available.')
+    const result = await save(patch)
+    applySettings(result.settings)
+    applyRuntimeState(result.state)
+  }
+
+  const handleDoubleTapToggle = async (
+    key: 'dictationDoubleTapEnabled' | 'agentDoubleTapEnabled',
+    enabled: boolean
+  ): Promise<void> => {
+    const previous = key === 'dictationDoubleTapEnabled' ? dictationDoubleTapEnabled : agentDoubleTapEnabled
+    const setter =
+      key === 'dictationDoubleTapEnabled' ? setDictationDoubleTapEnabled : setAgentDoubleTapEnabled
+    setter(enabled)
+    const save = window.kestrel?.saveSettings
+    if (!save) return
+    try {
+      const result = await save({ [key]: enabled })
+      applySettings(result.settings)
+      applyRuntimeState(result.state)
+    } catch {
+      setter(previous)
+    }
+  }
+
+  const handleSaveHandsFreeKeys = async (
+    keys: string[]
+  ): Promise<{ success: boolean; errorMessage?: string }> => {
+    const validation = validateHandsFreeKeys(keys, {
+      agentHotkeys,
+      dictationHotkeys,
+      platform
+    })
+    if (!validation.ok) {
+      return { success: false, errorMessage: validation.error }
+    }
+    try {
+      await saveShortcut({ handsFreeHotkey: validation.accelerator })
+      return { success: true }
+    } catch (saveError) {
+      return { success: false, errorMessage: ipcErrorMessage(saveError) }
+    }
+  }
 
   // General options
   const [launchAtLogin, setLaunchAtLogin] = useState(true)
   const [startInBackground, setStartInBackground] = useState(false)
   const [closeToTray, setCloseToTray] = useState(true)
-  const [contextAwareness, setContextAwareness] = useState(true)
 
   // Visibility options
   const [dictationPill, setDictationPill] = useState(false)
@@ -41,31 +243,57 @@ export function GeneralSettingsTab({
 
   // Audio options
   const [selectedMic, setSelectedMic] = useState('Auto select')
+  const [micDropdownOpen, setMicDropdownOpen] = useState(false)
   const [interactionSounds, setInteractionSounds] = useState(true)
   const [muteWhenDictating, setMuteWhenDictating] = useState(true)
 
+  const microphoneOptions = ['Auto select', 'Default - Microphone Array']
+
+  const iconColor = isDarkMode ? 'text-gray-300' : 'text-gray-600'
+  const titleColor = isDarkMode ? 'text-gray-100' : 'text-gray-900'
+  const descColor = isDarkMode ? 'text-gray-400' : 'text-gray-500'
+  const sectionTitleColor = isDarkMode ? 'text-gray-100' : 'text-gray-900'
+
+  const changeButtonClasses = `px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs font-medium transition-all duration-200 focus:outline-none ${
+    isDarkMode
+      ? 'text-gray-200 border border-white/[0.04] bg-clip-padding bg-gradient-to-b from-white/[0.08] to-white/[0.01] hover:text-white hover:border-white/[0.08]'
+      : 'text-gray-700 border border-black/[0.04] bg-clip-padding bg-gradient-to-b from-white to-black/[0.02] hover:text-gray-900 hover:border-black/[0.08]'
+  }`
+
   return (
-    <div className="voiceos-tab-content space-y-8">
+    <div className="space-y-6">
       {/* 1. Shortcuts Section */}
-      <div className="voiceos-settings-section">
-        <h3 className="voiceos-section-header">Shortcuts</h3>
+      <div className="mb-8">
+        <h3
+          className={`text-xl font-bold mb-4 ${sectionTitleColor}`}
+          style={{ letterSpacing: '-0.01em' }}
+        >
+          Shortcuts
+        </h3>
 
         {/* Card 1: Agent Mode */}
         <Card isDarkMode={isDarkMode} className="p-5">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <AISparkleIcon size={20} className="text-gray-300" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <AISparkleIcon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Agent Mode</h3>
-                <p className="voiceos-row-desc">Ask AI to do things in Slack, Gmail, and more</p>
+                <h3 className={`text-sm font-medium ${titleColor}`}>Agent Mode</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
+                  Ask AI to do things in Slack, Gmail, and more
+                </p>
               </div>
             </div>
-            <div className="voiceos-setting-controls">
-              <div className="settings-keys-group">
-                <KeyTile label="Alt" sublabel="alt" />
-                <KeyTile label="Ctrl" sublabel="control" />
-              </div>
-              <button type="button" className="voiceos-change-btn">
+            <div className="flex items-center gap-2.5">
+              <ShortcutOptions
+                shortcuts={agentHotkeys.map(acceleratorToDisplayKeys)}
+                isDarkMode={isDarkMode}
+              />
+              <button
+                type="button"
+                onClick={() => setTriggerKeyModalMode('agent')}
+                aria-label="Change: Agent Mode"
+                className={changeButtonClasses}
+              >
                 Change
               </button>
             </div>
