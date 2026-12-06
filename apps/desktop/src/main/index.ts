@@ -1060,15 +1060,95 @@ function getSlackCallTool(): CallTool | null {
   }
 }
 
+async function showMicrophoneAccessDeniedDialog(): Promise<void> {
+  const windows = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed())
+  const parent = windows.find((win) => win.isVisible()) ?? windows[0]
+  const options = {
+    type: 'warning' as const,
+    title: 'Microphone access is off',
+    message: "VoiceDesk can't access your microphone",
+    detail:
+      'Turn on "Let desktop apps access your microphone" in Windows Settings, then try again.',
+    buttons: ['Open Microphone Settings', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true
+  }
+  const { response } = parent
+    ? await dialog.showMessageBox(parent, options)
+    : await dialog.showMessageBox(options)
+  if (response === 0) {
+    await shell.openExternal('ms-settings:privacy-microphone')
+  }
+}
+
+/**
+ * Pause or resume the global shortcut layer while the settings recorder is
+ * open. Electron's `globalShortcut` consumes its chords before the focused
+ * window sees them, so they are released during capture and restored after.
+ */
+function setShortcutCapture(enabled: boolean): void {
+  if (shortcutCaptureEnabled === enabled) return
+  shortcutCaptureEnabled = enabled
+
+  if (enabled) {
+    for (const hotkey of resolveAgentHotkeys(settings)) safeUnregisterChord(hotkey)
+    for (const hotkey of resolveDictationHotkeys(settings)) safeUnregisterChord(hotkey)
+    const handsFreeHotkey = resolveHandsFreeHotkey(settings)
+    if (handsFreeHotkey) safeUnregisterChord(handsFreeHotkey)
+    // Drop any in-flight trigger state so releasing the keys in the recorder cannot
+    // finish a dictation or agent turn that started before the editor opened.
+    shortcutEngine?.setEnabled(false)
+    return
+  }
+
+  const restored = restoreShortcutsAfterCapture(
+    {
+      agentHotkeys: resolveAgentHotkeys(settings),
+      dictationHotkeys: resolveDictationHotkeys(settings),
+      handsFreeHotkey: resolveHandsFreeHotkey(settings)
+    },
+    shortcutRegistry
+  )
+  hotkeyRegistered = restored.hotkeyRegistered
+  hotkeyError = restored.hotkeyError
+  handsFreeHotkeyRegistered = restored.handsFreeHotkeyRegistered ?? false
+  handsFreeHotkeyError = restored.handsFreeHotkeyError ?? null
+  if (restored.failedDictationHotkeys.length > 0) {
+    console.warn(
+      `[dictation-hotkey] could not restore ${restored.failedDictationHotkeys.join(', ')} after shortcut capture`
+    )
+  }
+
+  shortcutEngine?.setEnabled(true)
+  syncShortcutEngineConfig()
+  broadcastState()
+}
+
 function registerIpc(): void {
+  const permissionService = createSystemPermissionService({
+    platform: process.platform,
+    getMediaAccessStatus: (kind) => systemPreferences.getMediaAccessStatus(kind),
+    isTrustedAccessibilityClient: (prompt) =>
+      systemPreferences.isTrustedAccessibilityClient(prompt),
+    askForMediaAccess: (kind) => systemPreferences.askForMediaAccess(kind),
+    openExternal: (url) => shell.openExternal(url),
+    captureScreen: canCaptureScreen,
+    showMicrophoneDeniedDialog: showMicrophoneAccessDeniedDialog
+  })
+  registerSystemPermissionIpc(ipcMain, permissionService)
+
   ipcMain.handle(IPC.getState, () => runtimeState())
   ipcMain.handle(IPC.getSettings, () => (settingsStore ? settingsStore.load() : settings))
   ipcMain.handle(IPC.saveSettings, (_event, patch: Partial<KestrelSettings>) =>
     saveSettings(patch ?? {})
   )
+  ipcMain.on(IPC.shortcutCapture, (_event, enabled: unknown) => {
+    setShortcutCapture(enabled === true)
+  })
   ipcMain.handle(IPC.getSystemTheme, () => resolveNativeSystemTheme(nativeTheme))
   ipcMain.handle(IPC.retryHotkey, async () => {
-    await applyHotkey(settings.hotkey)
+    await retryAgentHotkeys()
     return runtimeState()
   })
 
@@ -1098,6 +1178,42 @@ function registerIpc(): void {
   })
   ipcMain.on(IPC.pillReady, () => {
     pillPresenter?.handleReady()
+  })
+  ipcMain.on(IPC.pillStopHandsFree, () => {
+    if (shortcutEngine?.active && shortcutEngine.currentMode === 'dictation') {
+      shortcutEngine.stopFromUi()
+      return
+    }
+    if (dictationCoordinator?.getState() === 'recording') {
+      const stopPromise = notchController
+        ? notchController.stopDictation()
+        : dictationCoordinator.stop()
+      stopPromise.catch((err) => {
+        console.error('[dictation-ui] stop error:', err)
+      })
+    }
+  })
+  ipcMain.on(IPC.pillCancelHandsFree, () => {
+    if (shortcutEngine?.active && shortcutEngine.currentMode === 'dictation') {
+      shortcutEngine.cancelFromUi()
+      return
+    }
+    if (dictationCoordinator && dictationCoordinator.getState() !== 'idle') {
+      const cancelPromise = notchController
+        ? notchController.cancelDictation({ skipSound: true })
+        : dictationCoordinator.cancel({ skipSound: true })
+      cancelPromise.catch((err) => {
+        console.error('[dictation-ui] cancel error:', err)
+      })
+    }
+  })
+  ipcMain.on(IPC.pillRegion, (_event, region: unknown) => {
+    const normalized = normalizeInteractiveRegion(region)
+    if (pillController) {
+      pillController.setRegion(normalized)
+    } else {
+      pillPresenter?.setRegion(normalized)
+    }
   })
   ipcMain.on(IPC.notchAudio, (_event, payload: NotchAudioPayload) => {
     if (!payload || !(payload.samples instanceof Float32Array)) return
