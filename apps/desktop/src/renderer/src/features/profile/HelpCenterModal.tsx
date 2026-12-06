@@ -1,27 +1,39 @@
 import { useEffect, useState } from 'react'
 import type { JSX } from 'react'
 import { useSystemTheme } from '../../context/ThemeContext'
-import {
-  CloseIcon,
-  ExternalLinkIcon,
-  HelpCircleIcon,
-  LinkedInBrandIcon,
-  MailIcon,
-  XTwitterIcon
-} from './icons'
+import { CloseIcon, ExternalLinkIcon, HelpCircleIcon, LinkedInBrandIcon } from './icons'
 
 export interface HelpCenterModalProps {
   isOpen: boolean
   onClose: () => void
 }
 
-const SUPPORT_EMAIL = 'faizjamadar18@gmail.com'
-const SUPPORT_MAILTO = 'mailto:faizjamadar18@gmail.com'
-const LINKEDIN_URL = 'https://www.linkedin.com/in/faizjamadar/'
-const TWITTER_URL = 'https://x.com/faizjamadar18'
+const HELP_LINKS = {
+  email: 'faizjamadar18@gmail.com',
+  linkedin: 'https://www.linkedin.com/in/faizjamadar/',
+  twitter: 'https://x.com/faizjamadar18'
+}
+
+function CheckMark({ className }: { className?: string }): JSX.Element {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  )
+}
 
 export function HelpCenterModal({ isOpen, onClose }: HelpCenterModalProps): JSX.Element | null {
   const { isDarkMode } = useSystemTheme()
+  const [emailCopied, setEmailCopied] = useState(false)
   const [isVisible, setIsVisible] = useState(false)
 
   useEffect(() => {
@@ -47,11 +59,21 @@ export function HelpCenterModal({ isOpen, onClose }: HelpCenterModalProps): JSX.
 
   if (!isOpen) return null
 
-  const badgeToneClass = isDarkMode ? 'liquid-glass-badge--dark' : 'liquid-glass-badge--light'
-  const themeClass = isDarkMode ? 'is-dark' : 'is-light'
+  const badgeTone = isDarkMode ? 'liquid-glass-badge--dark' : 'liquid-glass-badge--light'
 
-  const handleOpenExternal = (url: string) => {
+  const handleLinkClick = (url: string): void => {
+    if (!url) return
     window.open(url, '_blank', 'noopener,noreferrer')
+  }
+
+  const handleEmailClick = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(HELP_LINKS.email)
+      setEmailCopied(true)
+      setTimeout(() => setEmailCopied(false), 2000)
+    } catch (err) {
+      console.error('Failed to copy email:', err)
+    }
   }
 
   return (
