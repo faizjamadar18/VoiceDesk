@@ -302,20 +302,25 @@ export function GeneralSettingsTab({
 
         {/* Card 2: Dictation Mode */}
         <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <MicIcon size={20} className="text-gray-300" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <MicIcon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Dictation Mode</h3>
-                <p className="voiceos-row-desc">Hold to dictate</p>
+                <h3 className={`text-sm font-medium ${titleColor}`}>Dictation Mode</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>Hold to dictate</p>
               </div>
             </div>
-            <div className="voiceos-setting-controls">
-              <div className="settings-keys-group">
-                <KeyTile label="Ctrl" sublabel="control" />
-                <KeyTile label="⇧" sublabel="shift" />
-              </div>
-              <button type="button" className="voiceos-change-btn">
+            <div className="flex items-center gap-2.5">
+              <ShortcutOptions
+                shortcuts={dictationHotkeys.map(acceleratorToDisplayKeys)}
+                isDarkMode={isDarkMode}
+              />
+              <button
+                type="button"
+                onClick={() => setTriggerKeyModalMode('dictation')}
+                aria-label="Change: Dictation Mode"
+                className={changeButtonClasses}
+              >
                 Change
               </button>
             </div>
@@ -324,131 +329,82 @@ export function GeneralSettingsTab({
 
         {/* Card 3: Hands-Free Dictation */}
         <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="voiceos-setting-row items-start">
-            <div className="voiceos-setting-copy flex items-start gap-2">
-              <HandIcon size={20} className="text-gray-300 mt-0.5" />
+          <div className="flex items-start justify-between gap-6">
+            <div className="flex items-start gap-2">
+              <HandIcon size={20} className={`mt-0.5 w-5 h-5 mr-1 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Hands-Free Dictation</h3>
-                <p className="voiceos-row-desc">
+                <h3 className={`text-sm font-medium ${titleColor}`}>Hands-Free Dictation</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
                   Use either option to start and stop without holding a key
                 </p>
               </div>
             </div>
-            <div className="voiceos-hands-free-container">
-              {/* Option 1: Double tap */}
-              <div className="voiceos-option-tile">
-                <div className="voiceos-option-info">
-                  <span className="voiceos-option-title">Double tap</span>
-                  <span className="voiceos-option-subtitle">Uses your Dictation shortcut</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="settings-keys-group">
-                    <KeyTile label="Ctrl" sublabel="control" />
-                    <KeyTile label="⇧" sublabel="shift" />
-                  </div>
-                  <AppleSwitch
-                    checked={dictationDoubleTap}
-                    onToggle={() => setDictationDoubleTap((prev) => !prev)}
-                    label="Hands-Free Dictation: Double tap"
-                  />
-                </div>
-              </div>
-
-              {/* Option 2: Press once */}
-              <div className="voiceos-option-tile">
-                <div className="voiceos-option-info">
-                  <span className="voiceos-option-title">Press once</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="settings-keys-group">
-                    <KeyTile label="Ctrl" sublabel="control" />
-                    <KeyTile label="⇧" sublabel="shift" />
-                    <KeyTile label="space" sublabel="space" />
-                  </div>
-                  <button type="button" className="voiceos-change-btn">
-                    Change
-                  </button>
-                </div>
-              </div>
-            </div>
+            <HandsFreeShortcutOptions
+              shortcuts={dictationHotkeys.map(acceleratorToDisplayKeys)}
+              handsFreeKeys={acceleratorToDisplayKeys(handsFreeHotkey)}
+              doubleTapLabel="Double tap"
+              usesShortcutLabel="Uses your Dictation shortcut"
+              doubleTapEnabled={dictationDoubleTapEnabled}
+              doubleTapToggleLabel="Hands-Free Dictation: Double tap"
+              onDoubleTapChange={(enabled) => {
+                void handleDoubleTapToggle('dictationDoubleTapEnabled', enabled)
+              }}
+              pressOnceLabel="Press once"
+              changeLabel="Change"
+              isDarkMode={isDarkMode}
+              onChangeHandsFree={() => setSingleShortcutModal('hands-free')}
+            />
           </div>
         </Card>
 
         {/* Card 4: Hands-Free Agent */}
         <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="voiceos-setting-row items-start">
-            <div className="voiceos-setting-copy flex items-start gap-2">
-              <HandIcon size={20} className="text-gray-300 mt-0.5" />
+          <div className="flex items-start justify-between gap-6">
+            <div className="flex items-start gap-2">
+              <HandIcon size={20} className={`mt-0.5 w-5 h-5 mr-1 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Hands-Free Agent</h3>
-                <p className="voiceos-row-desc">
+                <h3 className={`text-sm font-medium ${titleColor}`}>Hands-Free Agent</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
                   Double-tap your Agent shortcut to speak without holding a key
                 </p>
               </div>
             </div>
-            <div className="voiceos-hands-free-container">
-              <div className="voiceos-option-tile">
-                <div className="voiceos-option-info">
-                  <span className="voiceos-option-title">Double tap</span>
-                  <span className="voiceos-option-subtitle">Uses your Agent shortcut</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="settings-keys-group">
-                    <KeyTile label="Alt" sublabel="alt" />
-                    <KeyTile label="Ctrl" sublabel="control" />
-                  </div>
-                  <AppleSwitch
-                    checked={agentDoubleTap}
-                    onToggle={() => setAgentDoubleTap((prev) => !prev)}
-                    label="Hands-Free Agent: Double tap"
-                  />
-                </div>
-              </div>
-            </div>
+            <HandsFreeShortcutOptions
+              shortcuts={agentHotkeys.map(acceleratorToDisplayKeys)}
+              doubleTapLabel="Double tap"
+              usesShortcutLabel="Uses your Agent shortcut"
+              doubleTapEnabled={agentDoubleTapEnabled}
+              doubleTapToggleLabel="Hands-Free Agent: Double tap"
+              onDoubleTapChange={(enabled) => {
+                void handleDoubleTapToggle('agentDoubleTapEnabled', enabled)
+              }}
+              pressOnceLabel="Press once"
+              changeLabel="Change"
+              isDarkMode={isDarkMode}
+            />
           </div>
         </Card>
 
-        {/* Card 5: Paste Last Transcript */}
+        {/* Card 5: Open sidebar */}
         <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <ClipboardPasteIcon size={20} className="text-gray-300" />
+          <div className="flex items-center justify-between gap-6">
+            <div className="flex items-center gap-2">
+              <SideNotchIcon size={20} className={`w-5 h-5 mr-1 shrink-0 ${iconColor}`} />
               <div>
-                <h3 className="voiceos-row-title">Paste Last Transcript</h3>
-                <p className="voiceos-row-desc">Press to paste your most recent dictation</p>
-              </div>
-            </div>
-            <div className="voiceos-setting-controls">
-              <div className="settings-keys-group">
-                <KeyTile label="Ctrl" sublabel="control" />
-                <KeyTile label="⇧" sublabel="shift" />
-                <KeyTile label="V" sublabel="v" />
-              </div>
-              <button type="button" className="voiceos-change-btn">
-                Change
-              </button>
-            </div>
-          </div>
-        </Card>
-
-        {/* Card 6: Open sidebar */}
-        <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="voiceos-setting-row">
-            <div className="voiceos-setting-copy flex items-center gap-2">
-              <SideNotchIcon size={20} className="text-gray-300" />
-              <div>
-                <h3 className="voiceos-row-title">Open sidebar</h3>
-                <p className="voiceos-row-desc">
-                  Hold the modifier keys and tap the shortcut to open. Use ↑/↓ or tap again to switch tasks; release to select.
+                <h3 className={`text-sm font-medium ${titleColor}`}>Open sidebar</h3>
+                <p className={`text-xs mt-0.5 ${descColor}`}>
+                  Hold the modifier keys and tap the shortcut to open. Use ↑/↓ or tap again to
+                  switch tasks; release to select.
                 </p>
               </div>
             </div>
-            <div className="voiceos-setting-controls">
-              <div className="settings-keys-group">
-                <KeyTile label="Ctrl" sublabel="control" />
-                <KeyTile label="Space" sublabel="space" />
-              </div>
-              <button type="button" className="voiceos-change-btn">
+            <div className="flex items-center gap-2.5 shrink-0">
+              <ShortcutOptions shortcuts={[['control', 'space']]} isDarkMode={isDarkMode} />
+              <button
+                type="button"
+                aria-label="Change: Open sidebar"
+                className={changeButtonClasses}
+              >
                 Change
               </button>
             </div>
