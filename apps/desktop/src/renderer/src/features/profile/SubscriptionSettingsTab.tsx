@@ -163,128 +163,243 @@ export function SubscriptionSettingsTab({
         {/* Card 1: Free */}
         <div className="relative">
           <Card isDarkMode={isDarkMode} className="p-4 flex flex-col h-full">
-            <h3 className="text-base font-bold mb-4 text-gray-100">Free</h3>
+            <h3 className={`text-base font-bold mb-4 ${isDarkMode ? 'text-gray-100' : 'text-gray-900'}`}>
+              Free
+            </h3>
             <div className="mb-1">
-              <span className="text-2xl font-bold text-white">$0</span>
+              <span className={`text-2xl font-bold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
+                $0
+              </span>
               <span className="text-xs ml-1 text-gray-500">/forever</span>
             </div>
-            <p className="text-xs mb-4 text-gray-400">no credit card required</p>
+            <p className={`text-xs mb-4 ${isDarkMode ? 'text-gray-500' : 'text-gray-400'}`}>
+              no credit card required
+            </p>
 
-            <span className="voiceos-plan-pill mb-4">Limited usage</span>
+            <span className={planPillClass} style={planPillStyle}>
+              Limited usage
+            </span>
 
             <div className="space-y-2 mb-5 flex-1">
               {freeFeatures.map((feature, idx) => (
                 <div key={idx} className="flex items-center gap-2">
-                  <CheckIcon size={12} className="text-gray-400 flex-shrink-0" />
-                  <span className="text-xs text-gray-300">{feature}</span>
+                  <CheckIcon
+                    size={12}
+                    className={`flex-shrink-0 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}
+                  />
+                  <span className={`text-xs ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                    {feature}
+                  </span>
                 </div>
               ))}
             </div>
 
-            <button type="button" className="voiceos-plan-btn voiceos-plan-btn--ghost">
+            <DashboardButton
+              variant="ghost"
+              size="md"
+              isDarkMode={isDarkMode}
+              className="w-full"
+            >
               Downgrade
-            </button>
+            </DashboardButton>
           </Card>
         </div>
 
         {/* Card 2: Pro (Current active plan) */}
-        <div className="relative">
+        <div className="relative" style={currentRingStyle}>
           {/* Current plan badge */}
-          <div className="voiceos-current-plan-badge">Current plan</div>
-
-          <Card
-            isDarkMode={isDarkMode}
-            className="p-4 flex flex-col h-full voiceos-card--active-pro"
+          <span
+            className="absolute -top-3 left-1/2 -translate-x-1/2 z-10 px-3 py-1 text-[11px] font-semibold rounded-full whitespace-nowrap leading-none"
+            style={{
+              background: isDarkMode ? 'rgba(255, 255, 255, 0.92)' : 'rgba(17, 24, 39, 0.92)',
+              color: isDarkMode ? '#111827' : '#ffffff',
+              boxShadow: '0 2px 6px rgba(0, 0, 0, 0.18)'
+            }}
           >
-            <h3 className="text-base font-bold mb-4 text-gray-100">Pro</h3>
+            Current plan
+          </span>
+
+          <Card isDarkMode={isDarkMode} className="p-4 flex flex-col h-full">
+            <h3 className={`text-base font-bold mb-4 ${isDarkMode ? 'text-gray-100' : 'text-gray-900'}`}>
+              Pro
+            </h3>
             <div className="mb-1">
-              <span className="text-2xl font-bold text-white">
+              <span className={`text-2xl font-bold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
                 {billingInterval === 'yearly' ? '$16' : '$20'}
               </span>
               <span className="text-xs ml-1 text-gray-500">/month</span>
             </div>
-            <p className="text-xs mb-4 text-gray-400">
+            <p className={`text-xs mb-4 ${isDarkMode ? 'text-gray-500' : 'text-gray-400'}`}>
               {billingInterval === 'yearly' ? 'billed annually' : 'billed monthly'}
             </p>
 
-            <span className="voiceos-plan-pill voiceos-plan-pill--pro mb-4">
+            <span className={planPillClass} style={planPillStyle}>
               Unlimited usage
             </span>
 
             <div className="space-y-2 mb-5 flex-1">
               {proFeatures.map((feature, idx) => (
                 <div key={idx} className="flex items-center gap-2">
-                  <CheckIcon size={12} className="text-blue-400 flex-shrink-0" />
-                  <span className="text-xs text-gray-300">{feature}</span>
+                  <CheckIcon
+                    size={12}
+                    className={`flex-shrink-0 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}
+                  />
+                  <span className={`text-xs ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                    {feature}
+                  </span>
                 </div>
               ))}
             </div>
 
-            <button type="button" className="voiceos-plan-btn voiceos-plan-btn--current">
+            <DashboardButton
+              variant="primary"
+              size="md"
+              isDarkMode={isDarkMode}
+              disabled
+              className="w-full"
+            >
               Current ({billingInterval === 'yearly' ? 'Yearly' : 'Monthly'})
-            </button>
+            </DashboardButton>
           </Card>
         </div>
 
         {/* Card 3: Team */}
         <div className="relative">
           <Card isDarkMode={isDarkMode} className="p-4 flex flex-col h-full">
-            <h3 className="text-base font-bold mb-4 text-gray-100">Team</h3>
+            <h3 className={`text-base font-bold mb-4 ${isDarkMode ? 'text-gray-100' : 'text-gray-900'}`}>
+              Team
+            </h3>
             <div className="mb-1">
-              <span className="text-2xl font-bold text-white">
+              <span className={`text-2xl font-bold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
                 {billingInterval === 'yearly' ? '$24' : '$30'}
               </span>
               <span className="text-xs ml-1 text-gray-500">/seat/month</span>
             </div>
-            <p className="text-xs mb-4 text-gray-400">2 seats minimum</p>
+            <p className={`text-xs mb-4 ${isDarkMode ? 'text-gray-500' : 'text-gray-400'}`}>
+              2 seats minimum
+            </p>
 
-            <span className="voiceos-plan-pill mb-4">Included in Team</span>
+            <span className={planPillClass} style={planPillStyle}>
+              Included in Team
+            </span>
 
             <div className="space-y-2 mb-5 flex-1">
               {teamFeatures.map((feature, idx) => (
                 <div key={idx} className="flex items-center gap-2">
-                  <CheckIcon size={12} className="text-gray-400 flex-shrink-0" />
-                  <span className="text-xs text-gray-300">{feature}</span>
+                  <CheckIcon
+                    size={12}
+                    className={`flex-shrink-0 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}
+                  />
+                  <span className={`text-xs ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                    {feature}
+                  </span>
                 </div>
               ))}
             </div>
 
-            <button type="button" className="voiceos-plan-btn voiceos-plan-btn--primary">
+            <DashboardButton
+              variant="primary"
+              size="md"
+              isDarkMode={isDarkMode}
+              className="w-full"
+            >
               Create Team
-            </button>
+            </DashboardButton>
           </Card>
         </div>
       </div>
 
-      {/* Invoices & Cancel Cards */}
-      <div className="mt-8 space-y-4">
-        {/* Billing & Invoices */}
-        <Card isDarkMode={isDarkMode} className="p-5">
-          <div className="voiceos-setting-row">
-            <div>
-              <h3 className="voiceos-row-title">Billing & Invoices</h3>
-              <p className="voiceos-row-desc">View invoices and payment</p>
-            </div>
-            <button type="button" className="voiceos-change-btn">
-              Manage
-            </button>
-          </div>
-        </Card>
+      {/* Billing & Invoices / Cancel Subscription */}
+      <div className="mt-6 grid grid-cols-2 gap-3">
+        <button
+          type="button"
+          className="group flex flex-col text-left rounded-xl px-4 py-3.5 transition-colors focus:outline-none"
+          style={{
+            backgroundColor: isDarkMode ? 'rgba(255, 255, 255, 0.06)' : '#ffffff',
+            border: isDarkMode
+              ? '1px solid rgba(255, 255, 255, 0.12)'
+              : '1px solid rgba(0, 0, 0, 0.08)',
+            boxShadow: isDarkMode
+              ? '0 1px 3px rgba(0, 0, 0, 0.2)'
+              : '0 1px 3px rgba(0, 0, 0, 0.05)'
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor = isDarkMode
+              ? 'rgba(255, 255, 255, 0.09)'
+              : '#fafafa'
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = isDarkMode
+              ? 'rgba(255, 255, 255, 0.06)'
+              : '#ffffff'
+          }}
+        >
+          <span className="flex items-center justify-between">
+            <span
+              className="flex items-center gap-2 text-sm font-medium"
+              style={{ color: isDarkMode ? 'rgba(255, 255, 255, 0.9)' : 'rgba(0, 0, 0, 0.85)' }}
+            >
+              <ExternalLinkIcon size={16} className="opacity-60" />
+              Billing &amp; Invoices
+            </span>
+            <ChevronRightIcon
+              size={16}
+              className="flex-shrink-0"
+              style={{ color: isDarkMode ? 'rgba(255, 255, 255, 0.35)' : 'rgba(0, 0, 0, 0.3)' }}
+            />
+          </span>
+          <span
+            className="text-xs mt-1"
+            style={{ color: isDarkMode ? 'rgba(255, 255, 255, 0.45)' : 'rgba(0, 0, 0, 0.45)' }}
+          >
+            View invoices and payment
+          </span>
+        </button>
 
-        {/* Cancel Subscription */}
-        <Card isDarkMode={isDarkMode} className="p-5">
-          <div className="voiceos-setting-row">
-            <div>
-              <h3 className="voiceos-row-title">Cancel Subscription</h3>
-              <p className="voiceos-row-desc">End your plan and billing</p>
-            </div>
-            <button type="button" className="voiceos-change-btn text-red-400 hover:text-red-300">
-              Cancel
-            </button>
-          </div>
-        </Card>
+        <button
+          type="button"
+          className="group flex flex-col text-left rounded-xl px-4 py-3.5 transition-colors focus:outline-none"
+          style={{
+            backgroundColor: isDarkMode ? 'rgba(255, 255, 255, 0.06)' : '#ffffff',
+            border: isDarkMode
+              ? '1px solid rgba(255, 255, 255, 0.12)'
+              : '1px solid rgba(0, 0, 0, 0.08)',
+            boxShadow: isDarkMode
+              ? '0 1px 3px rgba(0, 0, 0, 0.2)'
+              : '0 1px 3px rgba(0, 0, 0, 0.05)'
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor = isDarkMode
+              ? 'rgba(255, 255, 255, 0.09)'
+              : '#fafafa'
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = isDarkMode
+              ? 'rgba(255, 255, 255, 0.06)'
+              : '#ffffff'
+          }}
+        >
+          <span className="flex items-center justify-between">
+            <span
+              className="text-sm font-medium"
+              style={{ color: isDarkMode ? 'rgba(255, 255, 255, 0.9)' : 'rgba(0, 0, 0, 0.85)' }}
+            >
+              Cancel Subscription
+            </span>
+            <ChevronRightIcon
+              size={16}
+              className="flex-shrink-0"
+              style={{ color: isDarkMode ? 'rgba(255, 255, 255, 0.35)' : 'rgba(0, 0, 0, 0.3)' }}
+            />
+          </span>
+          <span
+            className="text-xs mt-1"
+            style={{ color: isDarkMode ? 'rgba(255, 255, 255, 0.45)' : 'rgba(0, 0, 0, 0.45)' }}
+          >
+            End your plan and billing
+          </span>
+        </button>
       </div>
     </div>
   )
 }
-
