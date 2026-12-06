@@ -103,6 +103,11 @@ export class ComposioKeyStore {
 
     const target = accountScopedFilePath(legacyPath, accountId)
     try {
+      const legacyKey = this.readKeyFile(legacyPath)
+      if (legacyKey === null || keyProblem(legacyKey) !== null) {
+        rmSync(legacyPath, { force: true })
+        return
+      }
       if (!existsSync(target)) {
         mkdirSync(dirname(target), { recursive: true })
         renameSync(legacyPath, target)
@@ -127,8 +132,10 @@ export class ComposioKeyStore {
     const stored = this.readStored()
     if (stored !== null) return { source: 'stored', key: stored }
 
-    const fromEnv = envKey()
-    if (fromEnv !== null) return { source: 'env', key: fromEnv }
+    if (this.allowEnvFallback) {
+      const fromEnv = envKey()
+      if (fromEnv !== null) return { source: 'env', key: fromEnv }
+    }
 
     return { source: null, key: null }
   }
