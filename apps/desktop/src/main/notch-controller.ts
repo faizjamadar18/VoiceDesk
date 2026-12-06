@@ -458,8 +458,14 @@ export class NotchController {
     if (!session || session.stopping || session.finalizing) return
 
     session.stopping = true
-    this.options.presenter.stopSession()
-    this.emit('processing', null, 'Transcribing...')
+    if (session.handsFree) {
+      this.options.presenter.stopSession({ handsFree: true })
+    } else {
+      this.options.presenter.stopSession()
+    }
+    this.emit('processing', null, 'Transcribing...', undefined, {
+      handsFree: session.handsFree
+    })
     this.finishScreen(session)
     console.log(`[notch] stop samples=${session.totalSamples} rate=${session.sampleRate}`)
 
@@ -539,7 +545,10 @@ export class NotchController {
   /** Global Escape handler: animates dismissal when visible or active, no-op when idle. */
   requestEscapeDismiss(): void {
     if (this.disposed) return
-    if (!this.visible && !this.hasActiveWork()) return
+    if (this.isDictationActive()) {
+      void this.cancelDictation({ skipSound: true })
+    }
+    if (!this.visible && !this.hasNotchActiveWork()) return
     if (this.escapeHideTimer !== null) return
 
     this.cancelActiveWork()
