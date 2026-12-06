@@ -152,10 +152,17 @@ export function AppsPage({
   initialApps,
   onToggleApp
 }: AppsPageProps): JSX.Element {
+  const { isDarkMode } = useSystemTheme()
   const { showToast } = useToast()
   const [status, setStatus] = useState<IntegrationsStatus | null>(null)
+  const [statusLoaded, setStatusLoaded] = useState(false)
   const [appOverrides, setAppOverrides] = useState<Record<string, boolean>>({})
+  const [actionPermissions, setActionPermissions] = useState<Record<string, boolean>>({})
+  const actionPermissionsRef = useRef<Record<string, boolean>>({})
+  const permissionSyncSeqRef = useRef(0)
   const [selectedApp, setSelectedApp] = useState<AppItem | null>(null)
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [pendingApp, setPendingApp] = useState<AppItem | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -169,13 +176,50 @@ export function AppsPage({
       } catch {
         // No key configured, or the main process is still being wired. The key
         // card covers the "no key" case; the list stays available either way.
+      } finally {
+        if (!cancelled) {
+          setStatusLoaded(true)
+        }
       }
     }
     void load()
 
+    const loadPermissions = async (): Promise<void> => {
+      const startSeq = permissionSyncSeqRef.current
+      try {
+        const initialPermissions = await window.kestrel?.getIntegrationActionPermissions?.()
+        if (!cancelled && initialPermissions && permissionSyncSeqRef.current === startSeq) {
+          const normalized = normalizeIntegrationActionPermissions(initialPermissions)
+          actionPermissionsRef.current = normalized
+          setActionPermissions(normalized)
+        }
+      } catch {
+        // Fall back to default confirmation rules when main process is unavailable.
+      }
+    }
+    void loadPermissions()
+
     let unsubscribe: (() => void) | undefined
     try {
-      unsubscribe = window.kestrel?.onIntegrationsChanged?.(setStatus)
+      unsubscribe = window.kestrel?.onIntegrationsChanged?.((next) => {
+        setStatus(next)
+        setStatusLoaded(true)
+      })
+    } catch {
+      // A missing listener is fine while the main process is incomplete.
+    }
+
+    let unsubscribeSettings: (() => void) | undefined
+    try {
+      unsubscribeSettings = window.kestrel?.onSettingsChanged?.((next) => {
+        if (next.integrationActionPermissions === undefined) {
+          return
+        }
+        permissionSyncSeqRef.current += 1
+        const normalized = normalizeIntegrationActionPermissions(next.integrationActionPermissions)
+        actionPermissionsRef.current = normalized
+        setActionPermissions(normalized)
+      })
     } catch {
       // A missing listener is fine while the main process is incomplete.
     }
