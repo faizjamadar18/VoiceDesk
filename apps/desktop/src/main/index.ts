@@ -1904,13 +1904,12 @@ async function initialize(): Promise<void> {
     return permission === 'media'
   })
 
-  createPushToTalk()
-  createDictationPushToTalk()
   registerIpc()
   createMainWindow()
   createTray()
   createDictationPill()
   createNotch()
+  createShortcutEngine()
   sidebarWindow = createSidebarWindow()
   sidebarWindow.show()
 
@@ -1919,30 +1918,33 @@ async function initialize(): Promise<void> {
     handleDeepLink(initialDeepLink)
   }
 
-  const needsRegistration = isElectronAccelerator(settings.hotkey)
-  const registered = needsRegistration ? registerChord(settings.hotkey) : false
-  hotkeyRegistered = needsRegistration ? registered : true
-  hotkeyError = hotkeyRegistered
-    ? null
-    : `Windows would not reserve ${hotkeyLabel(settings.hotkey).join('+')}. Another app may be using it. Choose a different shortcut in settings.`
+  const agentHotkeys = resolveAgentHotkeys(settings)
+  const restored = restoreShortcutsAfterCapture(
+    {
+      agentHotkeys,
+      dictationHotkeys: resolveDictationHotkeys(settings),
+      handsFreeHotkey: resolveHandsFreeHotkey(settings)
+    },
+    shortcutRegistry
+  )
+  hotkeyRegistered = restored.hotkeyRegistered
+  hotkeyError = restored.hotkeyError
+  handsFreeHotkeyRegistered = restored.handsFreeHotkeyRegistered ?? false
+  handsFreeHotkeyError = restored.handsFreeHotkeyError ?? null
+  if (restored.failedDictationHotkeys.length > 0) {
+    console.warn(
+      `[dictation-hotkey] could not register ${restored.failedDictationHotkeys.join(', ')}`
+    )
+  }
+  if (!handsFreeHotkeyRegistered && handsFreeHotkeyError) {
+    console.warn(`[hands-free-hotkey] ${handsFreeHotkeyError}`)
+  }
 
   console.log(
-    `[hotkey] ${settings.hotkey} registered=${hotkeyRegistered}${hotkeyRegistered ? '' : ` (${hotkeyError ?? 'unknown error'})`}`
+    `[hotkey] ${agentHotkeys.join(', ')} registered=${hotkeyRegistered}${hotkeyRegistered ? '' : ` (${hotkeyError ?? 'unknown error'})`}`
   )
-  if (needsRegistration && !registered) {
-    safeUnregisterChord(settings.hotkey)
-  }
 
-  const dictationShortcut = settings.dictationHotkey || DEFAULT_DICTATION_HOTKEY
-  if (isElectronAccelerator(dictationShortcut)) {
-    const dictationRegistered = registerChord(dictationShortcut)
-    if (!dictationRegistered) {
-      safeUnregisterChord(dictationShortcut)
-    }
-  }
-
-  await ensureKeyHook()
-  await ensureDictationKeyHook()
+  await ensureUnifiedKeyHook()
   void restartAsr()
 
 
