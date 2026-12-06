@@ -19,8 +19,15 @@ import { isAbsolute, join, resolve } from 'node:path'
 import {
   IPC,
   DEFAULT_DICTATION_HOTKEY,
+  DEFAULT_HANDS_FREE_HOTKEY,
+  MAX_SHORTCUTS_PER_MODE,
+  findTriggerContainingChord,
   isIntegrationId,
   normalizeAppearanceTheme,
+  normalizeIntegrationActionPermissions,
+  shortcutKey,
+  shortcutTokens,
+  shouldToolRequireConfirmation,
   type AuthState,
   type AuthTokens,
   type AuthUser,
@@ -62,10 +69,11 @@ import { FileAuthStore } from './auth/file-store'
 import { closeDatabase, getDatabase, initializeDatabase } from './db'
 import { importLegacyHistory } from './history/legacy-import'
 import { SqliteHistoryStore } from './history/sqlite-store'
-import { formatHotkey, hotkeyLabel, isElectronAccelerator, parseHotkey } from './hotkey'
+import { hotkeyLabel, isElectronAccelerator, parseHotkey, canonicalizeHotkey } from './hotkey'
 import { getInsightsForUser } from './insights/service'
 import { normalizeInteractiveRegion } from './interactive-region'
-import { startKeyHook, type KeyHookHandle } from './key-hook'
+import { startUnifiedKeyHook, type KeyHookHandle } from './key-hook'
+import { VoiceOsShortcutEngine } from './voiceos-shortcut-engine'
 import {
   FakeLiveTranscriber,
   type LiveTranscriber
