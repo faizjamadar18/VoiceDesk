@@ -96,6 +96,10 @@ const UNSUPPORTED_MESSAGE = 'That app is not supported yet.'
 const CONNECT_MESSAGE =
   'Approve access in your browser, then come back here.'
 const NO_KEY_MESSAGE = 'Add your Composio API key first.'
+const ENV_CONSUMER_KEY_MESSAGE =
+  'The Composio key in your environment looks like a consumer key rather than a Project API key. In Composio Dashboard, open Settings → Project Settings → API Keys and copy your Project API key.'
+const ENV_REJECTED_KEY_MESSAGE =
+  'The Composio API key in your environment was rejected. Check your environment configuration or paste a Project API key.'
 
 export class ComposioIntegration {
   private readonly keyStore: ComposioKeyStore
@@ -170,12 +174,17 @@ export class ComposioIntegration {
         return this.status()
       }
 
-      this.hasKey = true
-
       // A consumer key can never work. Say so plainly and make no request.
       const problem = keyProblem(key)
       if (problem !== null) {
-        this.error = problem
+        if (source === 'env') {
+          this.hasKey = false
+          this.keySource = null
+          this.error = ENV_CONSUMER_KEY_MESSAGE
+        } else {
+          this.hasKey = true
+          this.error = problem
+        }
         this.session = null
         this.registered = []
         await this.closeMcp()
