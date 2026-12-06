@@ -1,14 +1,113 @@
 import type { DictationSettings } from './dictation'
 
 export type { DictationSettings } from './dictation'
+export {
+  INTEGRATION_ACTIONS,
+  findIntegrationAction,
+  getAllIntegrationToolNames,
+  getIntegrationActions,
+  getIntegrationToolMapping,
+  integrationActionPermissionKey,
+  normalizeIntegrationActionPermissions,
+  resolveIntegrationActionAsksFirst,
+  shouldToolRequireConfirmation,
+  type IntegrationActionDefinition,
+  type IntegrationToolMapping
+} from './integration-actions'
 
 export const DEFAULT_HOTKEY = 'Control+Alt'
 export const HOTKEY = DEFAULT_HOTKEY
 export const DEFAULT_DICTATION_HOTKEY = 'Control+Shift'
+export const DEFAULT_HANDS_FREE_HOTKEY = 'Control+Shift+Space'
+export const MAX_SHORTCUTS_PER_MODE = 5
 export const TAP_THRESHOLD_MS = 300
 
 export function hotkeyLabel(hotkey: string): string[] {
   return hotkey.split('+').map((key) => (key === 'Control' ? 'Ctrl' : key))
+}
+
+const SHORTCUT_KEY_ALIASES: Record<string, string> = {
+  ctrl: 'control',
+  'control-left': 'control',
+  'control-right': 'control',
+  'ctrl-left': 'control',
+  'ctrl-right': 'control',
+  commandorcontrol: 'control',
+  cmdorctrl: 'control',
+  option: 'alt',
+  'alt-left': 'alt',
+  'alt-right': 'alt',
+  'option-left': 'alt',
+  'option-right': 'alt',
+  'shift-left': 'shift',
+  'shift-right': 'shift',
+  super: 'meta',
+  win: 'meta',
+  windows: 'meta',
+  command: 'meta',
+  cmd: 'meta',
+  'meta-left': 'meta',
+  'meta-right': 'meta',
+  'command-left': 'meta',
+  'command-right': 'meta',
+  'cmd-left': 'meta',
+  'cmd-right': 'meta',
+  'win-left': 'meta',
+  'win-right': 'meta',
+  esc: 'escape',
+  return: 'enter',
+  del: 'delete',
+  arrowup: 'up',
+  arrowdown: 'down',
+  arrowleft: 'left',
+  arrowright: 'right',
+  semicolon: ';',
+  equal: '=',
+  comma: ',',
+  minus: '-',
+  period: '.',
+  slash: '/',
+  backquote: '`',
+  bracketleft: '[',
+  backslash: '\\',
+  bracketright: ']',
+  quote: "'"
+}
+
+export function shortcutTokens(hotkey: string): string[] {
+  return hotkey
+    .split('+')
+    .map((part) => {
+      const lower = part.trim().toLowerCase()
+      return SHORTCUT_KEY_ALIASES[lower] ?? lower
+    })
+    .filter(Boolean)
+}
+
+/** Stable key used to compare shortcuts regardless of alias or modifier order. */
+export function shortcutKey(hotkey: string): string {
+  return shortcutTokens(hotkey).sort().join('+')
+}
+
+/**
+ * Return the first trigger in `triggerHotkeys` whose normalized token set
+ * contains every token of `chord`, or `null` if none matches.
+ */
+export function findTriggerContainingChord(
+  chord: string,
+  triggerHotkeys: readonly string[]
+): string | null {
+  const chordTokens = shortcutTokens(chord)
+  if (chordTokens.length === 0) return null
+  for (const trigger of triggerHotkeys) {
+    const triggerTokens = shortcutTokens(trigger)
+    if (triggerTokens.length === 0) continue
+    const triggerSet = new Set(triggerTokens)
+    if (chordTokens.every((token) => triggerSet.has(token))) {
+      return trigger
+    }
+  }
+  return null
 }
 
 export const HOTKEY_LABEL = hotkeyLabel(HOTKEY)
@@ -786,7 +885,14 @@ export function normalizeAgentMemorySettings(raw: unknown): AgentMemorySettings 
 
 export interface KestrelSettings {
   hotkey: string
+  /** Every shortcut that starts Agent Mode; `hotkey` is the first entry. */
+  agentHotkeys?: string[]
   dictationHotkey?: string
+  /** Every shortcut that starts Dictation Mode; `dictationHotkey` is the first entry. */
+  dictationHotkeys?: string[]
+  handsFreeHotkey?: string
+  dictationDoubleTapEnabled?: boolean
+  agentDoubleTapEnabled?: boolean
   asrMode: AsrMode
   appearanceTheme?: AppearanceTheme
   agentVoiceId?: string
