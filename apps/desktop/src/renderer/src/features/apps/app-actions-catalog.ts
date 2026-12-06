@@ -634,5 +634,26 @@ export const APP_ACTIONS_CATALOG: Record<string, AppActionItem[]> = {
 }
 
 export function getAppActions(appIdOrSlug: string): AppActionItem[] {
-  return APP_ACTIONS_CATALOG[appIdOrSlug] ?? []
+  const entries = APP_ACTIONS_CATALOG[appIdOrSlug] ?? []
+  const canonicalActions = getIntegrationActions(appIdOrSlug)
+  if (canonicalActions.length === 0) {
+    return entries.map((entry) => ({ ...entry }))
+  }
+
+  const catalogById = new Map(entries.map((entry) => [entry.id, entry]))
+  return canonicalActions.flatMap((canonical) => {
+    const entry = catalogById.get(canonical.id)
+    if (!entry) return []
+    const item: AppActionItem = {
+      id: entry.id,
+      name: entry.name,
+      description: entry.description,
+      confirmable: canonical.confirmable,
+      ...(canonical.pinned ? { pinned: true } : {}),
+      ...(canonical.confirmable
+        ? { asksFirst: canonical.pinned ? true : (entry.asksFirst ?? true) }
+        : {})
+    }
+    return [item]
+  })
 }
