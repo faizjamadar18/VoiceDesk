@@ -372,11 +372,17 @@ export function AppsPage({
         (bIndex === -1 ? COMING_SOON_ORDER.length : bIndex)
     })
 
+  const liveSelectedApp = selectedApp
+    ? (apps.find((entry) => entry.id === selectedApp.id) ?? selectedApp)
+    : null
+
   const showRowSeparator = (index: number, count: number): boolean =>
     index < count - (count % 2 === 0 ? 2 : 1)
 
   return (
-    <div className="apps-page @container w-full min-w-0">
+    <div
+      className={`apps-page kestrel-models-scope${isDarkMode ? ' is-dark' : ''} @container w-full min-w-0`}
+    >
       <h1 className="apps-title">Apps</h1>
 
       <div className="apps-card">
@@ -390,17 +396,21 @@ export function AppsPage({
               </p>
             </div>
           </div>
+
+          {isComposioReady && (
+            <button
+              type="button"
+              onClick={() => openComposioSetup(null)}
+              className="vx-btn vx-btn--secondary vx-btn--small composio-manage-btn"
+            >
+              Manage
+            </button>
+          )}
         </div>
 
-        <ComposioKeyCard
-          status={status}
-          onSaved={(next) => {
-            setStatus(next)
-            if (next.hasKey && !next.error) {
-              showToast('Composio API key saved', 'success', 2000)
-            }
-          }}
-        />
+        {statusLoaded && (
+          <ComposioKeyCard status={status} onOpenSetup={() => openComposioSetup(null)} />
+        )}
 
         <div className="apps-sections-container">
           {availableApps.length > 0 && (
