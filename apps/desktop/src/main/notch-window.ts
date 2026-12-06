@@ -347,7 +347,23 @@ export class NotchWindowPresenter implements NotchPresenter {
     this.clearInteraction()
     this.applyBounds()
     this.pendingStart = null
-    this.send(IPC.notchCancel)
+    if (options && (options.handsFree !== undefined || options.skipSound !== undefined)) {
+      this.send(IPC.notchCancel, options)
+    } else {
+      this.send(IPC.notchCancel)
+    }
+  }
+
+  focusInput(): void {
+    this.send(IPC.notchFocusInput)
+  }
+
+  sendTimeLimitWarning(remainingSeconds: number): void {
+    this.send(IPC.notchTimeLimitWarning, { remainingSeconds })
+  }
+
+  sendAutoEnded(): void {
+    this.send(IPC.notchAutoEnded)
   }
 
   update(state: NotchStatePayload): void {
@@ -356,10 +372,11 @@ export class NotchWindowPresenter implements NotchPresenter {
     this.applyInputEnabled(this.shouldEnableInput(state))
   }
 
-  private shouldEnableInput(state: NotchStatePayload | null): boolean {
+  shouldEnableInput(state: NotchStatePayload | null): boolean {
     if (this.speechActive) return true
     if (!state) return false
     return (
+      (state.phase === 'listening' && state.handsFree === true) ||
       state.phase === 'processing' ||
       state.phase === 'acting' ||
       state.phase === 'result' ||
