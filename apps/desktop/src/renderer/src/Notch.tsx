@@ -1368,6 +1368,12 @@ export default function Notch(): JSX.Element {
     dismissAnimatorRef.current?.start()
   }
 
+  const handleCancelHandsFree = (): void => {
+    setHandsFree(false)
+    stopLocalMediaRef.current?.({ skipSound: true })
+    dismissAnimatorRef.current?.start()
+  }
+
   const handleToggleVoice = (event?: {
     preventDefault?: () => void
     stopPropagation?: () => void
@@ -1549,7 +1555,8 @@ export default function Notch(): JSX.Element {
     isSynthesizing: isEditingText ? false : isSynthesizing,
     isSpeaking: isEditingText ? false : isSpeaking,
     hasExpandedContent,
-    isDismissing
+    isDismissing,
+    handsFree
   })
 
   return (
