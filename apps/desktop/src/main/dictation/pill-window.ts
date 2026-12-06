@@ -2,17 +2,23 @@ import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
 import {
   IPC,
+  type HandsFreeHintPayload,
+  type NotchInteractiveRegion,
   type PillMode,
   type PillStatePayload,
-  type PillTargetApp
+  type PillTargetApp,
+  type SpaceHandsFreeHintPayload,
+  type TimeLimitWarningPayload
 } from '../../shared/types'
+import { pointInInteractiveRegion, type ScreenBounds } from '../interactive-region'
 
 export type { PillMode, PillStatePayload, PillTargetApp }
 
 export const PILL_WIDTH = 380
-export const PILL_HEIGHT = 72
+export const PILL_HEIGHT = 240
 export const SUCCESS_AUTO_HIDE_MS = 1200
 export const ERROR_AUTO_HIDE_MS = 1500
+const PILL_INTERACTION_POLL_MS = 80
 
 // Renderer console levels that are pure dev noise in the happy path; these are
 // not forwarded. Anything unrecognised is forwarded so diagnostics are safe.
@@ -103,6 +109,11 @@ export interface PillWindowPresenter {
   reposition(targetDisplay?: Electron.Display): void
   handleReady(): void
   dispose(): void
+  setRegion?(region: NotchInteractiveRegion | null): void
+  sendHandsFreeHint?(payload: HandsFreeHintPayload): void
+  sendSpaceHandsFreeHint?(payload: SpaceHandsFreeHintPayload): void
+  sendTimeLimitWarning?(payload: TimeLimitWarningPayload): void
+  sendAutoEnded?(): void
 }
 
 export class ElectronPillWindowPresenter implements PillWindowPresenter {
