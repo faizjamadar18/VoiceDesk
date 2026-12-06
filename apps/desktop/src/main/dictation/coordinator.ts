@@ -148,6 +148,8 @@ export class DictationCoordinator {
   private capturedWindowContext: WindowInfo | null = null
   private windowContextConsumed = false
   private contextToken = 0
+  private sessionGeneration = 0
+  private handsFree = false
 
   constructor(options: DictationCoordinatorOptions) {
     this.session = options.session ?? new DictationSession()
@@ -172,6 +174,10 @@ export class DictationCoordinator {
 
   getState(): DictationState {
     return this.session.state
+  }
+
+  isHandsFree(): boolean {
+    return this.handsFree
   }
 
   pushAudio(samples: Float32Array, sampleRate = 16_000): void {
