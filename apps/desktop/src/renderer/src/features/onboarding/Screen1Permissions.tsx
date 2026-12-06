@@ -115,57 +115,74 @@ export function Screen1Permissions({
             <div className="mt-8 flex flex-col gap-3">
               {/* 1. Microphone */}
               <PermissionCard
-                isGranted={true}
+                isGranted={microphoneGranted}
                 grantedTitle="Microphone permission granted."
                 pendingTitle="Allow VoiceDesk to use your microphone."
                 grantedDescription="Your speech will be transcribed."
                 pendingDescription="Let VoiceDesk transcribe your speech. Only active during dictation."
-                isExpanded={false}
-              />
+                isExpanded={!microphoneGranted}
+              >
+                <LiquidGlassButton
+                  onClick={() => void requestPermission('microphone')}
+                  disabled={checkingMicrophone}
+                >
+                  {checkingMicrophone ? 'Checking...' : 'Allow'}
+                </LiquidGlassButton>
+              </PermissionCard>
 
               {/* 2. Accessibility */}
               <PermissionCard
-                isGranted={true}
+                isGranted={accessibilityGranted}
                 grantedTitle="Accessibility permission granted."
                 pendingTitle="Allow VoiceDesk to insert spoken words."
                 grantedDescription="VoiceDesk can insert and edit text."
                 pendingDescription="Let VoiceDesk type your spoken words in the textbox."
-                isExpanded={false}
-              />
+                isExpanded={!accessibilityGranted}
+              >
+                <LiquidGlassButton
+                  onClick={() => void requestPermission('accessibility')}
+                  disabled={checkingAccessibility}
+                >
+                  {checkingAccessibility ? 'Checking...' : 'Allow'}
+                </LiquidGlassButton>
+              </PermissionCard>
 
               {/* 3. Screen Recording */}
               <PermissionCard
-                isGranted={screenPermissionGranted}
+                isGranted={screenGranted}
                 grantedTitle="Screen permission granted."
                 pendingTitle="Allow VoiceDesk to see your screen."
                 grantedDescription="Agent Mode can answer questions about your screen."
                 pendingDescription="Only when you ask Agent Mode for help. Screenshots are never stored or shared."
-                isExpanded={!screenPermissionGranted}
+                isExpanded={!screenGranted}
               >
                 <div className="flex flex-col items-start gap-2">
                   <LiquidGlassButton
-                    onClick={handleAllowScreen}
-                    disabled={checkingScreen || screenPermissionGranted}
+                    onClick={() => void requestPermission('screen')}
+                    disabled={checkingScreen || screenGranted}
                   >
                     {checkingScreen ? 'Checking...' : 'Allow'}
                   </LiquidGlassButton>
                 </div>
               </PermissionCard>
             </div>
+
+            {errorMessage && (
+              <p className="mt-3 text-xs text-red-600" role="alert">
+                {errorMessage}
+              </p>
+            )}
           </div>
 
           <div className="mt-8 flex flex-col items-start gap-3">
             <div
               style={{
-                opacity: screenPermissionGranted ? 1 : 0,
-                pointerEvents: screenPermissionGranted ? 'auto' : 'none',
+                opacity: allGranted ? 1 : 0,
+                pointerEvents: allGranted ? 'auto' : 'none',
                 transition: 'opacity 0.3s ease-in-out'
               }}
             >
-              <LiquidGlassButton
-                onClick={onNext}
-                disabled={!screenPermissionGranted}
-              >
+              <LiquidGlassButton onClick={onNext} disabled={!allGranted}>
                 Continue
               </LiquidGlassButton>
             </div>
