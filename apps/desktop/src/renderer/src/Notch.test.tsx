@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   NotchCancelPayload,
+  NotchPointerPayload,
   NotchStartPayload,
   NotchStatePayload,
   NotchStopPayload,
@@ -25,7 +26,10 @@ vi.mock('./voiceos-notch/sound', async (importOriginal) => {
   }
 })
 
-import Notch from './Notch'
+import Notch, {
+  deriveHasExpandedContent,
+  deriveShowBottomHint
+} from './Notch'
 
 interface MockDomNode {
   childNodes?: MockDomNode[]
