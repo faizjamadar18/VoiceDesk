@@ -330,7 +330,7 @@
 .sidebar.sidebar-vibrancy-dark,
 .dark .sidebar.sidebar-vibrancy-dark,
 html.dark .sidebar.sidebar-vibrancy-dark {
-  background: #1a1d2429;
+  background: var(--vowen-page);
 }
 
 .sidebar-logo {
