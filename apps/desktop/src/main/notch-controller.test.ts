@@ -228,6 +228,7 @@ class FakeScreenService implements ScreenService {
   finishes = 0
   captures = 0
   cancels = 0
+  recordAudioRmsCalls: Array<{ rms: number; durationMs?: number }> = []
   turn: ScreenTurn = { marked: false, frame: null, error: null }
   frame: ScreenFrame = SCREEN_FRAME
   finishError: Error | null = null
