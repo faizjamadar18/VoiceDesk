@@ -14,6 +14,9 @@ export interface WindowInfo {
   windowTitle?: string
   url?: string
   icon?: string
+  processId?: number
+  windowClassName?: string
+  bundleId?: string | null
 }
 
 export const DEFAULT_STRUCTURES: Record<WritingContextType, WritingStructure> = {
@@ -215,17 +218,34 @@ export function resolveWritingContext(
   }
 }
 
-/** Apps only recognisable by host: the pin names a product, the window names a URL. */
+/** Apps only recognisable by host or exe stem: the pin names a product, the window names a URL or exe. */
 const EXPLICIT_ASSIGNMENT_HOST_ALIASES: Record<string, string[]> = {
   slack: ['app.slack.com'],
-  'microsoft teams': ['teams.microsoft.com'],
-  'microsoft outlook': ['outlook.live.com', 'outlook.office.com'],
+  'microsoft teams': ['teams.microsoft.com', 'ms-teams', 'teams'],
+  'microsoft outlook': ['outlook.live.com', 'outlook.office.com', 'outlook', 'olk'],
+  outlook: ['olk', 'outlook.live.com', 'outlook.office.com'],
+  'outlook (new)': ['olk', 'outlook', 'outlook.live.com', 'outlook.office.com'],
   'google chat': ['chat.google.com'],
   'google messages': ['messages.google.com'],
   'line works': ['line.worksmobile.com'],
   lineworks: ['line.worksmobile.com'],
   'apple mail': ['mail.icloud.com'],
-  'visual studio code': ['code', 'com.microsoft.vscode']
+  'visual studio code': ['code', 'com.microsoft.vscode'],
+  'google chrome': ['chrome', 'com.google.chrome'],
+  'microsoft edge': ['msedge', 'com.microsoft.edgemac'],
+  'mozilla firefox': ['firefox', 'org.mozilla.firefox'],
+  brave: ['brave', 'com.brave.browser'],
+  'microsoft word': ['winword'],
+  'microsoft excel': ['excel'],
+  'microsoft powerpoint': ['powerpnt'],
+  't3 code': ['t3-code', 't3code', 't3 code (alpha)'],
+  't3 code (alpha)': ['t3 code', 't3-code', 't3code'],
+  'github desktop': ['githubdesktop'],
+  'obs studio': ['obs64', 'obs32', 'obs'],
+  'vlc media player': ['vlc'],
+  'windows terminal': ['wt', 'windowsterminal'],
+  '7-zip file manager': ['7zfm'],
+  'zoom workplace': ['zoom']
 }
 
 /** Vendor and product words that appear in half the pins, so they never decide a match. */
@@ -302,7 +322,9 @@ function pinMatches(pin: string, targets: string[]): boolean {
   if (aliases?.some((alias) => targets.includes(alias))) return true
 
   const distinctiveTokens = tokenize(normalizedPin).filter(
-    (token) => token.length >= 4 && !GENERIC_APP_TOKENS.has(token)
+    (token) =>
+      (token.length >= 4 || (token.length >= 2 && /\d/.test(token))) &&
+      !GENERIC_APP_TOKENS.has(token)
   )
   if (distinctiveTokens.length === 0) return false
 
