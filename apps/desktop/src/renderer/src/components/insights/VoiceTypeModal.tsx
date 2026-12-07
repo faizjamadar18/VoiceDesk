@@ -342,7 +342,7 @@ export function VoiceTypeModal({ isOpen, onClose, data, isDarkMode = true }: Voi
         onClick={(e) => e.stopPropagation()}
         style={{
           WebkitAppRegion: 'no-drag',
-          backgroundColor: isDarkMode ? '#17181C' : '#FFFFFF',
+          backgroundColor: 'var(--vowen-card)',
           boxShadow: isDarkMode
             ? '0 30px 60px -24px rgba(0, 0, 0, 0.85), 0 8px 24px -12px rgba(0, 0, 0, 0.5)'
             : '0 30px 60px -24px rgba(15, 23, 42, 0.35), 0 8px 24px -12px rgba(15, 23, 42, 0.14)'
