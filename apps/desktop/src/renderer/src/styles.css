@@ -896,18 +896,6 @@ html.dark .sidebar-brand-text {
   display: none;
 }
 
-.dashboard-window-drag {
-  position: fixed;
-  top: 7px;
-  height: 48px;
-  right: 80px;
-  left: 220px;
-  z-index: 70;
-  -webkit-app-region: drag;
-  pointer-events: none;
-  transition: left 300ms cubic-bezier(0.25, 0.1, 0.25, 1);
-}
-
 .dashboard-bottom-fade {
   position: fixed;
   bottom: 7px;
