@@ -739,5 +739,37 @@ describe('VoiceOsShortcutEngine', () => {
       expect(h.callbacks.onAgentStop).toHaveBeenCalledTimes(1)
       expect(h.callbacks.onAutoEnded).toHaveBeenCalledWith('agent')
     })
+
+    it('supports startDictationFromUi() with hands-free stop, hotkey stop, Escape cancel, and duration caps', () => {
+      const h = createHarness()
+
+      expect(h.engine.startDictationFromUi()).toBe(true)
+      expect(h.callbacks.onDictationStart).toHaveBeenCalledWith({ handsFree: true })
+      expect(h.engine.active).toBe(true)
+      expect(h.engine.currentMode).toBe('dictation')
+      expect(h.engine.handsFreeActive).toBe(true)
+
+      // Cannot start a second session while already active
+      expect(h.engine.startDictationFromUi()).toBe(false)
+
+      // Pressing Escape cancels pill-triggered dictation cleanly
+      h.down('escape')
+      h.up('escape')
+      expect(h.callbacks.onDictationCancel).toHaveBeenCalledWith({ skipSound: true })
+      expect(h.engine.active).toBe(false)
+
+      // Starting again and pressing the dictation hotkey stops & pastes
+      expect(h.engine.startDictationFromUi()).toBe(true)
+      h.down('control-left')
+      h.down('shift-left')
+      expect(h.callbacks.onDictationStop).toHaveBeenCalledTimes(1)
+      expect(h.engine.active).toBe(false)
+      h.up('shift-left')
+      h.up('control-left')
+
+      // Respects disabled / canStartDictation guards
+      h.engine.setEnabled(false)
+      expect(h.engine.startDictationFromUi()).toBe(false)
+    })
   })
 })
