@@ -782,6 +782,7 @@ export function VoiceOsSidebar(): JSX.Element {
   }
 
   const handleSliverClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (isMac && event.ctrlKey) return
     if (event.detail !== 0 && suppressClickRef.current) {
       suppressClickRef.current = false
       return
@@ -905,25 +906,26 @@ export function VoiceOsSidebar(): JSX.Element {
       }}
       onMouseLeave={() => {
         if (dragPointerRef.current) return
+        keyboardMenuAnchorRef.current = null
         setIsCollapsedHovered(false)
         setIsLeftEdgeHovered(false)
-        setShowPopover(false)
-        if (popoverTimerRef.current) {
-          clearTimeout(popoverTimerRef.current)
-          popoverTimerRef.current = null
-        }
+        trackSliverPointer(false)
       }}
     >
       {/* Sliver Popover */}
-      {showPopover && isCollapsedHovered && isSliverVisible && !isExpanded && !isDragging && (
-        <SliverPopover
-          shortcutLabel={shortcutLabel}
-          style={{
-            left: SLIVER_POPOVER_LEFT,
-            top: popoverTop
-          }}
-        />
-      )}
+      <div ref={popoverHostRef}>
+        {popoverView && popoverBounds ? (
+          <SliverPopover
+            shortcutLabel={shortcutLabel}
+            view={popoverView}
+            style={popoverBounds}
+            onHide={hideSliver}
+            onUndo={undoSliverHide}
+            onDismiss={dismissSliverPopover}
+            onNoticeHeightChange={setNoticeHeight}
+          />
+        ) : null}
+      </div>
 
       {/* Main Notch Panel */}
       <aside
@@ -961,13 +963,29 @@ export function VoiceOsSidebar(): JSX.Element {
               className="agent-history-notch-sliver"
               aria-label="Open recent conversations"
               aria-expanded={isExpanded}
-              tabIndex={isExpanded || !isSliverVisible ? -1 : 0}
+              aria-hidden={!isSliverVisible}
+              disabled={!isSliverVisible}
+              tabIndex={isSliverVisible ? 0 : -1}
               onPointerDown={handleSliverPointerDown}
               onPointerMove={handleSliverPointerMove}
               onPointerUp={(e) => handleSliverPointerFinish(e)}
               onPointerCancel={(e) => handleSliverPointerFinish(e, true)}
               onLostPointerCapture={(e) => handleSliverPointerFinish(e, true)}
               onClick={handleSliverClick}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                keyboardMenuAnchorRef.current = null
+                if (canShowSliver) {
+                  window.kestrel?.setSidebarInteractive(true)
+                  openSliverMenu()
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                  e.preventDefault()
+                  openMenuFromKeyboard()
+                }
+              }}
               style={{
                 top: collapsedTopPx,
                 width: collapsedWidthPx,
