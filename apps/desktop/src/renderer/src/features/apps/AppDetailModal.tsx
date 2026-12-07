@@ -132,18 +132,18 @@ export function AppDetailModal({
 
   const appKey = app ? (app.id || app.slug) : ''
   const actions = useMemo<AppActionItem[]>(() => {
-    if (!app) return []
+    if (!appKey) return []
     return getAppActions(appKey)
-  }, [app, appKey])
+  }, [appKey])
 
   const [permissions, setPermissions] = useState<Record<string, boolean>>(() =>
-    app ? buildActionPermissionsMap(appKey, actions, actionPermissions) : {}
+    appKey ? buildActionPermissionsMap(appKey, actions, actionPermissions) : {}
   )
 
   useEffect(() => {
-    if (!app) return
+    if (!appKey) return
     setPermissions(buildActionPermissionsMap(appKey, actions, actionPermissions))
-  }, [app, appKey, actions, actionPermissions])
+  }, [appKey, actions, actionPermissions])
 
   useEffect(() => {
     if (!app) return
@@ -211,7 +211,7 @@ export function AppDetailModal({
         </button>
 
         {/* Scrollable Modal Content */}
-        <div className="app-detail-scroll-body">
+        <div className="app-detail-scroll-body scrollbar-voiceos">
           {/* Hero Header */}
           <div className="app-detail-hero">
             <img
