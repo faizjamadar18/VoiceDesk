@@ -815,6 +815,26 @@ html.dark .sidebar-brand-text {
   animation: 10s cubic-bezier(0.4, 0, 0.2, 1) infinite shimmerMove;
 }
 
+/* Sidebar tabs use Vowen solid surfaces; accents on controls stay untouched. */
+.nav-item.liquid-glass-sidebar-tab {
+  animation: none !important;
+}
+
+.nav-item.liquid-glass-sidebar-tab::before,
+.nav-item.liquid-glass-sidebar-tab::after {
+  display: none !important;
+}
+
+.nav-item.liquid-glass-sidebar-tab--light {
+  background: var(--vowen-card) !important;
+  box-shadow: 0 0 0 1px var(--vowen-line), 0 1px 2px rgba(0, 0, 0, 0.05) !important;
+}
+
+.nav-item.liquid-glass-sidebar-tab--dark {
+  background: var(--vowen-chip) !important;
+  box-shadow: 0 0 0 1px var(--vowen-line), 0 1px 2px rgba(0, 0, 0, 0.4) !important;
+}
+
 @keyframes shimmer {
   0% {
     transform: translateX(-100%);
