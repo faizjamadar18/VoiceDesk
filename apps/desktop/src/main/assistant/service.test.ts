@@ -1030,10 +1030,19 @@ describe('AssistantService dynamic BYOK language model config', () => {
     }
     const afterReconnect = await service.act('hello again')
     expect(afterReconnect.status).toBe('ok')
-    expect(seenRequests[2]).toEqual({
+    expect(seenRequests[3]).toEqual({
       auth: 'Bearer gsk_dynamic_2',
       model: 'openai/gpt-oss-20b'
     })
+    const callsBeforeGptOss20bVision = seenRequests.length
+    await expect(
+      service.askScreen({
+        question: 'what error?',
+        imageBase64: PNG_BASE64,
+        marked: false
+      })
+    ).rejects.toMatchObject({ status: 400 })
+    expect(seenRequests).toHaveLength(callsBeforeGptOss20bVision)
   })
 
   it('invalidates cached planner/client on provider, baseUrl, or customApiFormat changes and supports key-less custom APIs', async () => {
