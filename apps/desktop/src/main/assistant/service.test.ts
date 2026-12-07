@@ -1010,7 +1010,7 @@ describe('AssistantService dynamic BYOK language model config', () => {
     })
     expect(screen.answer).toBe('Dynamic answer.')
     expect(screen.model).toBe('meta-llama/llama-4-scout-17b-16e-instruct')
-    expect(seenRequests[1]).toEqual({
+    expect(seenRequests[2]).toEqual({
       auth: 'Bearer gsk_dynamic_1',
       model: 'meta-llama/llama-4-scout-17b-16e-instruct'
     })
