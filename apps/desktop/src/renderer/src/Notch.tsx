@@ -840,8 +840,24 @@ export default function Notch(): JSX.Element {
   })
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null)
   const [surface, setSurface] = useState({ width: 0, height: 0 })
-  const [onboardingCompleted, setOnboardingCompleted] = useState(false)
-  const [hideTopNotch, setHideTopNotch] = useState(false)
+  // VoiceOS creates its renderer settings store synchronously from the
+  // electron-store snapshot (`electron-store-get` sendSync), so the first paint
+  // already knows `hideTopNotch`. Read the same snapshot here; otherwise an
+  // async `getSettings` reply (or a missed live push) can leave the resting
+  // notch painted black after the setting was turned on.
+  const [initialSettings] = useState(() => {
+    try {
+      return window.kestrel?.getSettingsSync?.() ?? null
+    } catch {
+      return null
+    }
+  })
+  const [onboardingCompleted, setOnboardingCompleted] = useState(
+    initialSettings?.onboardingCompleted === true
+  )
+  const [hideTopNotch, setHideTopNotch] = useState(
+    initialSettings?.hideTopNotch === true
+  )
   const [hovered, setHovered] = useState(false)
   const [isEditingText, setIsEditingText] = useState(false)
   const [typedDraft, setTypedDraft] = useState('')
