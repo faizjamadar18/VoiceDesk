@@ -1,0 +1,529 @@
+/* Hydrilla-style collapsing navigation, extracted from its shipped bundle. */
+
+html {
+  scroll-padding-top: 84px;
+}
+
+.vd-nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  padding: 0.75rem 0.75rem 0;
+}
+
+@media (min-width: 768px) {
+  .vd-nav {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}
+
+.vd-nav__frame {
+  position: relative;
+  margin-inline: auto;
+  width: 100%;
+  max-width: 48rem;
+  overflow: visible;
+  transition: width 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (min-width: 1024px) {
+  .vd-nav__frame {
+    max-width: 56rem;
+  }
+}
+
+.vd-nav[data-scrolled="true"] .vd-nav__frame {
+  width: min(
+    max(640px, calc(0.62 * min(1152px, calc(100vw - 32px)))),
+    100%
+  );
+}
+
+.vd-nav__bar {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 14px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.4) 10%,
+    rgba(255, 255, 255, 0.8)
+  );
+  box-shadow:
+    0 8px 32px -12px rgba(3, 3, 2, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  transition:
+    border-radius 500ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 500ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vd-nav[data-scrolled="true"] .vd-nav__bar {
+  border-radius: 9999px;
+}
+
+.vd-nav__row {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-left: 1rem;
+  padding-right: 0.5rem;
+  transition:
+    padding 500ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 500ms cubic-bezier(0.22, 1, 0.36, 1),
+    gap 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vd-nav[data-scrolled="true"] .vd-nav__row {
+  gap: 0.75rem;
+}
+
+@media (min-width: 1024px) {
+  .vd-nav__row {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  }
+}
+
+.vd-nav__brand {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (min-width: 1024px) {
+  .vd-nav__brand {
+    justify-self: start;
+  }
+}
+
+.vd-nav__brand-inner {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.vd-nav__mark {
+  display: block;
+  width: auto;
+  height: 1.75rem;
+  flex-shrink: 0;
+  transition: height 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vd-nav[data-scrolled="true"] .vd-nav__mark {
+  height: 2rem;
+}
+
+.vd-nav__links {
+  display: none;
+  min-width: 0;
+  align-items: center;
+  overflow: hidden;
+  max-width: 36rem;
+  opacity: 1;
+  transition:
+    max-width 500ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (min-width: 1024px) {
+  .vd-nav__links {
+    display: flex;
+    min-width: 0;
+    justify-self: center;
+  }
+}
+
+.vd-nav[data-scrolled="true"] .vd-nav__links {
+  max-width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.vd-nav__links-inner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 1.5rem;
+}
+
+.vd-nav[data-scrolled="true"] .vd-nav__links-inner {
+  pointer-events: none;
+}
+
+.vd-nav__link {
+  display: inline-flex;
+  cursor: pointer;
+  align-items: center;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.012em;
+  color: #141414;
+  text-decoration: none;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.vd-nav__link:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.vd-nav__link:focus-visible,
+.vd-nav__btn:focus-visible,
+.vd-nav__menu-btn:focus-visible,
+.vd-nav__mobile-link:focus-visible,
+.vd-nav__mobile-cta:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(20, 20, 20, 0.25);
+}
+
+.vd-nav__actions {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+@media (min-width: 1024px) {
+  .vd-nav__actions {
+    justify-self: end;
+  }
+}
+
+.vd-nav__btn {
+  display: inline-flex;
+  height: 2.25rem;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  padding: 0 0.875rem;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    border-radius 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vd-nav[data-scrolled="true"] .vd-nav__btn {
+  border-radius: 12px;
+}
+
+.vd-nav__btn--github {
+  height: 2.25rem;
+  gap: 7px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  background: transparent;
+  color: #3f3f46;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.vd-nav__btn--github:hover {
+  background: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.06);
+  color: #18181b;
+}
+
+.vd-nav__btn--github:active {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.vd-nav__btn--github svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.vd-nav[data-scrolled="true"] .vd-nav__btn--github {
+  border-radius: 9999px;
+}
+
+.vd-nav__btn--download {
+  height: 2.375rem;
+  gap: 6px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  background: #000;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  letter-spacing: 0;
+  transition: background-color 320ms;
+}
+
+.vd-nav__btn--download:hover {
+  background: #1f2937;
+}
+
+.vd-nav__btn--download:active {
+  background: #111827;
+}
+
+.vd-nav__btn--download svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.vd-nav[data-scrolled="true"] .vd-nav__btn--download {
+  border-radius: 9999px;
+}
+
+/* Like the reference, the mobile bar keeps only the menu button; the actions
+   live inside the menu so the logo and menu never crowd each other. */
+@media (max-width: 767px) {
+  .vd-nav__actions > .vd-nav__btn--github,
+  .vd-nav__actions > .vd-nav__btn--download {
+    display: none;
+  }
+}
+
+.vd-nav__menu-btn {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  height: 2.25rem;
+  width: 2.25rem;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  transition: background-color 150ms ease;
+}
+
+.vd-nav__menu-btn:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+@media (min-width: 1024px) {
+  .vd-nav__menu-btn {
+    display: none;
+  }
+}
+
+.vd-nav__hamburger {
+  position: relative;
+  display: block;
+  height: 1rem;
+  width: 18px;
+}
+
+.vd-nav__hamburger span {
+  position: absolute;
+  left: 0;
+  display: block;
+  height: 1px;
+  width: 100%;
+  background: #141414;
+  transition:
+    top 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vd-nav__hamburger span:nth-child(1) {
+  top: 2px;
+}
+
+.vd-nav__hamburger span:nth-child(2) {
+  top: 8px;
+}
+
+.vd-nav__hamburger span:nth-child(3) {
+  top: 14px;
+}
+
+.vd-nav__menu-btn[aria-expanded="true"] .vd-nav__hamburger span:nth-child(1) {
+  top: 8px;
+  transform: rotate(45deg);
+}
+
+.vd-nav__menu-btn[aria-expanded="true"] .vd-nav__hamburger span:nth-child(2) {
+  opacity: 0;
+}
+
+.vd-nav__menu-btn[aria-expanded="true"] .vd-nav__hamburger span:nth-child(3) {
+  top: 8px;
+  transform: rotate(-45deg);
+}
+
+.vd-nav__mobile {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 50;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-4px);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow:
+    0 18px 50px -20px rgba(3, 3, 2, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  transition:
+    opacity 180ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 180ms;
+}
+
+.vd-nav__mobile[data-open="true"] {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 180ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s;
+}
+
+@media (min-width: 1024px) {
+  .vd-nav__mobile {
+    display: none;
+  }
+}
+
+.vd-nav__mobile-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+}
+
+.vd-nav__mobile-link {
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  color: #141414;
+  text-decoration: none;
+}
+
+.vd-nav__mobile-link:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.vd-nav__mobile-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6px;
+  border-radius: 12px;
+  padding: 11px 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+  background: #141414;
+  text-decoration: none;
+}
+
+.vd-nav__mobile-cta:hover {
+  background: #2a2a2a;
+}
+
+.vd-nav__mobile-cta--github {
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  color: #3f3f46;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+
+.vd-nav__mobile-cta--github:hover {
+  background: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.06);
+  color: #18181b;
+}
+
+.vd-nav__mobile-cta--github svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.vd-nav__mobile-cta--download {
+  gap: 6px;
+  border-radius: 9999px;
+  padding: 10px 18px;
+  background: #000;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  transition: background-color 320ms;
+}
+
+.vd-nav__mobile-cta--download:hover {
+  background: #1f2937;
+}
+
+.vd-nav__mobile-cta--download:active {
+  background: #111827;
+}
+
+.vd-nav__mobile-cta--download svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vd-nav__frame,
+  .vd-nav__bar,
+  .vd-nav__row,
+  .vd-nav__mark,
+  .vd-nav__links,
+  .vd-nav__btn,
+  .vd-nav__mobile,
+  .vd-nav__hamburger span {
+    transition-duration: 0.01ms;
+  }
+}
