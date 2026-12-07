@@ -2472,13 +2472,37 @@ function createNotch(): void {
     overlay: overlayPresenter,
     cursorPoint: cursorScreenPoint,
     displayUnderCursor,
-    captureDisplay
+    captureDisplay,
+    getActionToggles: () => {
+      const toggles = currentNativeActionToggles()
+      return {
+        insertText: toggles.insertText,
+        createPrompt: toggles.createPrompt
+      }
+    },
+    windowAtPoint: (x, y) => windowAtPoint(x, y, process.pid),
+    cropDisplayImage,
+    canShieldCapture: () => true
   })
 
-  const nativePaste = new NativePasteService()
+  const nativePaste = ensureNativePasteService()
   dictationAudioCapture = new NotchAudioCaptureProvider()
   const transcriptPolisher = createTranscriptPolisher()
+  mediaDuck = new MediaDuckController({
+    getEnabled: () => settings.muteWhenDictating !== false
+  })
   getActiveWindowService().start()
+  unsubscribeActiveWindowContext?.()
+  const initialActiveWindow = getActiveWindowService().getActiveWindow()
+  if (initialActiveWindow && !isOwnWindowInfo(initialActiveWindow)) {
+    lastExternalWindow = initialActiveWindow
+  }
+  unsubscribeActiveWindowContext = getActiveWindowService().subscribe((win) => {
+    if (win && !isOwnWindowInfo(win)) {
+      lastExternalWindow = win
+    }
+    screenService?.notifyWindowContextChanged()
+  })
 
   dictationCoordinator = new DictationCoordinator({
     audioCapture: dictationAudioCapture,
@@ -2487,13 +2511,24 @@ function createNotch(): void {
     getDictationSettings: () => settings.dictation,
     polishLlm: transcriptPolisher,
     pillController: pillController ?? undefined,
+    mediaDuck,
+    onStateChange: (state) => {
+      attentionArbiter.setSignal('recording', state === 'recording')
+      attentionArbiter.setSignal(
+        'transcriptionProcessing',
+        state === 'transcribing' || state === 'pasting'
+      )
+      attentionArbiter.setSignal(
+        'handsFreeBusy',
+        state !== 'idle' && Boolean(dictationCoordinator?.isHandsFree())
+      )
+    },
     onTranscript: (raw, polished, meta) => {
       console.log(
         `[dictation] context=${meta.contextType} style=${meta.style} polish=${meta.polishedBy} raw: "${raw}" -> polished: "${polished}"`
       )
-      const activeWindow = getActiveWindowService().getActiveWindow()
-      const appName = activeWindow?.appName || 'VoiceDesk'
-      const appIcon = activeWindow?.appName ? getActiveWindowService().getCachedAppIcon(activeWindow.appName) : null
+      const targetWindow = meta.windowContext ?? getActiveWindowService().getActiveWindow()
+      const { appName, appIcon } = resolveActiveAppContext(targetWindow)
       historyStore?.record({
         prompt: polished,
         reply: '',
@@ -2523,8 +2558,33 @@ function createNotch(): void {
       effectiveAsrMode() === 'fake' || Boolean(speechService?.ensureReadyOrPrompt()),
     polishLlm: transcriptPolisher,
     getDictationSettings: () => settings.dictation,
-    onActivity: (activity: NotchActivity) => sendToMain(IPC.notchActivity, activity),
-    onTurnComplete: () => undefined
+    mediaDuck,
+    restingEnabled: Boolean(settings.onboardingCompleted),
+    getActionToggles: () => currentNativeActionToggles(),
+    getTargetEditable: () => latestTargetEditable,
+    onClearStagedPrompt: () => {
+      ;(promptInsertService ?? assistantService?.getPromptInsertService())?.clearStagedPrompt()
+    },
+    onClearStagedDraft: () => {
+      ;(promptInsertService ?? assistantService?.getPromptInsertService())?.clearStagedDraft()
+    },
+    onActivity: (activity: NotchActivity) => {
+      sendToMain(IPC.notchActivity, activity)
+      attentionArbiter.setSignal(
+        'agentModeBusy',
+        activity.phase === 'listening' ||
+          activity.phase === 'processing' ||
+          activity.phase === 'acting'
+      )
+      attentionArbiter.evaluate()
+    },
+    onTurnComplete: () => {
+      const stillBusy = Boolean(
+        notchController && (notchController.active || notchController.isActing())
+      )
+      attentionArbiter.setSignal('agentModeBusy', stillBusy)
+      attentionArbiter.evaluate()
+    }
   })
 
 
@@ -2591,12 +2651,14 @@ async function initialize(): Promise<void> {
   initializeDatabase({
     filePath: process.env.KESTREL_DB_PATH ?? join(app.getPath('userData'), 'kestrel.db')
   })
+  schedulingStore = new SchedulingStore(getDatabase())
 
   const settingsPath =
     process.env.KESTREL_SETTINGS_PATH?.trim() ||
     join(app.getPath('userData'), 'kestrel-settings.json')
   settingsStore = new SettingsStore(settingsPath)
   settings = settingsStore.load()
+  syncLoginItemWithSettings(app, settings.launchAtLogin !== false, loginItemContext())
   syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
   nativeTheme.off('updated', handleNativeThemeUpdated)
   nativeTheme.on('updated', handleNativeThemeUpdated)
