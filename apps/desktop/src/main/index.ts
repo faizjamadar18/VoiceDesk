@@ -8,6 +8,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   screen,
   session,
   shell,
@@ -20,11 +21,17 @@ import {
   IPC,
   DEFAULT_DICTATION_HOTKEY,
   DEFAULT_HANDS_FREE_HOTKEY,
+  DEFAULT_MIC_DEVICE_ID,
+  DEFAULT_MIC_SELECTED_LABEL,
+  DEFAULT_NATIVE_ACTION_TOGGLES,
   MAX_SHORTCUTS_PER_MODE,
   findTriggerContainingChord,
   isIntegrationId,
   normalizeAppearanceTheme,
   normalizeIntegrationActionPermissions,
+  normalizeNativeActionToggles,
+  normalizeNonEmptyString,
+  normalizeSideNotchHiddenUntil,
   shortcutKey,
   shortcutTokens,
   shouldToolRequireConfirmation,
@@ -37,12 +44,14 @@ import {
   type IntegrationDisconnectResult,
   type KestrelRuntimeState,
   type KestrelSettings,
+  type NativeActionToggles,
   type NotchActivity,
   type NotchAudioPayload,
   type NotchOpenResult,
   type NotchSlackRecentMessage,
   type NotchSlackTargetItem,
   type SaveSettingsResult,
+  type SchedulingActionResult,
   type SettingsNavigationTab
 } from '../shared/types'
 import { normalizeDictationSettings } from '../shared/dictation'
@@ -64,6 +73,8 @@ import { ComposioKeyStore } from './assistant/composio/key'
 import { loadEnvFiles } from './assistant/env'
 import { AssistantServer, parseApiAddress } from './assistant/server'
 import { AssistantService, emptyIntegrationsStatus } from './assistant/service'
+import { WindowsActionExecutor } from './assistant/actions'
+import { PromptInsertService } from './assistant/prompt-insert'
 import { AuthService, syncUserToBackend } from './auth/auth-service'
 import { FileAuthStore } from './auth/file-store'
 import { closeDatabase, getDatabase, initializeDatabase } from './db'
