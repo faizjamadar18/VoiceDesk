@@ -418,7 +418,7 @@ export const DropdownMenuContent = forwardRef<HTMLDivElement, DropdownMenuConten
         className={cn(
           'z-[150] min-w-[12rem] overflow-y-auto overflow-x-hidden overscroll-contain rounded-2xl border backdrop-blur-xl p-2 shadow-2xl shadow-black/10 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-96 data-[state=open]:zoom-in-97 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2',
           isDarkMode
-            ? 'border-[var(--dark-modal-border)] bg-[var(--dark-modal-elevated)] text-gray-100'
+            ? 'border-[var(--dark-modal-border)] bg-[var(--vowen-card)] text-gray-100'
             : 'border-gray-200/80 bg-white/95 text-gray-900',
           className
         )}
