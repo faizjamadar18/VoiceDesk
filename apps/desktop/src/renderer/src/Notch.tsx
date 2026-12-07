@@ -1211,16 +1211,23 @@ export default function Notch(): JSX.Element {
       }
     }
 
+    // Settings broadcasts are newer than the mount-time hydration reply. Track
+    // how many live updates were applied while getSettings() is in flight so a
+    // late hydration cannot revert a toggle the user just made.
+    let liveSettingsRevision = 0
+    const offSettings = api?.onSettingsChanged?.((next) => {
+      liveSettingsRevision += 1
+      applySettings(next)
+    })
+
+    const hydrationRevision = liveSettingsRevision
     void api
       ?.getSettings?.()
       ?.then((loaded) => {
+        if (liveSettingsRevision !== hydrationRevision) return
         applySettings(loaded)
       })
       .catch(() => undefined)
-
-    const offSettings = api?.onSettingsChanged?.((next) => {
-      applySettings(next)
-    })
 
     const offStart = api.onNotchStart(({ sessionId, handsFree: startHandsFree, skipSound }) => {
       dismissAnimator.cancel()
