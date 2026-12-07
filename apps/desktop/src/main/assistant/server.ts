@@ -557,6 +557,10 @@ export class AssistantServer {
     return `http://${this.address.host}:${this.address.port}`
   }
 
+  getPromptInsertService(): PromptInsertService {
+    return this.service.getPromptInsertService()
+  }
+
   listen(): Promise<void> {
     return new Promise((resolve, reject) => {
       const onError = (error: Error): void => {
@@ -617,8 +621,12 @@ export class AssistantServer {
       return
     }
     if (method === 'POST' && path === '/act') {
-      const { transcript, selectedText } = await this.readAct(req)
-      jsonResponse(res, 200, await this.service.act(transcript, selectedText))
+      const { transcript, selectedText, turnContext } = await this.readAct(req)
+      jsonResponse(
+        res,
+        200,
+        await this.service.act(transcript, selectedText, turnContext)
+      )
       return
     }
     if (method === 'POST' && path === '/act/confirm') {
@@ -645,6 +653,7 @@ export class AssistantServer {
   private async readAct(req: IncomingMessage): Promise<{
     transcript: string
     selectedText: string | null
+    turnContext: AssistantTurnContext | undefined
   }> {
     const body = await this.readJson(req)
     const issues: ValidationIssue[] = []
