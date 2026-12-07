@@ -383,6 +383,14 @@ function installFakeKestrelApi() {
       callbacks.onHide = cb
       return () => {}
     }),
+    onNotchCollapse: vi.fn((cb: () => void) => {
+      callbacks.onCollapse = cb
+      return () => {}
+    }),
+    onNotchPointer: vi.fn((cb: (p: NotchPointerPayload) => void) => {
+      callbacks.onPointer = cb
+      return () => {}
+    }),
     onNotchDismiss: vi.fn((cb: () => void) => {
       callbacks.onDismiss = cb
       return () => {}
@@ -417,7 +425,12 @@ function installFakeKestrelApi() {
     removeNotchSelectedText: vi.fn(),
     setNotchFocusable: vi.fn(),
     startNotchTyping: vi.fn(),
+    collapseNotch: vi.fn(),
     copyToClipboard: vi.fn(),
+    copyNotchDraft: vi.fn(),
+    dismissNotchDraft: vi.fn(),
+    copyNotchPrompt: vi.fn(),
+    dismissNotchPrompt: vi.fn(),
     setNotchRegion: vi.fn()
   }
   ;(globalThis.window as unknown as { kestrel: unknown }).kestrel = api
