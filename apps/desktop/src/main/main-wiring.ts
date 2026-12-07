@@ -279,6 +279,11 @@ export function buildNonProviderSettingsPatch(
           )
         }
       : {}),
+    ...(hasNativeActionTogglesObject
+      ? {
+          nativeActionToggles: normalizeNativeActionToggles(input.nativeActionToggles)
+        }
+      : {}),
     dictation: input.dictation
   }
 }
@@ -311,6 +316,151 @@ export function applyIntegrationActionPermissionChange(
     ...normalizedCurrent,
     [key]: asksFirst
   })
+}
+
+export const MACOS_SCREEN_RECORDING_SETTINGS_URL =
+  'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
+
+export interface NativeActionsServiceDeps {
+  platform: NodeJS.Platform
+  getToggles: () => NativeActionToggles | undefined
+  saveToggles: (next: NativeActionToggles) => KestrelSettings
+  broadcastSettings: (settings: KestrelSettings) => void
+  getScreenPermissionStatus: () => Promise<SystemPermissionStatus> | SystemPermissionStatus
+  requestScreenPermission: () => Promise<SystemPermissionRequestResult>
+  openExternal: (url: string) => Promise<void>
+}
+
+function isNativeActionsPlatformSupported(platform: NodeJS.Platform): boolean {
+  return platform === 'win32' || platform === 'darwin'
+}
+
+function mapWiredNativeActionStatuses(
+  toggles: NativeActionToggles,
+  platformSupported: boolean
+): NativeActionStatus[] {
+  return WIRED_NATIVE_ACTION_IDS.map((id) => ({
+    id,
+    enabled: Boolean(toggles[id]) && platformSupported,
+    available: platformSupported
+  }))
+}
+
+/**
+ * List availability and toggle status for the 4 wired native actions
+ * (`insertText`, `createPrompt`, `editText`, `openApp`), plus macOS Screen Recording state.
+ */
+export async function listNativeActions(
+  deps: Pick<NativeActionsServiceDeps, 'platform' | 'getToggles' | 'getScreenPermissionStatus'>
+): Promise<NativeActionsListResult> {
+  const platformSupported = isNativeActionsPlatformSupported(deps.platform)
+  try {
+    const toggles = normalizeNativeActionToggles(deps.getToggles())
+    const actions = mapWiredNativeActionStatuses(toggles, platformSupported)
+    const screenRecordingPermission =
+      deps.platform === 'darwin' ? await deps.getScreenPermissionStatus() : 'granted'
+    return {
+      success: true,
+      platformSupported,
+      actions,
+      screenRecordingPermission
+    }
+  } catch (error) {
+    return {
+      success: false,
+      platformSupported,
+      error: error instanceof Error ? error.message : 'Failed to list native actions'
+    }
+  }
+}
+
+/**
+ * Validate and toggle one of the 4 wired native actions, persist to SettingsStore,
+ * broadcast `settingsChanged`, and prompt Screen Recording permission on macOS when
+ * enabling `insertText`.
+ */
+export async function toggleNativeAction(
+  deps: Pick<
+    NativeActionsServiceDeps,
+    | 'platform'
+    | 'getToggles'
+    | 'saveToggles'
+    | 'broadcastSettings'
+    | 'getScreenPermissionStatus'
+    | 'requestScreenPermission'
+  >,
+  rawPayload: unknown
+): Promise<NativeActionsToggleResult> {
+  if (typeof rawPayload !== 'object' || rawPayload === null || Array.isArray(rawPayload)) {
+    return {
+      success: false,
+      error: 'Invalid native action toggle payload'
+    }
+  }
+  const payload = rawPayload as {
+    id?: unknown
+    enabled?: unknown
+    screenPermissionFlow?: unknown
+  }
+  if (typeof payload.id !== 'string' || typeof payload.enabled !== 'boolean') {
+    return {
+      success: false,
+      error: 'Invalid native action toggle payload'
+    }
+  }
+  if (!isWiredNativeActionId(payload.id)) {
+    return {
+      success: false,
+      error: `Unknown native action: ${payload.id}`
+    }
+  }
+
+  const platformSupported = isNativeActionsPlatformSupported(deps.platform)
+  try {
+    const current = normalizeNativeActionToggles(deps.getToggles())
+    const nextToggles: NativeActionToggles = {
+      ...current,
+      [payload.id]: payload.enabled
+    }
+    const savedSettings = deps.saveToggles(nextToggles)
+    deps.broadcastSettings(savedSettings)
+
+    let screenRecordingPermission: SystemPermissionStatus | undefined
+    if (payload.id === 'insertText' && payload.enabled && deps.platform === 'darwin') {
+      const currentStatus = await deps.getScreenPermissionStatus()
+      if (currentStatus !== 'granted' && payload.screenPermissionFlow !== 'drag-panel') {
+        const permissionResult = await deps.requestScreenPermission()
+        screenRecordingPermission = permissionResult.status.screen
+      } else {
+        screenRecordingPermission = currentStatus
+      }
+    }
+
+    const persistedToggles = normalizeNativeActionToggles(savedSettings.nativeActionToggles)
+    return {
+      success: true,
+      actions: mapWiredNativeActionStatuses(persistedToggles, platformSupported),
+      ...(screenRecordingPermission !== undefined ? { screenRecordingPermission } : {})
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to toggle native action'
+    }
+  }
+}
+
+/**
+ * Trigger Screen Recording permission prompt and open macOS System Settings -> Screen Recording.
+ */
+export async function openScreenRecordingSettings(
+  deps: Pick<NativeActionsServiceDeps, 'platform' | 'requestScreenPermission' | 'openExternal'>
+): Promise<void> {
+  if (deps.platform !== 'darwin') return
+  const result = await deps.requestScreenPermission()
+  if (result.granted) {
+    await deps.openExternal(MACOS_SCREEN_RECORDING_SETTINGS_URL)
+  }
 }
 
 /** Extract valid optional voice/speed synthesis overrides from an IPC payload. */
