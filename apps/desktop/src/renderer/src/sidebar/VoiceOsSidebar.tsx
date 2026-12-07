@@ -9,7 +9,11 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent
 } from 'react'
-import type { HistoryRecord } from '../../../shared/types'
+import {
+  normalizeSideNotchHiddenUntil,
+  type HistoryRecord,
+  type KestrelSettings
+} from '../../../shared/types'
 import {
   buildSideNotchClipPath,
   CLOSING_TIMING,
@@ -30,17 +34,26 @@ import {
   SLIVER_DRAG_THRESHOLD,
   SLIVER_HOVER_WIDTH,
   SLIVER_MAX_DOTS,
-  SLIVER_POPOVER_LEFT,
   SLIVER_POSITION_KEY,
   SLIVER_SHOULDER,
   SLIVER_VISIBILITY_EASING,
   SLIVER_VISIBILITY_TRANSITION_MS,
   SLIVER_WIDTH,
+  sliverPopoverBounds,
   sliverTop,
-  truncateTitle
+  truncateTitle,
+  type HideDuration,
+  type SliverPopoverView
 } from './geometry'
 import { SliverPopover } from './SliverPopover'
+import { useSideNotchHidden } from '../hooks/useSideNotchHidden'
 import './sidebar.css'
+
+const HIDE_10M_MS = 10 * 60_000
+const HIDE_1H_MS = 60 * 60_000
+const SLIVER_HOVER_HINT_MS = 800
+const SLIVER_LEAVE_GRACE_MS = 180
+const SLIVER_NOTICE_DURATION_MS = 8000
 
 function SearchIcon({ className }: { className?: string }): JSX.Element {
   return (
@@ -107,12 +120,115 @@ function readStoredPosition(): number {
   }
 }
 
+function formatShortcutLabel(hotkey: string): string {
+  return hotkey
+    .split('+')
+    .map((k) => (k === 'Control' ? 'Ctrl' : k))
+    .join('+')
+}
+
+function useSliverPopover(canHover: boolean, suppressed: boolean, canOpenMenu: boolean) {
+  const [view, setView] = useState<SliverPopoverView | null>(null)
+  const showTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearTimers = useCallback(() => {
+    if (showTimer.current) clearTimeout(showTimer.current)
+    if (leaveTimer.current) clearTimeout(leaveTimer.current)
+    if (noticeTimer.current) clearTimeout(noticeTimer.current)
+    showTimer.current = null
+    leaveTimer.current = null
+    noticeTimer.current = null
+  }, [])
+
+  const dismiss = useCallback(() => {
+    clearTimers()
+    setView(null)
+  }, [clearTimers])
+
+  const dismissNonNotice = useCallback(() => {
+    if (showTimer.current) {
+      clearTimeout(showTimer.current)
+      showTimer.current = null
+    }
+    setView((current) => {
+      if (current?.kind === 'notice') return current
+      if (leaveTimer.current) {
+        clearTimeout(leaveTimer.current)
+        leaveTimer.current = null
+      }
+      return null
+    })
+  }, [])
+
+  useEffect(() => clearTimers, [clearTimers])
+
+  useEffect(() => {
+    if (suppressed) {
+      dismiss()
+    } else if (!canHover) {
+      dismissNonNotice()
+    }
+  }, [canHover, suppressed, dismiss, dismissNonNotice])
+
+  const trackPointer = useCallback(
+    (inside: boolean) => {
+      if (suppressed || view?.kind === 'notice') return
+      if (inside && canHover) {
+        if (leaveTimer.current) {
+          clearTimeout(leaveTimer.current)
+          leaveTimer.current = null
+        }
+        if (!view && !showTimer.current) {
+          showTimer.current = setTimeout(() => {
+            showTimer.current = null
+            setView({ kind: 'hint' })
+          }, SLIVER_HOVER_HINT_MS)
+        }
+      } else {
+        if (showTimer.current) {
+          clearTimeout(showTimer.current)
+          showTimer.current = null
+        }
+        if (view && !leaveTimer.current) {
+          leaveTimer.current = setTimeout(dismiss, SLIVER_LEAVE_GRACE_MS)
+        }
+      }
+    },
+    [canHover, suppressed, view, dismiss]
+  )
+
+  const openMenu = useCallback(() => {
+    if (suppressed || !canOpenMenu) return
+    clearTimers()
+    setView({ kind: 'menu' })
+  }, [clearTimers, suppressed, canOpenMenu])
+
+  const showNotice = useCallback(
+    (message: string) => {
+      clearTimers()
+      setView({ kind: 'notice', message })
+      noticeTimer.current = setTimeout(dismiss, SLIVER_NOTICE_DURATION_MS)
+    },
+    [clearTimers, dismiss]
+  )
+
+  return {
+    view: suppressed ? null : view,
+    trackPointer,
+    openMenu,
+    showNotice,
+    dismiss,
+    dismissNonNotice
+  }
+}
+
 export function VoiceOsSidebar(): JSX.Element {
   const [isExpanded, setIsExpanded] = useState(false)
   const [isPinned, setIsPinned] = useState(false)
   const [isCollapsedHovered, setIsCollapsedHovered] = useState(false)
   const [isLeftEdgeHovered, setIsLeftEdgeHovered] = useState(false)
-  const [showPopover, setShowPopover] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [history, setHistory] = useState<HistoryRecord[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -121,14 +237,16 @@ export function VoiceOsSidebar(): JSX.Element {
   const [collapseSettled, setCollapseSettled] = useState(true)
   const [isLoading, setIsLoading] = useState(true)
   const [shortcutLabel, setShortcutLabel] = useState('Ctrl+Alt')
-
-  const popoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [hideSideNotchWhenMinimized, setHideSideNotchWhenMinimized] = useState(false)
+  const [sideNotchHiddenUntil, setSideNotchHiddenUntil] = useState(0)
+  const [noticeHeight, setNoticeHeight] = useState<number | undefined>(undefined)
 
   const [viewportHeight, setViewportHeight] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerHeight : 800
   )
 
   const panelRef = useRef<HTMLElement | null>(null)
+  const popoverHostRef = useRef<HTMLDivElement | null>(null)
   const dragPointerRef = useRef<{
     id: number
     x: number
