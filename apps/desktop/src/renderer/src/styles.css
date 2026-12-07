@@ -170,17 +170,17 @@
   --accent-foreground: #fafafa;
   --destructive: #7f1d1d;
   --destructive-foreground: #fafafa;
-  --border: #0d0d0d;
-  --input: #0d0d0d;
+  --border: var(--vowen-line);
+  --input: var(--vowen-line);
   --ring: #d4d4d4;
-  --content-background: var(--dark-dashboard-background, #16171a);
-  --content-background-gradient: linear-gradient(180deg, #18191d 0%, var(--dark-dashboard-background, #16171a) 100%);
+  --content-background: var(--vowen-panel);
+  --content-background-gradient: linear-gradient(180deg, #161618 0%, #141416 100%);
 
   /* Dashboard base tokens (dark mode) */
-  --dashboard-bg: #16171a;
-  --dashboard-card: #222327;
-  --dashboard-border: #dfe2e80f;
-  --dashboard-highlight: #eff1f506;
+  --dashboard-bg: var(--vowen-page);
+  --dashboard-card: var(--vowen-card);
+  --dashboard-border: var(--vowen-line);
+  --dashboard-highlight: rgba(255, 255, 255, 0.03);
   --dashboard-text: #f3f4f6;
   --dashboard-secondary: #9ca3af;
   --dashboard-icon: #d1d5db;
