@@ -738,14 +738,11 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     const currentSession = ++sessionRef.current
 
     const acquire = async (): Promise<MediaStream> => {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: false,
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        }
+      const stream = await openMicrophoneStream(micSettingsRef.current, {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
       })
       streamRef.current = stream
       return stream
@@ -855,13 +852,25 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     }
   }, [])
 
-  const isVisible = state.mode !== 'idle'
+  const isIdlePillEnabled = state.mode === 'idle' && showBarAlways && onboardingCompleted
+  isIdlePillEnabledRef.current = isIdlePillEnabled
+
+  useEffect(() => {
+    if (!isIdlePillEnabled) {
+      setIsIdleHovered(false)
+    }
+  }, [isIdlePillEnabled])
+
+  const isVisible = state.mode !== 'idle' || isIdlePillEnabled
   const isHandsFree = state.mode === 'recording' && Boolean(state.handsFree)
   const hasAppIcon = Boolean(state.targetApp?.icon)
+  const finishHotkeyTokens = acceleratorToDisplayKeys(primaryHotkey)
+  const showIdleHintPopup = isIdlePillEnabled && isIdleHovered && finishHotkeyTokens.length > 0
   const showTimeLimitPopup =
     state.mode === 'recording' && timeLimitCountdown !== null && timeLimitCountdown > 0
   const hasVisiblePopup = Boolean(
-    (handsFreeHint !== null && !isHandsFree) ||
+    showIdleHintPopup ||
+      (handsFreeHint !== null && !isHandsFree) ||
       spaceHandsFreeHint !== null ||
       showTimeLimitPopup ||
       showAutoEnded
@@ -871,8 +880,13 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     const kestrel = window.kestrel
     if (!kestrel?.setPillRegion) return
 
+    if (prevReportedModeRef.current !== state.mode) {
+      prevReportedModeRef.current = state.mode
+      lastReportedRegionRef.current = undefined
+    }
+
     const syncRegion = (): void => {
-      if (!isHandsFree) {
+      if (!isHandsFree && !isIdlePillEnabled) {
         if (lastReportedRegionRef.current !== null) {
           lastReportedRegionRef.current = null
           kestrel.setPillRegion?.(null)
@@ -880,10 +894,15 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
         return
       }
 
-      const nextRegion = measureInteractiveRegion([
-        pillBoxRef.current,
-        hasVisiblePopup ? popupStackRef.current : null
-      ])
+      const measured = measureInteractiveRegion(
+        isHandsFree
+          ? [pillBoxRef.current, hasVisiblePopup ? popupStackRef.current : null]
+          : [pillBoxRef.current]
+      )
+      const nextRegion =
+        measured && isIdlePillEnabled && isIdleHovered
+          ? expandCenteredBottomRegion(measured, HOVERED_PILL_WIDTH, DICTATION_PILL_HEIGHT)
+          : measured
       const key = nextRegion
         ? `${nextRegion.left},${nextRegion.top},${nextRegion.width},${nextRegion.height}`
         : null
@@ -902,12 +921,14 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       syncRegion()
     })
     if (pillBoxRef.current) observer.observe(pillBoxRef.current)
-    if (hasVisiblePopup && popupStackRef.current) observer.observe(popupStackRef.current)
+    if (isHandsFree && hasVisiblePopup && popupStackRef.current) {
+      observer.observe(popupStackRef.current)
+    }
 
     return () => {
       observer.disconnect()
     }
-  }, [isHandsFree, hasVisiblePopup, hoveredControl])
+  }, [state.mode, isHandsFree, isIdlePillEnabled, isIdleHovered, hasVisiblePopup, hoveredControl])
 
   useEffect(() => {
     return () => {
@@ -935,9 +956,12 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     const errorText = state.error || 'Failed'
     width = Math.min(280, Math.max(136, 44 + errorText.length * 8))
     height = DICTATION_PILL_HEIGHT
+  } else if (isIdlePillEnabled && isIdleHovered) {
+    width = HOVERED_PILL_WIDTH
+    height = DICTATION_PILL_HEIGHT
   } else {
-    width = 36
-    height = 8
+    width = IDLE_PILL_WIDTH
+    height = IDLE_PILL_HEIGHT
   }
 
   const wrapperStyle: React.CSSProperties = {
@@ -960,8 +984,8 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     WebkitBackdropFilter: 'blur(14px)',
     borderRadius: '24px',
     boxSizing: 'border-box',
-    pointerEvents: 'auto',
-    cursor: 'default',
+    pointerEvents: isVisible ? 'auto' : 'none',
+    cursor: isIdlePillEnabled && isIdleHovered ? 'pointer' : 'default',
     transition:
       'width 0.15s ease, height 0.15s ease, background-color 0.15s ease, border-radius 0.15s ease, box-shadow 0.15s ease'
   }
