@@ -359,6 +359,7 @@ function installFakeKestrelApi() {
   const callbacks: NotchCallbacks = {}
   const api = {
     getSettings: vi.fn(async () => ({ hotkey: 'Control+Space' })),
+    getSettingsSync: vi.fn((): Record<string, unknown> | null => null),
     onSettingsChanged: vi.fn((cb: (s: Record<string, unknown>) => void) => {
       callbacks.onSettingsChanged = cb
       return () => {}
