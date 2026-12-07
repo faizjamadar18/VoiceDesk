@@ -519,6 +519,44 @@ describe('SettingsStore', () => {
     expect('customApiEntries' in settings.languageModel).toBe(false)
   })
 
+  it('preserves explicit persisted openai/gpt-oss-20b selection without overwriting it', () => {
+    const { file } = setup()
+    writeFileSync(
+      file,
+      JSON.stringify({
+        languageModel: {
+          provider: 'groq',
+          connected: true,
+          model: 'openai/gpt-oss-20b',
+          configs: {
+            groq: {
+              provider: 'groq',
+              connected: true,
+              model: 'openai/gpt-oss-20b'
+            }
+          },
+          learnedTextOnlyModels: {}
+        }
+      }),
+      'utf8'
+    )
+
+    const loaded = createStore(file).load()
+    expect(loaded.languageModel).toEqual({
+      provider: 'groq',
+      connected: true,
+      model: 'openai/gpt-oss-20b',
+      configs: {
+        groq: {
+          provider: 'groq',
+          connected: true,
+          model: 'openai/gpt-oss-20b'
+        }
+      },
+      learnedTextOnlyModels: {}
+    })
+  })
+
   it('allows configured speech custom server without requiring a model name', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kestrel-settings-'))
     try {
