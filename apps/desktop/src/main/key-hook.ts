@@ -8,6 +8,7 @@ export interface KeyHookCallbacks {
   onCancel: () => void
   onEscape?: () => void
   onMouseDown?: (event: { x: number; y: number }) => void
+  onMouseUp?: (event: { x: number; y: number; button?: number }) => void
 }
 
 export interface KeyHookHandle {
@@ -20,6 +21,7 @@ export interface KeyHookOptions {
    * an input we synthesised ourselves (a clipboard capture) and is dropped.
    */
   isEventSuppressed?: () => boolean
+  platform?: NodeJS.Platform
 }
 
 export type KeyCodeMap = Record<string, number>
@@ -33,6 +35,8 @@ export interface UnifiedKeyEvent {
 export interface UnifiedKeyHookCallbacks {
   onKeyEvent: (event: UnifiedKeyEvent) => void
   onMouseDown?: (event: { x: number; y: number }) => void
+  onMouseUp?: (event: { x: number; y: number; button?: number }) => void
+  onPasteChord?: (capturedAtMs: number) => void
 }
 
 const UIOHOOK_NAME_TO_TOKEN: Record<string, string> = {
