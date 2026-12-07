@@ -449,6 +449,8 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
 
   beforeEach(() => {
     vi.useFakeTimers()
+    windowListeners.clear()
+    documentListeners.clear()
     soundSpies.playSound.mockClear()
     soundSpies.preloadSounds.mockClear()
     latestProcessor = null
@@ -651,5 +653,652 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
       callbacks.onAutoEnded?.()
     })
     expect(textOf(container)).not.toContain('20 min limit · sending in')
+  })
+
+  it('respects toggleSounds for toggleOn/toggleOff while leaving alert and manusComplete active, and routes micDeviceId via openMicrophoneStream', async () => {
+    const { api, callbacks } = installFakeKestrelApi()
+    api.getSettings.mockResolvedValueOnce({
+      hotkey: 'Control+Space',
+      toggleSounds: false,
+      micDeviceId: 'usb-mic-1',
+      micSelected: 'Blue Yeti'
+    } as never)
+
+    const originalMediaDevices = navigator.mediaDevices
+    const getUserMedia = vi.fn(async () => ({
+      getTracks: () => [{ stop: vi.fn() }]
+    }))
+    const enumerateDevices = vi.fn(async () => [
+      { kind: 'audioinput', deviceId: 'default', label: 'Default - Blue Yeti', groupId: 'g0' },
+      { kind: 'audioinput', deviceId: 'usb-mic-1', label: 'Blue Yeti', groupId: 'g1' }
+    ])
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia, enumerateDevices },
+      configurable: true,
+      writable: true
+    })
+
+    try {
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+      getUserMedia.mockClear()
+
+      // Start session with toggleSounds: false and non-default mic
+      await act(async () => {
+        callbacks.onStart?.({ sessionId: 21, handsFree: false })
+        await flushMicrotasks()
+      })
+
+      expect(getUserMedia).toHaveBeenCalledWith({
+        video: false,
+        audio: expect.objectContaining({
+          deviceId: { exact: 'usb-mic-1' }
+        })
+      })
+
+      await act(async () => {
+        latestProcessor?.onaudioprocess?.({
+          inputBuffer: { getChannelData: () => new Float32Array(2048).fill(0.1) }
+        })
+      })
+      expect(soundSpies.playSound).not.toHaveBeenCalledWith('toggleOn')
+
+      // Alert still plays when toggleSounds is false
+      await act(async () => {
+        callbacks.onTimeLimitWarning?.({ remainingSeconds: 60 })
+      })
+      expect(soundSpies.playSound).toHaveBeenCalledWith('alert')
+
+      await act(async () => {
+        callbacks.onStop?.()
+      })
+      expect(soundSpies.playSound).not.toHaveBeenCalledWith('toggleOff')
+
+      // Result phase without speech still plays manusComplete
+      soundSpies.playSound.mockClear()
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'result',
+          transcript: 'Done',
+          selectedText: [],
+          message: 'Finished',
+          spoken: null,
+          at: Date.now()
+        })
+      })
+      expect(soundSpies.playSound).toHaveBeenCalledWith('manusComplete')
+
+      // Live update toggles interaction sounds back on
+      soundSpies.playSound.mockClear()
+      await act(async () => {
+        callbacks.onSettingsChanged?.({ toggleSounds: true })
+        callbacks.onStart?.({ sessionId: 22, handsFree: false })
+        await flushMicrotasks()
+      })
+      await act(async () => {
+        latestProcessor?.onaudioprocess?.({
+          inputBuffer: { getChannelData: () => new Float32Array(2048).fill(0.1) }
+        })
+      })
+      expect(soundSpies.playSound).toHaveBeenCalledWith('toggleOn')
+    } finally {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        value: originalMediaDevices,
+        configurable: true,
+        writable: true
+      })
+    }
+  })
+
+  it('keeps resting notch click-through pre-onboarding and renders interactive 176x4 sliver with hover hysteresis after onboarding', async () => {
+    const win = globalThis.window as unknown as { innerWidth: number }
+    const prevInnerWidth = win.innerWidth
+    win.innerWidth = 720
+    try {
+      const { api, callbacks } = installFakeKestrelApi()
+      api.getSettings.mockResolvedValueOnce({
+        hotkey: 'Control+Space',
+        onboardingCompleted: false,
+        hideTopNotch: false
+      } as unknown as { hotkey: string })
+
+      const { default: Notch } = await import('./Notch')
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      // Pre-onboarding at idle: region cleared (click-through) & transparent veil
+      expect(api.setNotchRegion).toHaveBeenLastCalledWith(null)
+      const preVeil = findNode(
+        container,
+        (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.clipPath !== undefined
+      )
+      expect((getProps(preVeil!)?.style as Record<string, unknown>)?.background).toBe('transparent')
+
+      // Post-onboarding: renders resting 150x4 (176x4 visual) notch & centered hit region
+      await act(async () => {
+        callbacks.onSettingsChanged?.({ onboardingCompleted: true, hideTopNotch: false })
+        callbacks.onState?.({ phase: 'idle', transcript: null, message: null, at: 100 })
+        await flushMicrotasks()
+      })
+
+      const restingRoot = findNode(
+        container,
+        (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined
+      )
+      expect(getAttr(restingRoot!, 'data-agent-notch-geometry-key')).toBe('150|176|4|4')
+      expect(api.setNotchRegion).toHaveBeenLastCalledWith({
+        left: 272,
+        top: 0,
+        width: 176,
+        height: 4
+      })
+
+      // Hover entry within 2px bottom pad (x=360, y=5) widens & grows with hysteresis
+      await act(async () => {
+        callbacks.onPointer?.({ inside: false, x: 360, y: 5 })
+      })
+      const hoveredRoot = findNode(
+        container,
+        (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined
+      )
+      expect(getAttr(hoveredRoot!, 'data-agent-notch-geometry-key')).toBe('166|192|10|10')
+      expect(api.setNotchRegion).toHaveBeenLastCalledWith({
+        left: 264,
+        top: 0,
+        width: 192,
+        height: 10
+      })
+
+      // Stays hovered inside 8px exit hysteresis (y=12), then exits at y=15
+      await act(async () => {
+        callbacks.onPointer?.({ inside: false, x: 360, y: 12 })
+      })
+      expect(
+        getAttr(
+          findNode(container, (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined)!,
+          'data-agent-notch-geometry-key'
+        )
+      ).toBe('166|192|10|10')
+
+      await act(async () => {
+        callbacks.onPointer?.({ inside: false, x: 360, y: 15 })
+      })
+      expect(
+        getAttr(
+          findNode(container, (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined)!,
+          'data-agent-notch-geometry-key'
+        )
+      ).toBe('150|176|4|4')
+
+      // Click on resting sliver opens composer and main collapse returns smoothly to resting 150x4
+      await act(async () => {
+        clickNode(
+          findNode(container, (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined)!
+        )
+      })
+      expect(api.startNotchTyping).toHaveBeenCalledTimes(1)
+      expect(api.setNotchFocusable).toHaveBeenCalledWith(true)
+      expect(
+        findNode(container, (n) => (n.tagName || n.nodeName || '').toLowerCase() === 'textarea')
+      ).not.toBeNull()
+
+      await act(async () => {
+        callbacks.onCollapse?.()
+      })
+      expect(api.setNotchFocusable).toHaveBeenLastCalledWith(false)
+      expect(
+        findNode(container, (n) => (n.tagName || n.nodeName || '').toLowerCase() === 'textarea')
+      ).toBeNull()
+      expect(
+        getAttr(
+          findNode(container, (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined)!,
+          'data-agent-notch-geometry-key'
+        )
+      ).toBe('150|176|4|4')
+    } finally {
+      win.innerWidth = prevInnerWidth
+    }
+  })
+
+  it('keeps hidden top notch clickable at 176x4 without hover grow/widen when hideTopNotch is true', async () => {
+    const win = globalThis.window as unknown as { innerWidth: number }
+    const prevInnerWidth = win.innerWidth
+    win.innerWidth = 720
+    try {
+      const { api, callbacks } = installFakeKestrelApi()
+      api.getSettings.mockResolvedValueOnce({
+        hotkey: 'Control+Space',
+        onboardingCompleted: true,
+        hideTopNotch: true
+      } as unknown as { hotkey: string })
+
+      const { default: Notch } = await import('./Notch')
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      expect(api.setNotchRegion).toHaveBeenLastCalledWith({
+        left: 272,
+        top: 0,
+        width: 176,
+        height: 4
+      })
+      const hiddenVeil = findNode(
+        container,
+        (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.clipPath !== undefined
+      )
+      expect((getProps(hiddenVeil!)?.style as Record<string, unknown>)?.background).toBe(
+        'transparent'
+      )
+
+      // Hovering where it sits does not widen or grow when hideTopNotch is true
+      await act(async () => {
+        callbacks.onPointer?.({ inside: true, x: 360, y: 2 })
+      })
+      expect(
+        getAttr(
+          findNode(container, (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined)!,
+          'data-agent-notch-geometry-key'
+        )
+      ).toBe('150|176|4|4')
+
+      // Voice toggle button must stay disabled when hidden at rest so left-side clicks open composer
+      const idleVoiceBtn = findNode(container, (n) =>
+        hasClass(n, 'agent-notch-voice-toggle-button')
+      )
+      expect(getProps(idleVoiceBtn!)?.disabled).toBe(true)
+
+      // Clicking where it sits opens the expanded opaque black composer
+      await act(async () => {
+        clickNode(
+          findNode(container, (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined)!
+        )
+      })
+      expect(api.startNotchTyping).toHaveBeenCalledTimes(1)
+      expect(api.setNotchFocusable).toHaveBeenCalledWith(true)
+      const composerVeil = findNode(
+        container,
+        (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.clipPath !== undefined
+      )
+      expect((getProps(composerVeil!)?.style as Record<string, unknown>)?.background).toBe('#000')
+
+      // Collapsing returns to invisible 176x4 idle target
+      await act(async () => {
+        callbacks.onCollapse?.()
+      })
+      expect(api.setNotchFocusable).toHaveBeenLastCalledWith(false)
+      expect(api.setNotchRegion).toHaveBeenLastCalledWith({
+        left: 272,
+        top: 0,
+        width: 176,
+        height: 4
+      })
+      const recollapsedVeil = findNode(
+        container,
+        (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.clipPath !== undefined
+      )
+      expect((getProps(recollapsedVeil!)?.style as Record<string, unknown>)?.background).toBe(
+        'transparent'
+      )
+    } finally {
+      win.innerWidth = prevInnerWidth
+    }
+  })
+
+  it('renders ScheduleCard for schedule payload card with groups, timeline dots, repeat, footnote, and bottom hint', async () => {
+    const { callbacks } = installFakeKestrelApi()
+
+    await act(async () => {
+      root.render(createElement(Notch))
+      await flushMicrotasks()
+    })
+
+    await act(async () => {
+      callbacks.onState?.({
+        phase: 'result',
+        transcript: 'What reminders do I have?',
+        selectedText: [],
+        message: 'You have 3 scheduled reminders.',
+        card: {
+          kind: 'schedule',
+          title: 'Reminders',
+          trailing: '3',
+          groups: [
+            {
+              label: 'Today',
+              entries: [
+                { time: '5:00 PM', title: 'Call mom', state: 'next', note: 'in 1h' },
+                { time: '9:00 PM', title: 'Take medicine', repeat: true, note: 'Daily' }
+              ]
+            },
+            {
+              label: 'Paused',
+              entries: [{ title: 'Stretch break', state: 'paused' }]
+            }
+          ],
+          footnote: 'watching Gmail'
+        },
+        spoken: null,
+        at: Date.now()
+      })
+    })
+
+    const renderedText = textOf(container)
+    expect(renderedText).toContain('Reminders')
+    expect(renderedText).toContain('3')
+    expect(renderedText).toContain('Today')
+    expect(renderedText).toContain('5:00 PM')
+    expect(renderedText).toContain('Call mom')
+    expect(renderedText).toContain('in 1h')
+    expect(renderedText).toContain('Take medicine')
+    expect(renderedText).toContain('↻')
+    expect(renderedText).toContain('Daily')
+    expect(renderedText).toContain('Paused')
+    expect(renderedText).toContain('Stretch break')
+    expect(renderedText).toContain('watching Gmail')
+    // Timeline dots: next uses #f28c00 with NEXT_RING; paused uses transparent + border
+    const nextDot = findNode(container, (n) => getAttr(n, 'data-schedule-dot') === 'next')
+    const pausedDot = findNode(container, (n) => getAttr(n, 'data-schedule-dot') === 'paused')
+    expect((getProps(nextDot!)?.style as Record<string, unknown>).background).toBe('#f28c00')
+    expect((getProps(nextDot!)?.style as Record<string, unknown>).boxShadow).toBe(
+      '0 0 0 3px rgba(242, 140, 0, 0.2)'
+    )
+    expect((getProps(pausedDot!)?.style as Record<string, unknown>).background).toBe('transparent')
+
+    // Answer text is suppressed while ScheduleCard owns the body
+    expect(renderedText).not.toContain('You have 3 scheduled reminders.')
+    // Bottom hint stays visible
+    expect(findNode(container, (n) => hasClass(n, 'agent-notch-composer'))).not.toBeNull()
+  })
+
+  it('recognizes stagedDraft and stagedPrompt in deriveShowBottomHint and deriveHasExpandedContent', () => {
+    const stagedPrompt = { promptId: 'p1', text: 'Do work', shots: [] }
+    const stagedDraft = { draftId: 'd1', text: 'Draft reply', status: 'editing' as const }
+
+    expect(
+      deriveShowBottomHint({
+        isEditingText: false,
+        phase: 'result',
+        showCards: true,
+        showAnswer: false,
+        results: null,
+        weather: null,
+        emailList: null,
+        hasPreviewModel: false,
+        stagedPrompt
+      })
+    ).toBe(true)
+
+    expect(
+      deriveShowBottomHint({
+        isEditingText: false,
+        phase: 'result',
+        showCards: true,
+        showAnswer: false,
+        results: null,
+        weather: null,
+        emailList: null,
+        hasPreviewModel: false,
+        stagedDraft
+      })
+    ).toBe(true)
+
+    expect(
+      deriveHasExpandedContent({
+        isEditingText: false,
+        hasTranscript: false,
+        showAnswer: false,
+        showCards: true,
+        hasCardContent: false,
+        stagedDraft
+      })
+    ).toBe(true)
+
+    expect(
+      deriveHasExpandedContent({
+        isEditingText: false,
+        hasTranscript: false,
+        showAnswer: false,
+        showCards: true,
+        hasCardContent: false,
+        stagedPrompt
+      })
+    ).toBe(true)
+  })
+
+  it('passes gestureShotThumbs into VoiceOsPrompt to render inline shot chips', async () => {
+    const { callbacks } = installFakeKestrelApi()
+
+    await act(async () => {
+      root.render(createElement(Notch))
+      await flushMicrotasks()
+    })
+
+    await act(async () => {
+      callbacks.onState?.({
+        phase: 'result',
+        transcript: 'Inspect [img 1] this button.',
+        selectedText: [],
+        message: 'Done.',
+        gestureShotThumbs: { 1: 'data:image/png;base64,AAA' },
+        spoken: null,
+        at: Date.now()
+      })
+    })
+
+    const chip = findNode(container, (n) => hasClass(n, 'agent-notch-prompt-image-ref'))
+    expect(chip).not.toBeNull()
+    expect(getAttr(chip!, 'aria-label')).toBe('Screenshot 1')
+
+    await act(async () => {
+      ;(getProps(chip!)?.onMouseEnter as (() => void) | undefined)?.()
+    })
+    const docBody = (globalThis.document as unknown as { body: MockDomNode }).body
+    const previewImg = findNode(
+      docBody,
+      (n) => (n.tagName || n.nodeName || '').toLowerCase() === 'img'
+    )
+    expect(previewImg).not.toBeNull()
+    expect(getAttr(previewImg!, 'src')).toBe('data:image/png;base64,AAA')
+  })
+
+  it('renders StagedPromptCard, wires copy/focus, suppresses manusComplete, handles Escape inside vs outside edit, and clears on idle', async () => {
+    const { api, callbacks } = installFakeKestrelApi()
+
+    await act(async () => {
+      root.render(createElement(Notch))
+      await flushMicrotasks()
+    })
+
+    soundSpies.playSound.mockClear()
+    await act(async () => {
+      callbacks.onState?.({
+        phase: 'result',
+        transcript: 'Make a prompt for [img 1]',
+        selectedText: [],
+        message: 'Prompt staged.',
+        stagedPrompt: {
+          promptId: 'prompt-1',
+          text: 'Fix [img 1] spacing',
+          shots: [{ badge: 1, thumb: 'data:image/png;base64,AAA' }]
+        },
+        spoken: null,
+        at: Date.now()
+      })
+    })
+
+    expect(findNode(container, (n) => hasClass(n, 'agent-notch-prompt-widget'))).not.toBeNull()
+    expect(api.copyNotchPrompt).toHaveBeenCalledWith('prompt-1', 'Fix [img 1] spacing')
+    expect(api.copyToClipboard).not.toHaveBeenCalled()
+    expect(soundSpies.playSound).not.toHaveBeenCalledWith('manusComplete')
+    expect(textOf(container)).not.toContain('Prompt staged.')
+    expect(findNode(container, (n) => hasClass(n, 'agent-notch-composer'))).not.toBeNull()
+
+    // Clicking content enters edit mode and requests focus
+    const contentBox = findNode(container, (n) => hasClass(n, 'agent-notch-prompt-content'))!
+    await act(async () => {
+      clickNode(contentBox)
+    })
+    expect(api.setNotchFocusable).toHaveBeenCalledWith(true)
+    const promptTextarea = findNode(container, (n) => hasClass(n, 'agent-notch-prompt-textarea'))
+    expect(promptTextarea).not.toBeNull()
+
+    // Pressing Escape inside textarea exits edit mode WITHOUT dismissing the notch
+    await act(async () => {
+      for (const fn of windowListeners.get('keydown') ?? []) {
+        fn({
+          key: 'Escape',
+          repeat: false,
+          target: promptTextarea,
+          preventDefault: () => {},
+          stopPropagation: () => {}
+        })
+      }
+      ;(getProps(promptTextarea!)?.onKeyDown as ((e: Record<string, unknown>) => void) | undefined)?.({
+        key: 'Escape',
+        preventDefault: () => {},
+        stopPropagation: () => {}
+      })
+    })
+    expect(findNode(container, (n) => hasClass(n, 'agent-notch-prompt-textarea'))).toBeNull()
+    expect(api.dismissNotchPrompt).not.toHaveBeenCalled()
+    expect(api.setNotchFocusable).toHaveBeenLastCalledWith(false)
+    expect(findNode(container, (n) => hasClass(n, 'agent-notch-prompt-widget'))).not.toBeNull()
+
+    // Pressing Escape when not editing dismisses the notch and calls dismissNotchPrompt
+    await act(async () => {
+      for (const fn of windowListeners.get('keydown') ?? []) {
+        fn({
+          key: 'Escape',
+          repeat: false,
+          target: container,
+          preventDefault: () => {},
+          stopPropagation: () => {}
+        })
+      }
+    })
+    expect(api.dismissNotchPrompt).toHaveBeenCalledWith('prompt-1')
+    await act(async () => {
+      vi.advanceTimersByTime(250)
+    })
+    expect(findNode(container, (n) => hasClass(n, 'agent-notch-prompt-widget'))).toBeNull()
+  })
+
+  it('renders StagedDraftCard, falls back to copyToClipboard, keeps updating during acting, suppresses chime on skipSound/stagedDraft, and dismisses via dismissNotchDraft', async () => {
+    const { api, callbacks } = installFakeKestrelApi()
+    delete (api as { copyNotchDraft?: unknown }).copyNotchDraft
+
+    await act(async () => {
+      root.render(createElement(Notch))
+      await flushMicrotasks()
+    })
+
+    soundSpies.playSound.mockClear()
+    await act(async () => {
+      callbacks.onState?.({
+        phase: 'result',
+        transcript: 'Reply to this thread',
+        selectedText: [],
+        message: 'Reply drafted.',
+        stagedDraft: {
+          draftId: 'draft-1',
+          text: 'Thanks, sounds great!',
+          status: 'editing'
+        },
+        spoken: null,
+        at: Date.now()
+      })
+    })
+
+    expect(findNode(container, (n) => hasClass(n, 'agent-notch-draft-card'))).not.toBeNull()
+    expect(api.copyToClipboard).toHaveBeenCalledWith('Thanks, sounds great!')
+    expect(soundSpies.playSound).not.toHaveBeenCalledWith('manusComplete')
+    expect(textOf(container)).not.toContain('Reply drafted.')
+
+    // Updating state during acting keeps StagedDraftCard visible with Updating…
+    await act(async () => {
+      callbacks.onState?.({
+        phase: 'acting',
+        transcript: 'Make it shorter',
+        selectedText: [],
+        message: 'Updating reply...',
+        stagedDraft: {
+          draftId: 'draft-1',
+          text: 'Thanks, sounds great!',
+          status: 'updating'
+        },
+        spoken: null,
+        at: Date.now()
+      })
+    })
+    expect(findNode(container, (n) => hasClass(n, 'agent-notch-draft-card'))).not.toBeNull()
+    expect(textOf(findNode(container, (n) => hasClass(n, 'agent-notch-copy-btn'))!)).toBe('Updating…')
+    expect(textOf(container)).not.toContain('Updating reply...')
+
+    // Return to result and dismiss with Escape -> notifies dismissNotchDraft
+    await act(async () => {
+      callbacks.onState?.({
+        phase: 'result',
+        transcript: 'Make it shorter',
+        selectedText: [],
+        message: null,
+        stagedDraft: {
+          draftId: 'draft-2',
+          text: 'Sounds great!',
+          status: 'editing'
+        },
+        skipSound: true,
+        spoken: null,
+        at: Date.now()
+      })
+    })
+    await act(async () => {
+      for (const fn of windowListeners.get('keydown') ?? []) {
+        fn({
+          key: 'Escape',
+          repeat: false,
+          target: container,
+          preventDefault: () => {},
+          stopPropagation: () => {}
+        })
+      }
+    })
+    expect(api.dismissNotchDraft).toHaveBeenCalledWith('draft-2')
+
+    // Idle state resets staged cards cleanly
+    await act(async () => {
+      callbacks.onState?.({
+        phase: 'idle',
+        transcript: null,
+        selectedText: [],
+        message: null,
+        at: Date.now()
+      })
+    })
+    expect(findNode(container, (n) => hasClass(n, 'agent-notch-draft-card'))).toBeNull()
+
+    // Non-staged result with skipSound: true also suppresses manusComplete
+    soundSpies.playSound.mockClear()
+    await act(async () => {
+      callbacks.onStart?.({ sessionId: 99, handsFree: false })
+      await flushMicrotasks()
+    })
+    await act(async () => {
+      callbacks.onState?.({
+        phase: 'result',
+        transcript: 'Quiet turn',
+        selectedText: [],
+        message: 'Done silently.',
+        skipSound: true,
+        spoken: null,
+        at: Date.now()
+      })
+    })
+    expect(soundSpies.playSound).not.toHaveBeenCalledWith('manusComplete')
   })
 })
