@@ -1021,7 +1021,7 @@ describe('AssistantService dynamic BYOK language model config', () => {
     expect(afterDisconnect.status).toBe('error')
     expect(afterDisconnect.message).toBe(LANGUAGE_MODEL_NOT_CONNECTED_MESSAGE)
 
-    // Reconnect with a different key and model without restart.
+    // Reconnect with openai/gpt-oss-20b without restart; text works, askScreen rejects 400 before fetch.
     activeConfig = {
       provider: 'groq',
       apiKey: 'gsk_dynamic_2',
