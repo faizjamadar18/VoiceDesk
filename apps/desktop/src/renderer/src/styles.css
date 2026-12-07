@@ -2371,7 +2371,7 @@ html.dark .pill-nav-indicator {
   right: -8px;
   width: 8px;
   height: 15px;
-  background: #1a1b1e;
+  background: var(--vowen-panel);
   border-bottom-left-radius: 8px;
   z-index: 1;
 }
