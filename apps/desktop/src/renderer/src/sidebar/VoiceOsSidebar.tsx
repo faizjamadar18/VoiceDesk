@@ -257,6 +257,26 @@ export function VoiceOsSidebar(): JSX.Element {
   } | null>(null)
   const suppressClickRef = useRef(false)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const visibilityBeforeHideRef = useRef<{
+    hideSideNotchWhenMinimized: boolean
+    sideNotchHiddenUntil: number
+  } | null>(null)
+  const wasPopoverFocusableRef = useRef(false)
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null)
+  const keyboardMenuAnchorRef = useRef<{ x: number; y: number } | null>(null)
+
+  const applySettings = useCallback((settings: Partial<KestrelSettings> | null | undefined) => {
+    if (!settings) return
+    if (settings.hotkey) {
+      setShortcutLabel(formatShortcutLabel(settings.hotkey))
+    }
+    if (typeof settings.hideSideNotchWhenMinimized === 'boolean') {
+      setHideSideNotchWhenMinimized(settings.hideSideNotchWhenMinimized)
+    }
+    if (typeof settings.sideNotchHiddenUntil === 'number') {
+      setSideNotchHiddenUntil(normalizeSideNotchHiddenUntil(settings.sideNotchHiddenUntil))
+    }
+  }, [])
 
   // 1. Fetch history on mount and subscribe to history changes
   const fetchHistory = useCallback(async () => {
@@ -283,23 +303,24 @@ export function VoiceOsSidebar(): JSX.Element {
     return undefined
   }, [fetchHistory])
 
-  // 2. Fetch shortcut hotkey
+  // 2. Fetch settings (shortcut hotkey & visibility) and subscribe to live updates
   useEffect(() => {
     window.kestrel
       ?.getSettings?.()
       .then((settings) => {
-        if (settings?.hotkey) {
-          const formatted = settings.hotkey
-            .split('+')
-            .map((k) => (k === 'Control' ? 'Ctrl' : k))
-            .join('+')
-          setShortcutLabel(formatted)
-        }
+        applySettings(settings)
       })
       .catch(() => {
         // ignore
       })
-  }, [])
+
+    if (window.kestrel?.onSettingsChanged) {
+      return window.kestrel.onSettingsChanged((settings) => {
+        applySettings(settings)
+      })
+    }
+    return undefined
+  }, [applySettings])
 
   // 3. Track viewport resizing
   useEffect(() => {
@@ -320,6 +341,30 @@ export function VoiceOsSidebar(): JSX.Element {
     return () => clearTimeout(timer)
   }, [isExpanded])
 
+  const sideNotchHidden = useSideNotchHidden(hideSideNotchWhenMinimized, sideNotchHiddenUntil)
+  const canShowSliver = !isExpanded && !sideNotchHidden
+
+  const {
+    view: popoverView,
+    trackPointer: trackSliverPointer,
+    openMenu: openSliverMenu,
+    showNotice: showSliverNotice,
+    dismiss: dismissSliverPopover,
+    dismissNonNotice: dismissNonNoticePopover
+  } = useSliverPopover(!sideNotchHidden && collapseSettled, isExpanded || isDragging, canShowSliver)
+
+  const sliverPopoverVisible = popoverView !== null
+  const isSliverVisible =
+    canShowSliver &&
+    (isCollapsedHovered || isLeftEdgeHovered || isDragging || sliverPopoverVisible)
+
+  useEffect(() => {
+    if (!isSliverVisible) {
+      setIsCollapsedHovered(false)
+      setIsLeftEdgeHovered(false)
+    }
+  }, [isSliverVisible])
+
   // Geometry computations
   const panelTopPx = (viewportHeight - NOTCH_EXPANDED_HEIGHT_PX) / 2
   const collapsedHeightPx = sliverHeight(history.length)
@@ -329,7 +374,6 @@ export function VoiceOsSidebar(): JSX.Element {
     NOTCH_EXPANDED_HEIGHT_PX,
     NOTCH_SHOULDER_PX
   )
-  const isSliverVisible = isExpanded || isCollapsedHovered || isLeftEdgeHovered || isDragging
   const collapsedWidthPx = isCollapsedHovered ? SLIVER_HOVER_WIDTH : SLIVER_WIDTH
   const collapsedRightRadiusPx = collapsedWidthPx - SLIVER_SHOULDER
 
