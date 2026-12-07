@@ -10,7 +10,10 @@ import type {
   NotchCard,
   NotchDecision,
   NotchEmailComposeCard,
+  NotchScheduleCard,
   NotchSlackCard,
+  NotchStagedDraft,
+  NotchStagedPrompt,
   NotchWeatherCard
 } from '../../shared/types'
 
@@ -53,6 +56,22 @@ const weatherCard: NotchWeatherCard = {
   icon: 'sun'
 }
 
+const scheduleCard: NotchScheduleCard = {
+  kind: 'schedule',
+  title: 'Reminders',
+  trailing: '2',
+  groups: [
+    {
+      label: 'Today',
+      entries: [
+        { time: '5:00 PM', title: 'Call mom', state: 'next', note: 'in 2h' },
+        { time: '9:00 PM', title: 'Take meds', repeat: true, note: 'Daily' }
+      ]
+    }
+  ],
+  footnote: 'watching Gmail'
+}
+
 function notchState(overrides: Partial<NotchCardState> = {}): NotchCardState {
   return {
     card: null,
@@ -68,6 +87,7 @@ function cardCount(resolved: ReturnType<typeof resolveNotchCards>): number {
   const cards: Array<NotchCard | null> = [
     resolved.weather,
     resolved.emailList,
+    resolved.scheduleCard,
     resolved.emailCompose,
     resolved.emailReply,
     resolved.calendarEvent,
