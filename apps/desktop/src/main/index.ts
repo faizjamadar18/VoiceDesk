@@ -2709,10 +2709,24 @@ async function initialize(): Promise<void> {
     join(app.getPath('userData'), 'kestrel-history.json')
   historyStore = new SqliteHistoryStore(getDatabase(), currentUserId)
 
+  const pasteService = ensureNativePasteService()
+  promptInsertService = new PromptInsertService({
+    pressPasteKey: () => pasteService.pressPasteKey(),
+    userDataDir: () => app.getPath('userData'),
+    getLastExternalWindow: () => lastExternalWindow ?? getActiveWindowService().getActiveWindow(),
+    isOwnAppFocused: () => BrowserWindow.getFocusedWindow() !== null
+  })
+  windowsActionExecutor = new WindowsActionExecutor()
+
   assistantService = new AssistantService({
     mcpConfigPath: join(app.getAppPath(), 'mcp_servers.json'),
     integrations: composioIntegration,
     history: historyStore,
+    executor: windowsActionExecutor,
+    getNativeActionToggles: () => currentNativeActionToggles(),
+    promptInsert: promptInsertService,
+    getInstalledAppNames: () => windowsActionExecutor?.getCachedAppNames() ?? [],
+    getTargetEditable: () => latestTargetEditable,
     shouldConfirmTool: (toolName, defaultRequiresConfirmation) =>
       shouldToolRequireConfirmation(
         toolName,
@@ -2729,16 +2743,12 @@ async function initialize(): Promise<void> {
       languageModelService?.learnTextOnlyModel(provider, model)
     },
     allowEnvFallback: false,
-    getActiveAppContext: () => {
-      const activeWindow = getActiveWindowService().getActiveWindow()
-      const appName = activeWindow?.appName || 'VoiceDesk'
-      const appIcon = activeWindow?.appName ? getActiveWindowService().getCachedAppIcon(activeWindow.appName) : null
-      return { appName, appIcon }
-    },
+    getActiveAppContext: () => resolveActiveAppContext(getActiveWindowService().getActiveWindow()),
     onHistoryRecorded: () => {
       sendToMain(IPC.historyChanged)
       sidebarWindow?.send(IPC.historyChanged)
-    }
+    },
+    scheduling: schedulingToolDeps()
   })
   await assistantService.initialize()
 
@@ -2794,10 +2804,21 @@ async function initialize(): Promise<void> {
   })
 
   registerIpc()
-  createMainWindow()
+  const startHidden = shouldStartInBackground({
+    platform: process.platform,
+    launchAtLogin: settings.launchAtLogin,
+    startInBackground: settings.startInBackground,
+    onboardingCompleted: settings.onboardingCompleted,
+    argv: process.argv,
+    protocolScheme: PROTOCOL_SCHEME
+  })
+  createMainWindow({ startHidden })
   createTray()
   createDictationPill()
   createNotch()
+  if (settings.muteWhenDictating !== false) {
+    void mediaDuck?.snapshotVolume()
+  }
   createShortcutEngine()
   sidebarWindow = createSidebarWindow()
   sidebarWindow.show()
@@ -2835,17 +2856,16 @@ async function initialize(): Promise<void> {
 
   await ensureUnifiedKeyHook()
   void restartAsr()
+  void initializeSchedulingForCurrentUser()
 
 
   updateTray()
   broadcastState()
-  showMainWindow()
+  if (!startHidden) {
+    showStartupWindow?.()
+  }
 
-  app.on('activate', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      showMainWindow()
-    }
-  })
+  app.on('activate', openMainWindow)
 }
 
 if (!app.requestSingleInstanceLock()) {
