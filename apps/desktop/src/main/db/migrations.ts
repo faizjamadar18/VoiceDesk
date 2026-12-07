@@ -1,12 +1,15 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { V1_SCHEMA } from './schema'
+import { V1_SCHEMA, V2_SCHEDULING_SCHEMA } from './schema'
 
 export interface Migration {
   id: string
   sql: string
 }
 
-export const MIGRATIONS: readonly Migration[] = [{ id: '001_initial', sql: V1_SCHEMA }]
+export const MIGRATIONS: readonly Migration[] = [
+  { id: '001_initial', sql: V1_SCHEMA },
+  { id: '002_scheduling', sql: V2_SCHEDULING_SCHEMA }
+]
 
 const MIGRATIONS_TABLE = `
 CREATE TABLE IF NOT EXISTS migrations (
