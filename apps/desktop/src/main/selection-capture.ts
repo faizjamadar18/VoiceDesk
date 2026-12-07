@@ -220,11 +220,18 @@ interface MemoryClipboard {
   text: string
 }
 
+export interface CreateNativeSelectionCaptureOptions {
+  platform?: NodeJS.Platform
+}
+
 /**
  * Wires the selection capture to Electron's clipboard and nut.js' copy chord.
  * nut.js is imported lazily so a native-module failure never breaks app startup.
  */
-export function createNativeSelectionCapture(): SelectionCapture {
+export function createNativeSelectionCapture(
+  options: CreateNativeSelectionCaptureOptions = {}
+): SelectionCapture {
+  const platform = options.platform ?? process.platform
   let modulePromise: Promise<NutModule> | null = null
   let electronClipboard: ElectronClipboardLike | null | undefined
   const memory: MemoryClipboard = { text: '' }
@@ -238,11 +245,7 @@ export function createNativeSelectionCapture(): SelectionCapture {
     if (electronClipboard !== undefined) return electronClipboard
 
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const electron = require('electron') as
-        | { clipboard?: ElectronClipboardLike }
-        | undefined
-      const api = electron?.clipboard
+      const api = getElectronModule()?.clipboard
       electronClipboard =
         api && typeof api.readText === 'function' && typeof api.writeText === 'function'
           ? api
@@ -273,10 +276,14 @@ export function createNativeSelectionCapture(): SelectionCapture {
     pressCopy: async () => {
       const { keyboard, Key } = await loadNut()
       keyboard.config.autoDelayMs = 0
+      const keys =
+        platform === 'darwin'
+          ? ([Key.LeftCmd, Key.C] as const)
+          : ([Key.LeftControl, Key.Insert] as const)
       try {
-        await keyboard.pressKey(Key.LeftControl, Key.Insert)
+        await keyboard.pressKey(...keys)
       } finally {
-        await keyboard.releaseKey(Key.LeftControl, Key.Insert)
+        await keyboard.releaseKey(...keys)
       }
     },
     delay: (ms) =>
