@@ -19,6 +19,7 @@ import { ProfileDrawer } from './features/profile/ProfileDrawer'
 import { SettingsModal } from './features/profile/SettingsModal'
 import { HelpCenterModal } from './features/profile/HelpCenterModal'
 import { ChevronUpIcon } from './features/profile/icons'
+import { getAvailableMicrophones, verifyStoredMicrophone } from './features/profile/microphone'
 import type { SettingsTabId } from './features/profile/types'
 import type { TabId } from './components/Sidebar'
 import {
@@ -244,11 +245,13 @@ export function DashboardApp(): JSX.Element {
   }, [])
 
   useEffect(() => {
-    void window.kestrel.listHistory().then(setHistoryRecords)
+    if (typeof window.kestrel?.listHistory === 'function') {
+      void window.kestrel.listHistory().then(setHistoryRecords)
+    }
   }, [])
 
   useEffect(() => {
-    if (activeTab === 'history') {
+    if (activeTab === 'history' && typeof window.kestrel?.listHistory === 'function') {
       void window.kestrel.listHistory().then(setHistoryRecords)
     }
   }, [activeTab])
@@ -256,13 +259,17 @@ export function DashboardApp(): JSX.Element {
   useEffect(
     () =>
       window.kestrel?.onHistoryChanged?.(() => {
-        void window.kestrel.listHistory().then(setHistoryRecords)
+        if (typeof window.kestrel?.listHistory === 'function') {
+          void window.kestrel.listHistory().then(setHistoryRecords)
+        }
       }),
     []
   )
 
   const handleDeleteHistoryRecord = (id: string): void => {
-    void window.kestrel.deleteHistory(id).then(setHistoryRecords)
+    if (typeof window.kestrel?.deleteHistory === 'function') {
+      void window.kestrel.deleteHistory(id).then(setHistoryRecords)
+    }
   }
 
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false)
@@ -312,6 +319,69 @@ export function DashboardApp(): JSX.Element {
     return () => {
       disposed = true
       unsubscribe?.()
+    }
+  }, [])
+
+  useEffect(() => {
+    let disposed = false
+    let inFlight: Promise<void> | null = null
+    let rerunRequested = false
+
+    const runVerification = async (): Promise<void> => {
+      const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
+      const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined
+      if (
+        typeof kestrel?.getSettings !== 'function' ||
+        typeof kestrel?.saveSettings !== 'function' ||
+        typeof mediaDevices?.enumerateDevices !== 'function'
+      ) {
+        return
+      }
+      try {
+        const [settings, devices] = await Promise.all([
+          kestrel.getSettings(),
+          getAvailableMicrophones({ probePermission: false })
+        ])
+        if (disposed || !settings) return
+        await verifyStoredMicrophone(settings, devices, (patch) => kestrel.saveSettings(patch))
+      } catch {
+        // Ignore transient IPC or enumeration errors during hotplug reconciliation
+      }
+    }
+
+    const reconcileMicrophone = (): Promise<void> => {
+      if (inFlight) {
+        rerunRequested = true
+        return inFlight
+      }
+      inFlight = (async () => {
+        do {
+          rerunRequested = false
+          await runVerification()
+        } while (!disposed && rerunRequested)
+      })().finally(() => {
+        inFlight = null
+      })
+      return inFlight
+    }
+
+    void reconcileMicrophone()
+
+    const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined
+    const handleDeviceChange = (): void => {
+      window.kestrel?.notifyAudioDevicesChanged?.()
+      void reconcileMicrophone()
+    }
+    mediaDevices?.addEventListener?.('devicechange', handleDeviceChange)
+
+    const offForceReload = window.kestrel?.onForceAudioDeviceReload?.(() => {
+      void reconcileMicrophone()
+    })
+
+    return () => {
+      disposed = true
+      mediaDevices?.removeEventListener?.('devicechange', handleDeviceChange)
+      offForceReload?.()
     }
   }, [])
 
@@ -713,7 +783,7 @@ export function DashboardApp(): JSX.Element {
   )
 }
 
-function AuthenticatedRouter(): JSX.Element {
+export function AuthenticatedRouter(): JSX.Element {
   const { isAuthenticated, isLoading, user } = useAuth()
   const userId = user?.id ?? null
   // Completing onboarding flips this for the current user only, so switching
@@ -731,6 +801,28 @@ function AuthenticatedRouter(): JSX.Element {
       }
     }
   }
+
+  useEffect(() => {
+    if (userId === null || !isOnboardingCompleted) return
+    const getSettings = window.kestrel?.getSettings
+    if (!getSettings) return
+
+    let active = true
+    try {
+      void Promise.resolve(getSettings())
+        .then((settings) => {
+          if (!active || settings?.onboardingCompleted === true) return undefined
+          return window.kestrel?.saveSettings?.({ onboardingCompleted: true })
+        })
+        .catch(() => undefined)
+    } catch {
+      // Ignore missing or failing IPC bridge cleanly
+    }
+
+    return () => {
+      active = false
+    }
+  }, [userId, isOnboardingCompleted])
 
   if (isLoading) {
     return (
