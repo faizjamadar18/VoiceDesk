@@ -667,15 +667,11 @@ export function DashboardApp(): JSX.Element {
                       <section
                         className="card quick-card"
                         style={{
-                          background: isDarkMode
-                            ? 'var(--dark-dashboard-card-background, #222327)'
-                            : 'linear-gradient(165deg, rgb(252, 252, 252), rgb(248, 248, 248))',
-                          border: isDarkMode
-                            ? '1px solid var(--dark-border-subtle, rgba(223, 226, 232, 0.06))'
-                            : '1px solid #ffffff',
+                          background: 'var(--vowen-card)',
+                          border: 'none',
                           boxShadow: isDarkMode
-                            ? '0 1px 6px rgba(0, 0, 0, 0.2), inset 0 1px 0 var(--dark-surface-highlight, rgba(239, 241, 245, 0.02))'
-                            : 'none'
+                            ? '0 0 0 1px var(--vowen-line), 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.03)'
+                            : '0 0 0 1px var(--vowen-line), 0 1px 2px rgba(0, 0, 0, 0.04)'
                         }}
                       >
                         <h4 className={`quick-title ${isDarkMode ? 'text-gray-100' : 'text-gray-900'}`}>
