@@ -13,7 +13,13 @@ import {
 } from './window-context'
 import type { DictationSettings, ReplacementEntry } from '../../shared/dictation'
 import { encodePcm16, encodeWav } from '../pcm'
+import type { MediaDuckController } from '../media-duck'
 import type { PillWindowController } from './pill-window'
+
+export type DictationMediaDuck = Pick<
+  MediaDuckController,
+  'onRecordingStart' | 'onRecordingStop' | 'onRecordingCancel'
+>
 
 const DEFAULT_TARGET_APP_NAME = 'Active App'
 const AUDIO_MIME_TYPE = 'audio/wav'
@@ -110,6 +116,7 @@ export interface DictationTranscriptMeta {
   contextType: WritingContextType
   style: PolishStyle
   polishedBy: 'llm' | 'rules'
+  windowContext?: WindowInfo | null
 }
 
 export interface DictationCoordinatorOptions {
@@ -128,6 +135,7 @@ export interface DictationCoordinatorOptions {
   onTranscript?: (raw: string, polished: string, meta: DictationTranscriptMeta) => void
   onError?: (error: Error) => void
   pillController?: PillWindowController
+  mediaDuck?: DictationMediaDuck
 }
 
 export class DictationCoordinator {
@@ -145,6 +153,7 @@ export class DictationCoordinator {
   private readonly onTranscript?: (raw: string, polished: string, meta: DictationTranscriptMeta) => void
   private readonly onError?: (error: Error) => void
   private readonly pillController?: PillWindowController
+  private readonly mediaDuck?: DictationMediaDuck
   private capturedWindowContext: WindowInfo | null = null
   private windowContextConsumed = false
   private contextToken = 0
@@ -166,6 +175,7 @@ export class DictationCoordinator {
     this.onTranscript = options.onTranscript
     this.onError = options.onError
     this.pillController = options.pillController
+    this.mediaDuck = options.mediaDuck
   }
 
   getPillController(): PillWindowController | undefined {
@@ -228,6 +238,7 @@ export class DictationCoordinator {
     })
     this.session.dispatch({ type: 'start' })
     this.onStateChange?.(this.session.state)
+    this.mediaDuck?.onRecordingStart({ mode: 'dictation' })
 
     void this.resolveWindowContextInBackground(token)
 
@@ -243,6 +254,7 @@ export class DictationCoordinator {
     } catch (err) {
       if (generation !== this.sessionGeneration) return
       const error = err instanceof Error ? err : new Error(String(err))
+      this.mediaDuck?.onRecordingCancel()
       this.releaseFailure(error)
       this.onError?.(error)
       throw error
@@ -298,6 +310,7 @@ export class DictationCoordinator {
     this.session.dispatch({ type: 'stop' })
     this.onStateChange?.(this.session.state)
     this.pillController?.startTranscribing()
+    this.mediaDuck?.onRecordingStop({ mode: 'dictation' })
 
     let audioData: { audio: Uint8Array; mimeType: string }
     try {
@@ -416,7 +429,12 @@ export class DictationCoordinator {
 
     this.session.dispatch({ type: 'transcript', text: polished })
     this.onStateChange?.(this.session.state)
-    this.onTranscript?.(transcriptResult.text, polished, { contextType, style, polishedBy })
+    this.onTranscript?.(transcriptResult.text, polished, {
+      contextType,
+      style,
+      polishedBy,
+      windowContext: this.capturedWindowContext
+    })
 
     try {
       if (polished) {
@@ -443,6 +461,7 @@ export class DictationCoordinator {
     this.sessionGeneration += 1
     this.handsFree = false
     this.windowContextConsumed = true
+    this.mediaDuck?.onRecordingCancel()
     this.pillController?.cancel(options)
     this.session.dispatch({ type: 'cancel' })
     // `cancel` only leaves the recording state; reset any other phase.
@@ -460,6 +479,7 @@ export class DictationCoordinator {
     this.sessionGeneration += 1
     this.handsFree = false
     this.windowContextConsumed = true
+    this.mediaDuck?.onRecordingCancel()
     this.pillController?.cancel()
     this.session.dispatch({ type: 'reset' })
     this.onStateChange?.(this.session.state)
