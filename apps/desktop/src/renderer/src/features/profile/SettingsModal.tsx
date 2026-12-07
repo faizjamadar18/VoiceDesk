@@ -97,7 +97,7 @@ export function SettingsModal({
           height: '600px',
           maxWidth: '90vw',
           maxHeight: '85vh',
-          backgroundColor: isDarkMode ? 'var(--dark-modal-background)' : '#f5f5f5',
+          backgroundColor: isDarkMode ? 'var(--dark-modal-background)' : 'var(--vowen-panel)',
           border: isDarkMode
             ? '1px solid var(--dark-modal-border)'
             : '1px solid rgba(0, 0, 0, 0.06)',
@@ -145,17 +145,15 @@ export function SettingsModal({
                       isActive
                         ? isDarkMode
                           ? {
-                              background: 'var(--dark-segment-track)',
-                              border: '1px solid var(--dark-border-subtle)',
+                              background: 'var(--vowen-chip)',
+                              border: '1px solid var(--vowen-line)',
                               boxShadow: 'inset 0 1px 0 var(--dark-surface-highlight)',
                               color: 'rgba(255, 255, 255, 0.95)'
                             }
                           : {
-                              background:
-                                'linear-gradient(-75deg, rgba(230, 245, 255, 0.08), rgba(255, 255, 255, 0.2), rgba(230, 245, 255, 0.08))',
-                              boxShadow:
-                                'inset 0 2px 2px 0 rgba(0, 0, 0, 0.05), inset 0 -2px 2px 0 rgba(255, 255, 255, 0.5), 0 4px 2px -2px rgba(30, 30, 30, 0.15), inset 0 0 1.6px 4px rgba(210, 235, 255, 0.2)',
-                              border: '1px solid transparent',
+                              background: 'var(--vowen-chip)',
+                              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
+                              border: '1px solid var(--vowen-line)',
                               color: 'rgba(0, 0, 0, 0.9)'
                             }
                         : {
