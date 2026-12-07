@@ -20,6 +20,7 @@
  */
 
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -29,6 +30,7 @@ import {
   type ReactNode,
   type RefObject
 } from "react";
+import { createPortal } from "react-dom";
 
 /* ---- Exact inline styles from markdownComponents$1 (171781-172155). ---- */
 
@@ -142,12 +144,445 @@ const LINK_STYLE: CSSProperties = {
   cursor: "pointer"
 };
 
-/* ---- Inline parsing: code spans, links, bold, italic. ---- */
+/* ---- Transcript shot marker helpers (VoiceOS 0.1.45). ---- */
+
+const CJK_CHAR = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff01-\uff9f]/;
+const TERMINATOR_RUN = /[.!?…。！？]+["'”’)\]]*/g;
+const ENDS_A_SENTENCE = /[.!?…。！？]["'”’)\]]*$/;
+const SHOT_MARKER_GLOBAL_RE = /\[\s*(?:img|Screenshot)\s+(\d{1,3})\s*\]/gi;
+const SHOT_REFERENCE_RE = /(\[\s*(?:img|Screenshot)\s+\d{1,3}\s*\])/gi;
+const SHOT_REFERENCE_EXACT_RE = /^\[\s*(?:img|Screenshot)\s+(\d{1,3})\s*\]$/i;
+
+export type TranscriptMarkerPart =
+  | { type: "text"; text: string }
+  | { type: "shot"; text: string; badge: number };
+
+function gestureMarkerText(badge: number): string {
+  return `[img ${badge}]`;
+}
+
+/** Splits transcript text into plain runs and `[img N]` / `[Screenshot N]` shot markers. */
+export function splitTranscriptMarkers(text: string): TranscriptMarkerPart[] {
+  const parts: TranscriptMarkerPart[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(SHOT_MARKER_GLOBAL_RE)) {
+    const index = match.index ?? 0;
+    if (index > cursor) {
+      parts.push({ type: "text", text: text.slice(cursor, index) });
+    }
+    parts.push({ type: "shot", text: match[0], badge: Number(match[1]) });
+    cursor = index + match[0].length;
+  }
+  if (cursor < text.length) {
+    parts.push({ type: "text", text: text.slice(cursor) });
+  }
+  if (parts.length === 0) parts.push({ type: "text", text });
+  return parts;
+}
+
+function sentenceEndAfter(text: string, from: number): number {
+  const newline = text.indexOf("\n", from);
+  const limit = newline === -1 ? text.length : newline;
+  const re = new RegExp(TERMINATOR_RUN.source, "g");
+  re.lastIndex = from;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    if (match.index >= limit) break;
+    const end = match.index + match[0].length;
+    if (
+      /[。！？]/.test(match[0]) ||
+      end === text.length ||
+      /\s/.test(text[end])
+    ) {
+      return end;
+    }
+  }
+  return text.slice(0, limit).replace(/[ \t]+$/, "").length;
+}
+
+function sitsAtSentenceEnd(text: string, at: number): boolean {
+  const before = text.slice(0, at).replace(/[ \t]+$/, "");
+  if (before === "") return false;
+  if (before.endsWith("\n")) return true;
+  return ENDS_A_SENTENCE.test(before);
+}
+
+/**
+ * Moves `[img N]` / `[Screenshot N]` tags monotonically to the end of their
+ * sentence, preserving CJK character adjacency.
+ */
+export function moveMarkersToSentenceEnds(text: string): string {
+  const parts = splitTranscriptMarkers(text);
+  if (!parts.some((part) => part.type === "shot")) return text;
+  const marks: Array<{ marker: string; at: number }> = [];
+  let plain = "";
+  let justLifted = false;
+  for (const part of parts) {
+    if (part.type === "shot") {
+      marks.push({ marker: gestureMarkerText(part.badge), at: plain.length });
+      justLifted = true;
+      continue;
+    }
+    const run =
+      justLifted && (plain === "" || /\s$/.test(plain))
+        ? part.text.replace(/^[ \t]+/, "")
+        : part.text;
+    if (justLifted && /[ \t]$/.test(plain) && CJK_CHAR.test(run[0] ?? "")) {
+      const kept = plain.replace(/[ \t]+$/, "");
+      if (CJK_CHAR.test(kept.slice(-1))) plain = kept;
+    }
+    justLifted = false;
+    plain += run;
+  }
+  plain = plain.replace(/[ \t]+$/, "");
+  let lastTarget = 0;
+  const placed = marks.map(({ marker, at: recorded }) => {
+    const at = Math.min(recorded, plain.length);
+    const target = Math.max(
+      lastTarget,
+      sitsAtSentenceEnd(plain, at) ? at : sentenceEndAfter(plain, at)
+    );
+    lastTarget = target;
+    return { marker, target };
+  });
+  let out = "";
+  let cursor = 0;
+  for (const { marker, target } of placed) {
+    out += plain.slice(cursor, target);
+    cursor = target;
+    const needsLeadingSpace = out.length > 0 && !/\s$/.test(out);
+    const nextChar = plain[cursor];
+    const needsTrailingSpace =
+      nextChar !== undefined && !/\s/.test(nextChar) ? " " : "";
+    out += `${needsLeadingSpace ? " " : ""}${marker}${needsTrailingSpace}`;
+  }
+  return out + plain.slice(cursor);
+}
+
+/** Picture glyph rendered inside inline shot chips and prompt shot badges. */
+export function ShotTagImageGlyph(): ReactNode {
+  return (
+    <svg
+      width="1em"
+      height="1em"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      style={{ display: "block", fontSize: "0.95em" }}
+    >
+      <rect
+        x="1.7"
+        y="2.7"
+        width="12.6"
+        height="10.6"
+        rx="2.4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <circle cx="5.6" cy="6.4" r="1.25" fill="currentColor" />
+      <path
+        d="M3.4 11.9l2.9-3.1 2.3 2.3 2.4-2.7 2.6 3.3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+const PREVIEW_MAX_W_PX = 360;
+const PREVIEW_MAX_H_PX = 300;
+const PREVIEW_MARGIN_PX = 8;
+const PREVIEW_GAP_PX = 7;
+const FADE_IN_MS = 340;
+const FADE_OUT_MS = 260;
+
+export interface ShotPreviewAnchor {
+  centerX: number;
+  top: number;
+  bottom: number;
+}
+
+interface ShotPreviewCardLayout {
+  thumb: string;
+  width: number;
+  height: number;
+  left: number;
+  top: number;
+  below: boolean;
+}
+
+function layoutShotPreview(
+  anchor: ShotPreviewAnchor,
+  thumb: string,
+  ratio: number,
+  viewport: { width: number; height: number }
+): ShotPreviewCardLayout {
+  const leftLimit = PREVIEW_MARGIN_PX;
+  const rightLimit = Math.max(leftLimit, viewport.width - PREVIEW_MARGIN_PX);
+  let width = Math.min(PREVIEW_MAX_W_PX, Math.max(0, rightLimit - leftLimit));
+  let height = width * ratio;
+  if (height > PREVIEW_MAX_H_PX) {
+    height = PREVIEW_MAX_H_PX;
+    width = height / ratio;
+  }
+  const topBelow = anchor.bottom + PREVIEW_GAP_PX;
+  const roomBelow = viewport.height - topBelow - PREVIEW_MARGIN_PX;
+  const roomAbove = anchor.top - PREVIEW_GAP_PX - PREVIEW_MARGIN_PX;
+  const below = roomBelow >= height || roomBelow >= roomAbove;
+  const room = Math.max(0, below ? roomBelow : roomAbove);
+  if (height > room) {
+    height = room;
+    width = height / ratio;
+  }
+  return {
+    thumb,
+    width,
+    height,
+    left: Math.max(
+      leftLimit,
+      Math.min(anchor.centerX - width / 2, rightLimit - width)
+    ),
+    top: below ? topBelow : anchor.top - PREVIEW_GAP_PX - height,
+    below
+  };
+}
+
+/** Floating portal preview card shown when hovering a screenshot chip. */
+export function ShotFadePreview({
+  thumb,
+  anchor
+}: {
+  thumb: string | null;
+  anchor: ShotPreviewAnchor | null;
+}): ReactNode {
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [natural, setNatural] = useState<{ src: string; ratio: number } | null>(
+    null
+  );
+  const [card, setCard] = useState<ShotPreviewCardLayout | null>(null);
+  const [shown, setShown] = useState(false);
+
+  const naturalSrc = natural?.src ?? null;
+  useEffect(() => {
+    if (!thumb || naturalSrc === thumb) return;
+    if (typeof Image === "undefined") {
+      setNatural({ src: thumb, ratio: PREVIEW_MAX_H_PX / PREVIEW_MAX_W_PX });
+      return;
+    }
+    const probe = new Image();
+    probe.onload = () => {
+      if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
+        setNatural({
+          src: thumb,
+          ratio: probe.naturalHeight / probe.naturalWidth
+        });
+      }
+    };
+    probe.src = thumb;
+    return () => {
+      probe.onload = null;
+    };
+  }, [thumb, naturalSrc]);
+
+  const centerX = anchor?.centerX ?? null;
+  const anchorTop = anchor?.top ?? null;
+  const anchorBottom = anchor?.bottom ?? null;
+  const ratio = natural?.src === thumb ? natural.ratio : null;
+
+  useEffect(() => {
+    if (
+      centerX !== null &&
+      anchorTop !== null &&
+      anchorBottom !== null &&
+      thumb &&
+      ratio
+    ) {
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+      const viewport = {
+        width:
+          typeof window !== "undefined" && typeof window.innerWidth === "number"
+            ? window.innerWidth
+            : 1024,
+        height:
+          typeof window !== "undefined" &&
+          typeof window.innerHeight === "number"
+            ? window.innerHeight
+            : 768
+      };
+      setCard(
+        layoutShotPreview(
+          { centerX, top: anchorTop, bottom: anchorBottom },
+          thumb,
+          ratio,
+          viewport
+        )
+      );
+      const raf = requestAnimationFrame(() =>
+        requestAnimationFrame(() => setShown(true))
+      );
+      return () => cancelAnimationFrame(raf);
+    }
+    setShown(false);
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = setTimeout(() => {
+      setCard(null);
+      hideTimerRef.current = null;
+    }, FADE_OUT_MS + 40);
+    return undefined;
+  }, [centerX, anchorTop, anchorBottom, thumb, ratio]);
+
+  useEffect(
+    () => () => {
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    },
+    []
+  );
+
+  if (!card || typeof document === "undefined" || !document.body) return null;
+  const slideFrom = card.below ? -5 : 5;
+  return createPortal(
+    <div
+      style={{
+        position: "fixed",
+        left: card.left,
+        top: card.top,
+        width: card.width,
+        height: card.height,
+        zIndex: 9999,
+        pointerEvents: "none",
+        opacity: shown ? 1 : 0,
+        transform: shown ? "translateY(0)" : `translateY(${slideFrom}px)`,
+        transition: `opacity ${shown ? FADE_IN_MS : FADE_OUT_MS}ms ease, transform ${shown ? FADE_IN_MS : FADE_OUT_MS}ms ease`,
+        borderRadius: 11,
+        overflow: "hidden",
+        background: "#101014",
+        boxShadow:
+          "0 12px 36px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.14), 0 0 18px hsla(214, 100%, 60%, 0.18)"
+      }}
+    >
+      <img
+        src={card.thumb}
+        alt=""
+        style={{
+          display: "block",
+          width: "100%",
+          height: "100%",
+          objectFit: "cover"
+        }}
+      />
+    </div>,
+    document.body
+  );
+}
+
+/** Inline pill chip for a transcript screenshot reference (`[img N]`). */
+export function TranscriptShotChip({
+  badge,
+  thumb
+}: {
+  badge: number;
+  thumb: string | null;
+}): ReactNode {
+  const chipRef = useRef<HTMLSpanElement | null>(null);
+  const [anchor, setAnchor] = useState<ShotPreviewAnchor | null>(null);
+  const lit = anchor !== null && thumb !== null;
+
+  const handleEnter = (): void => {
+    const rect = chipRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setAnchor({
+      centerX: rect.left + rect.width / 2,
+      top: rect.top,
+      bottom: rect.bottom
+    });
+  };
+
+  return (
+    <span
+      ref={chipRef}
+      className="agent-notch-prompt-image-ref"
+      onMouseEnter={handleEnter}
+      onMouseLeave={() => setAnchor(null)}
+      role="img"
+      aria-label={`Screenshot ${badge}`}
+      style={{
+        cursor: thumb ? "default" : undefined,
+        transition: "background 160ms ease, filter 160ms ease",
+        ...(lit ? { filter: "brightness(1.15)" } : {})
+      }}
+    >
+      <ShotTagImageGlyph />
+      {badge}
+      {thumb ? <ShotFadePreview thumb={thumb} anchor={anchor} /> : null}
+    </span>
+  );
+}
+
+/**
+ * Normalizes `[img N]` / `[Screenshot N]` marker placement to sentence ends
+ * and maps shot markers into interactive `TranscriptShotChip` badges.
+ */
+export function renderTranscriptWithShotChips(
+  text: string,
+  thumbsByBadge?: Record<number, string> | null
+): ReactNode {
+  const parts = splitTranscriptMarkers(moveMarkersToSentenceEnds(text));
+  if (parts.length === 1 && parts[0].type === "text") return text;
+  return parts.map((part, index) =>
+    part.type === "text" ? (
+      <Fragment key={index}>{part.text}</Fragment>
+    ) : (
+      <TranscriptShotChip
+        key={index}
+        badge={part.badge}
+        thumb={thumbsByBadge?.[part.badge] ?? null}
+      />
+    )
+  );
+}
+
+/* ---- Inline parsing: code spans, links, bold, italic, shot refs. ---- */
 
 const INLINE_TOKEN_RE =
   /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(_[^_]+_)|(\[[^\]]+\]\([^)\s]+\))/g;
 
-function renderInline(text: string, keyBase: string): ReactNode[] {
+function decorateShotReferences(text: string, keyBase: string): ReactNode[] {
+  return text.split(SHOT_REFERENCE_RE).map((part, index) => {
+    const match = SHOT_REFERENCE_EXACT_RE.exec(part);
+    if (!match) return part;
+    return (
+      <span
+        key={`${keyBase}-shot-${index}`}
+        className="agent-notch-prompt-image-ref"
+      >
+        <ShotTagImageGlyph />
+        {match[1]}
+      </span>
+    );
+  });
+}
+
+function renderInline(
+  text: string,
+  keyBase: string,
+  options?: { isPrompt?: boolean; decorateShots?: boolean }
+): ReactNode[] {
+  const isPrompt = options?.isPrompt ?? false;
+  const decorateShots = options?.decorateShots ?? false;
+  const pushPlain = (nodes: ReactNode[], slice: string, segIndex: number): void => {
+    if (!slice) return;
+    if (decorateShots) {
+      nodes.push(...decorateShotReferences(slice, `${keyBase}-p${segIndex}`));
+    } else {
+      nodes.push(slice);
+    }
+  };
+
   const nodes: ReactNode[] = [];
   let last = 0;
   let match: RegExpExecArray | null;
