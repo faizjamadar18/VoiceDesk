@@ -64,6 +64,39 @@ export const SESSION_GAP_MS = 60 * 60 * 1000
 /** Horizontal offset in pixels for positioning the sliver popover. */
 export const SLIVER_POPOVER_LEFT = 26
 
+/** Width in pixels for the sliver hover/context popover and notice card. */
+export const SLIVER_POPOVER_WIDTH = 220
+
+/** Default heights in pixels for each sliver popover view mode. */
+export const SLIVER_POPOVER_HEIGHTS = {
+  hint: 132,
+  menu: 132,
+  notice: 112
+} as const
+
+export type HideDuration = '10m' | '1h' | 'always'
+
+export type SliverPopoverView =
+  | { kind: 'hint' }
+  | { kind: 'menu' }
+  | { kind: 'notice'; message: string }
+
+/** Computes the clamped viewport bounds for the sliver popover or confirmation notice. */
+export function sliverPopoverBounds(
+  view: SliverPopoverView,
+  centerY: number,
+  viewportHeight: number,
+  noticeHeight: number = SLIVER_POPOVER_HEIGHTS.notice
+): { left: number; top: number; width: number; height: number } {
+  const height = view.kind === 'notice' ? noticeHeight : SLIVER_POPOVER_HEIGHTS[view.kind]
+  return {
+    left: SLIVER_POPOVER_LEFT,
+    top: Math.max(8, Math.min(viewportHeight - height - 8, centerY - height / 2)),
+    width: SLIVER_POPOVER_WIDTH,
+    height
+  }
+}
+
 /** Transition timing curves from VoiceOS. */
 export const NOTCH_SIZE_TRANSITION_BEZIER = [0.45, 0, 0.55, 1] as const
 export const NOTCH_SIZE_TRANSITION_EASING = `cubic-bezier(${NOTCH_SIZE_TRANSITION_BEZIER.join(', ')})`
