@@ -670,10 +670,24 @@ export class AssistantServer {
       issues
     )
     if (issues.length > 0) throw invalid(issues)
+
+    const targetEditable = parseTargetEditable(body)
+    const turnShots = parseTurnShots(body)
+    const images = parseTurnImages(body)
+    const turnContext: AssistantTurnContext | undefined =
+      targetEditable !== undefined || turnShots !== undefined || images !== undefined
+        ? {
+            ...(targetEditable !== undefined ? { targetEditable } : {}),
+            ...(turnShots !== undefined ? { turnShots } : {}),
+            ...(images !== undefined ? { images } : {})
+          }
+        : undefined
+
     const selectedText = (selection ?? '').trim()
     return {
       transcript: transcript as string,
-      selectedText: selectedText === '' ? null : selectedText
+      selectedText: selectedText === '' ? null : selectedText,
+      turnContext
     }
   }
 
