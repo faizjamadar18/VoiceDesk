@@ -831,4 +831,656 @@ describe('GeneralSettingsTab multi-shortcut wiring', () => {
     expect(saveSettingsSpy).not.toHaveBeenCalled()
     expect(getText(triggerDialog)).toContain('This trigger contains your hands-free shortcut (')
   })
+
+  it('hydrates launchAtLogin, startInBackground, and closeToTray from getSettings() and updates on onSettingsChanged()', async () => {
+    const baseState = await getStateSpy()
+    getStateSpy.mockResolvedValueOnce({ ...baseState, platform: 'win32' })
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel.getSettings = vi.fn(
+      async () =>
+        createFakeSettings({
+          launchAtLogin: false,
+          startInBackground: true,
+          closeToTray: false
+        })
+    )
+
+    await act(async () => {
+      root = createRoot(container as unknown as HTMLElement)
+      root.render(createElement(GeneralSettingsTab, { isDarkMode: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const launchSwitch = findAllNodes(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Launch at Login'
+    )[0]
+    const bgSwitch = findAllNodes(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Start in background'
+    )[0]
+    const traySwitch = findAllNodes(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Close to tray'
+    )[0]
+
+    expect(launchSwitch).toBeDefined()
+    expect(bgSwitch).toBeDefined()
+    expect(traySwitch).toBeDefined()
+
+    expect(getAttr(launchSwitch!, 'aria-checked')).toBe('false')
+    expect(getAttr(bgSwitch!, 'aria-checked')).toBe('true')
+    expect(getProps(bgSwitch!)?.disabled).toBe(true)
+    expect(getAttr(traySwitch!, 'aria-checked')).toBe('false')
+
+    const bgLabel = findAllNodes(
+      container,
+      (n) =>
+        getAttr(n, 'data-slot') === 'toggle-switch' && Boolean(n.childNodes?.includes(bgSwitch!))
+    )[0]
+    const trayLabel = findAllNodes(
+      container,
+      (n) =>
+        getAttr(n, 'data-slot') === 'toggle-switch' && Boolean(n.childNodes?.includes(traySwitch!))
+    )[0]
+    expect(getClassString(bgLabel!)).toContain('cursor-not-allowed')
+    expect(getClassString(bgLabel!)).toContain('opacity-50')
+    expect(getClassString(trayLabel!)).toContain('cursor-pointer')
+
+    await act(async () => {
+      settingsChangedCb?.(
+        createFakeSettings({
+          launchAtLogin: true,
+          startInBackground: false,
+          closeToTray: true
+        })
+      )
+    })
+
+    expect(getAttr(launchSwitch!, 'aria-checked')).toBe('true')
+    expect(getAttr(bgSwitch!, 'aria-checked')).toBe('false')
+    expect(getProps(bgSwitch!)?.disabled).toBe(false)
+    expect(getClassString(bgLabel!)).toContain('cursor-pointer')
+    expect(getClassString(bgLabel!)).not.toContain('cursor-not-allowed')
+    expect(getAttr(traySwitch!, 'aria-checked')).toBe('true')
+  })
+
+  it('toggling Launch at Login persists { launchAtLogin: false }, disables Start in background while preserving its checked value, and reverts on save error', async () => {
+    const baseState = await getStateSpy()
+    getStateSpy.mockResolvedValueOnce({ ...baseState, platform: 'win32' })
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel.getSettings = vi.fn(
+      async () =>
+        createFakeSettings({
+          launchAtLogin: true,
+          startInBackground: true,
+          closeToTray: true
+        })
+    )
+
+    await act(async () => {
+      root = createRoot(container as unknown as HTMLElement)
+      root.render(createElement(GeneralSettingsTab, { isDarkMode: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const launchSwitch = findAllNodes(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Launch at Login'
+    )[0]!
+    const bgSwitch = findAllNodes(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Start in background'
+    )[0]!
+
+    await toggleSwitch(launchSwitch, false)
+
+    expect(saveSettingsSpy).toHaveBeenCalledTimes(1)
+    expect(saveSettingsSpy).toHaveBeenCalledWith({ launchAtLogin: false })
+    expect(getAttr(launchSwitch, 'aria-checked')).toBe('false')
+    expect(getAttr(bgSwitch, 'aria-checked')).toBe('true')
+    expect(getProps(bgSwitch)?.disabled).toBe(true)
+
+    const launchCard = findCardByHeading('Launch at Login')
+    expect(
+      findAllNodes(launchCard, (n) => getClassString(n).includes('opacity-50')).length
+    ).toBeGreaterThan(0)
+
+    saveSettingsSpy.mockRejectedValueOnce(new Error('disk error'))
+    await toggleSwitch(launchSwitch, true)
+
+    expect(saveSettingsSpy).toHaveBeenCalledWith({ launchAtLogin: true })
+    expect(getAttr(launchSwitch, 'aria-checked')).toBe('false')
+    expect(getAttr(bgSwitch, 'aria-checked')).toBe('true')
+    expect(getProps(bgSwitch)?.disabled).toBe(true)
+  })
+
+  it('toggling Start in background and Close to tray persists settings and reverts on save error', async () => {
+    const baseState = await getStateSpy()
+    getStateSpy.mockResolvedValueOnce({ ...baseState, platform: 'win32' })
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel.getSettings = vi.fn(
+      async () =>
+        createFakeSettings({
+          launchAtLogin: true,
+          startInBackground: false,
+          closeToTray: true
+        })
+    )
+
+    await act(async () => {
+      root = createRoot(container as unknown as HTMLElement)
+      root.render(createElement(GeneralSettingsTab, { isDarkMode: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const bgSwitch = findAllNodes(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Start in background'
+    )[0]!
+    const traySwitch = findAllNodes(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Close to tray'
+    )[0]!
+
+    await toggleSwitch(bgSwitch, true)
+    expect(saveSettingsSpy).toHaveBeenCalledWith({ startInBackground: true })
+    expect(getAttr(bgSwitch, 'aria-checked')).toBe('true')
+
+    saveSettingsSpy.mockRejectedValueOnce(new Error('save failed'))
+    await toggleSwitch(bgSwitch, false)
+    expect(saveSettingsSpy).toHaveBeenCalledWith({ startInBackground: false })
+    expect(getAttr(bgSwitch, 'aria-checked')).toBe('true')
+
+    await toggleSwitch(traySwitch, false)
+    expect(saveSettingsSpy).toHaveBeenCalledWith({ closeToTray: false })
+    expect(getAttr(traySwitch, 'aria-checked')).toBe('false')
+
+    saveSettingsSpy.mockRejectedValueOnce(new Error('save failed'))
+    await toggleSwitch(traySwitch, true)
+    expect(saveSettingsSpy).toHaveBeenCalledWith({ closeToTray: true })
+    expect(getAttr(traySwitch, 'aria-checked')).toBe('false')
+  })
+
+  it('gates Start in background and Close to tray to win32 and hides them on darwin', async () => {
+    const baseState = await getStateSpy()
+    getStateSpy.mockResolvedValueOnce({ ...baseState, platform: 'darwin' })
+
+    await act(async () => {
+      root = createRoot(container as unknown as HTMLElement)
+      root.render(createElement(GeneralSettingsTab, { isDarkMode: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(
+      findAllNodes(container, (n) => getAttr(n, 'aria-label') === 'Launch at Login')
+    ).toHaveLength(1)
+    expect(
+      findAllNodes(container, (n) => getAttr(n, 'aria-label') === 'Start in background')
+    ).toHaveLength(0)
+    expect(
+      findAllNodes(container, (n) => getAttr(n, 'aria-label') === 'Close to tray')
+    ).toHaveLength(0)
+    expect(getText(container)).not.toContain('Start in background')
+    expect(getText(container)).not.toContain('Close to tray')
+
+    await act(async () => {
+      stateChangedCb?.({ ...baseState, platform: 'win32' })
+    })
+
+    expect(
+      findAllNodes(container, (n) => getAttr(n, 'aria-label') === 'Launch at Login')
+    ).toHaveLength(1)
+    expect(
+      findAllNodes(container, (n) => getAttr(n, 'aria-label') === 'Start in background')
+    ).toHaveLength(1)
+    expect(
+      findAllNodes(container, (n) => getAttr(n, 'aria-label') === 'Close to tray')
+    ).toHaveLength(1)
+
+    await act(async () => {
+      stateChangedCb?.({ ...baseState, platform: 'darwin' })
+    })
+
+    expect(
+      findAllNodes(container, (n) => getAttr(n, 'aria-label') === 'Launch at Login')
+    ).toHaveLength(1)
+    expect(
+      findAllNodes(container, (n) => getAttr(n, 'aria-label') === 'Start in background')
+    ).toHaveLength(0)
+    expect(
+      findAllNodes(container, (n) => getAttr(n, 'aria-label') === 'Close to tray')
+    ).toHaveLength(0)
+    expect(getText(container)).not.toContain('Start in background')
+    expect(getText(container)).not.toContain('Close to tray')
+  })
+
+  it('hydrates and persists toggleSounds and muteWhenDictating, updates via onSettingsChanged, and reverts on error', async () => {
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel.getSettings = vi.fn(
+      async () =>
+        createFakeSettings({
+          toggleSounds: false,
+          muteWhenDictating: false
+        })
+    )
+
+    await act(async () => {
+      root = createRoot(container as unknown as HTMLElement)
+      root.render(createElement(GeneralSettingsTab, { isDarkMode: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const soundsSwitch = findAllNodes(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Interaction sounds'
+    )[0]!
+    const muteSwitch = findAllNodes(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Lower media volume while talking'
+    )[0]!
+
+    expect(getAttr(soundsSwitch, 'aria-checked')).toBe('false')
+    expect(getAttr(muteSwitch, 'aria-checked')).toBe('false')
+
+    await toggleSwitch(soundsSwitch, true)
+    expect(saveSettingsSpy).toHaveBeenCalledWith({ toggleSounds: true })
+    expect(getAttr(soundsSwitch, 'aria-checked')).toBe('true')
+
+    saveSettingsSpy.mockRejectedValueOnce(new Error('save failed'))
+    await toggleSwitch(muteSwitch, true)
+    expect(saveSettingsSpy).toHaveBeenCalledWith({ muteWhenDictating: true })
+    expect(getAttr(muteSwitch, 'aria-checked')).toBe('false')
+
+    await act(async () => {
+      settingsChangedCb?.(
+        createFakeSettings({
+          toggleSounds: false,
+          muteWhenDictating: true
+        })
+      )
+    })
+
+    expect(getAttr(soundsSwitch, 'aria-checked')).toBe('false')
+    expect(getAttr(muteSwitch, 'aria-checked')).toBe('true')
+  })
+
+  it('enumerates mics on open, renders portaled menu in document.body with badges and CheckIcon, saves preferredMic*, and refreshes on hotplug', async () => {
+    const originalNavigator = globalThis.navigator
+    const deviceChangeListeners = new Set<EventListenerOrEventListenerObject>()
+    let enumeratedList = [
+      { kind: 'audioinput', deviceId: 'default', label: 'Default - Mic', groupId: 'g0' },
+      { kind: 'audioinput', deviceId: 'communications', label: 'Comm - Mic', groupId: 'g0' },
+      { kind: 'audioinput', deviceId: 'builtin-1', label: 'Built-in Microphone', groupId: 'g1' },
+      { kind: 'audioinput', deviceId: 'airpods-1', label: 'AirPods Pro', groupId: 'g2' },
+      { kind: 'audioinput', deviceId: 'usb-1', label: 'Blue Yeti', groupId: 'g3' }
+    ]
+    const enumerateDevices = vi.fn(async () => enumeratedList)
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {
+        mediaDevices: {
+          enumerateDevices,
+          addEventListener: (type: string, fn: EventListenerOrEventListenerObject) => {
+            if (type === 'devicechange') deviceChangeListeners.add(fn)
+          },
+          removeEventListener: (type: string, fn: EventListenerOrEventListenerObject) => {
+            if (type === 'devicechange') deviceChangeListeners.delete(fn)
+          }
+        }
+      },
+      configurable: true,
+      writable: true
+    })
+
+    try {
+      ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel.getSettings = vi.fn(
+        async () =>
+          createFakeSettings({
+            micDeviceId: 'usb-1',
+            micSelected: 'Blue Yeti',
+            preferredMicDeviceId: 'usb-1',
+            preferredMicSelected: 'Blue Yeti',
+            micExplicitlySet: true
+          })
+      )
+
+      await act(async () => {
+        root = createRoot(container as unknown as HTMLElement)
+        root.render(createElement(GeneralSettingsTab, { isDarkMode: true }))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      const micCard = findCardByHeading('Select default microphone')
+      const triggerBtn = findAllNodes(micCard, (n) => isTag(n, 'button'))[0]!
+      expect(getText(triggerBtn)).toContain('Blue Yeti')
+
+      triggerBtn.getBoundingClientRect = () =>
+        ({
+          left: 600,
+          right: 760,
+          top: 200,
+          bottom: 232,
+          width: 160,
+          height: 32,
+          x: 600,
+          y: 200,
+          toJSON: () => ({})
+        }) as DOMRect
+
+      await clickButton(triggerBtn)
+      expect(enumerateDevices).toHaveBeenCalledTimes(1)
+
+      // Menu must NOT be clipped inside Card container — must be portaled into document.body
+      expect(findAllNodes(container, (n) => getAttr(n, 'role') === 'menu')).toHaveLength(0)
+      const menu = findAllNodes(doc.body, (n) => getAttr(n, 'role') === 'menu')[0]
+      expect(menu).toBeDefined()
+      expect(getClassString(menu!)).toContain('z-[150]')
+      expect(getClassString(menu!)).toContain('min-w-[220px]')
+      expect(getClassString(menu!)).toContain('rounded-2xl')
+      expect(getClassString(menu!)).toContain('backdrop-blur-xl')
+      expect(String((menu!.style as Record<string, unknown>)?.maxHeight ?? '')).toContain('min(320px,')
+
+      const items = findAllNodes(menu!, (n) => getAttr(n, 'role') === 'menuitemradio')
+      expect(items).toHaveLength(4)
+      expect(getText(items[0])).toContain('Auto select')
+      expect(getAttr(items[0], 'value')).toBe('default')
+      expect(getText(items[1])).toContain('Built-in Microphone')
+      expect(getText(items[1])).toContain('Best Audio')
+      expect(getText(items[2])).toContain('AirPods Pro')
+      expect(getText(items[2])).toContain('Slow + Low Quality')
+      expect(getText(items[3])).toContain('Blue Yeti')
+      expect(getAttr(items[3], 'aria-checked')).toBe('true')
+      expect(findAllNodes(items[3], (n) => isTag(n, 'svg'))).toHaveLength(1)
+
+      // Selecting an option saves mic + preferredMic* + micExplicitlySet: true
+      await clickButton(items[1])
+      expect(saveSettingsSpy).toHaveBeenCalledWith({
+        micDeviceId: 'builtin-1',
+        micSelected: 'Built-in Microphone',
+        preferredMicDeviceId: 'builtin-1',
+        preferredMicSelected: 'Built-in Microphone',
+        micExplicitlySet: true
+      })
+      expect(getText(triggerBtn)).toContain('Built-in Microphone')
+      expect(findAllNodes(doc.body, (n) => getAttr(n, 'role') === 'menu')).toHaveLength(0)
+
+      // Reopen and verify save rejection reverts
+      await clickButton(triggerBtn)
+      const reopenedMenu = findAllNodes(doc.body, (n) => getAttr(n, 'role') === 'menu')[0]!
+      const reopenedItems = findAllNodes(
+        reopenedMenu,
+        (n) => getAttr(n, 'role') === 'menuitemradio'
+      )
+      saveSettingsSpy.mockRejectedValueOnce(new Error('disk failure'))
+      await clickButton(reopenedItems[0])
+      expect(getText(triggerBtn)).toContain('Built-in Microphone')
+
+      // Hotplug: onForceAudioDeviceReload and devicechange refresh list
+      await clickButton(triggerBtn)
+      enumeratedList = [
+        { kind: 'audioinput', deviceId: 'shure-1', label: 'Shure MV7', groupId: 'g4' }
+      ]
+      await act(async () => {
+        forceAudioDeviceReloadCb?.()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      const reloadedMenu = findAllNodes(doc.body, (n) => getAttr(n, 'role') === 'menu')[0]!
+      expect(getText(reloadedMenu)).toContain('Shure MV7')
+
+      enumeratedList = [
+        { kind: 'audioinput', deviceId: 'rode-1', label: 'Rode NT-USB', groupId: 'g5' }
+      ]
+      await act(async () => {
+        for (const fn of deviceChangeListeners) {
+          if (typeof fn === 'function') fn({ type: 'devicechange' } as Event)
+        }
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      const changedMenu = findAllNodes(doc.body, (n) => getAttr(n, 'role') === 'menu')[0]!
+      expect(getText(changedMenu)).toContain('Rode NT-USB')
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', {
+        value: originalNavigator,
+        configurable: true,
+        writable: true
+      })
+    }
+  })
+
+  it('flips portaled mic menu above when bottom space is insufficient and closes on Escape/backdrop without leaking Escape', async () => {
+    const originalNavigator = globalThis.navigator
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {
+        mediaDevices: {
+          enumerateDevices: vi.fn(async () => [
+            { kind: 'audioinput', deviceId: 'usb-1', label: 'Blue Yeti', groupId: 'g1' },
+            { kind: 'audioinput', deviceId: 'usb-2', label: 'Shure MV7', groupId: 'g2' }
+          ]),
+          addEventListener: () => {},
+          removeEventListener: () => {}
+        }
+      },
+      configurable: true,
+      writable: true
+    })
+
+    try {
+      await act(async () => {
+        root = createRoot(container as unknown as HTMLElement)
+        root.render(createElement(GeneralSettingsTab, { isDarkMode: true }))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      const micCard = findCardByHeading('Select default microphone')
+      const triggerBtn = findAllNodes(micCard, (n) => isTag(n, 'button'))[0]!
+      // Near bottom of 768px viewport -> only 40px below, 680px above -> should flip upward
+      triggerBtn.getBoundingClientRect = () =>
+        ({
+          left: 600,
+          right: 760,
+          top: 688,
+          bottom: 720,
+          width: 160,
+          height: 32,
+          x: 600,
+          y: 688,
+          toJSON: () => ({})
+        }) as DOMRect
+
+      await clickButton(triggerBtn)
+
+      const menu = findAllNodes(doc.body, (n) => getAttr(n, 'role') === 'menu')[0]!
+      expect(menu).toBeDefined()
+      const menuStyle = menu.style as Record<string, unknown>
+      expect(menuStyle.bottom).toBeDefined()
+      expect(menuStyle.top).toBeUndefined()
+
+      // Escape closes the dropdown and stops propagation so SettingsModal stays open
+      const docEscapeSpy = vi.fn()
+      globalThis.document.addEventListener('keydown', docEscapeSpy)
+      let escEvent!: MockKeyboardEvent
+      await act(async () => {
+        escEvent = dispatchKeyEvent('keydown', { key: 'Escape', code: 'Escape' })
+      })
+      globalThis.document.removeEventListener('keydown', docEscapeSpy)
+      expect(escEvent.propagationStopped).toBe(true)
+      expect(docEscapeSpy).not.toHaveBeenCalled()
+      expect(findAllNodes(doc.body, (n) => getAttr(n, 'role') === 'menu')).toHaveLength(0)
+
+      // Backdrop click closes the dropdown
+      await clickButton(triggerBtn)
+      const backdrop = findAllNodes(
+        doc.body,
+        (n) => getAttr(n, 'aria-label') === 'Close microphone menu'
+      )[0]!
+      expect(backdrop).toBeDefined()
+      await clickButton(backdrop)
+      expect(findAllNodes(doc.body, (n) => getAttr(n, 'role') === 'menu')).toHaveLength(0)
+
+      // Scroll/resize repositions menu and outside mousedown closes it
+      let dynamicTop = 100
+      let dynamicBottom = 132
+      triggerBtn.getBoundingClientRect = () =>
+        ({
+          left: 600,
+          right: 760,
+          top: dynamicTop,
+          bottom: dynamicBottom,
+          width: 160,
+          height: 32,
+          x: 600,
+          y: dynamicTop,
+          toJSON: () => ({})
+        }) as DOMRect
+
+      await clickButton(triggerBtn)
+      const repositionedMenu = findAllNodes(doc.body, (n) => getAttr(n, 'role') === 'menu')[0]!
+      expect((repositionedMenu.style as Record<string, unknown>).top).toBe('140px')
+
+      dynamicTop = 260
+      dynamicBottom = 292
+      await act(async () => {
+        for (const entry of [...(winListeners.get('scroll') ?? [])]) {
+          if (typeof entry.listener === 'function') {
+            entry.listener({ target: doc.body } as unknown as Event)
+          }
+        }
+      })
+      const scrolledMenu = findAllNodes(doc.body, (n) => getAttr(n, 'role') === 'menu')[0]!
+      expect((scrolledMenu.style as Record<string, unknown>).top).toBe('300px')
+
+      await act(async () => {
+        for (const entry of [...(docListeners.get('mousedown') ?? [])]) {
+          if (typeof entry.listener === 'function') {
+            entry.listener({ target: doc.body } as unknown as Event)
+          }
+        }
+      })
+      expect(findAllNodes(doc.body, (n) => getAttr(n, 'role') === 'menu')).toHaveLength(0)
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', {
+        value: originalNavigator,
+        configurable: true,
+        writable: true
+      })
+    }
+  })
+
+  it('hydrates Visibility toggles, persists showBarAlways/hideSideNotch/hideTopNotch, reverts on error, and syncs live updates & timer expiry', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-07T10:00:00Z'))
+      const now = Date.now()
+      ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel.getSettings =
+        vi.fn(async () =>
+          createFakeSettings({
+            showBarAlways: true,
+            hideSideNotchWhenMinimized: false,
+            sideNotchHiddenUntil: now + 60_000,
+            hideTopNotch: true
+          })
+        )
+
+      await act(async () => {
+        root = createRoot(container as unknown as HTMLElement)
+        root.render(createElement(GeneralSettingsTab, { isDarkMode: true }))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      const pillSwitch = findAllNodes(
+        container,
+        (n) => getAttr(n, 'aria-label') === 'Hide dictation pill'
+      )[0]!
+      const sideNotchSwitch = findAllNodes(
+        container,
+        (n) => getAttr(n, 'aria-label') === 'Hide side notch when minimized'
+      )[0]!
+      const topNotchSwitch = findAllNodes(
+        container,
+        (n) => getAttr(n, 'aria-label') === 'Hide top notch'
+      )[0]!
+
+      // showBarAlways: true -> Hide dictation pill is OFF; temporary sideNotchHiddenUntil > now -> Side notch is ON; hideTopNotch: true -> ON
+      expect(getAttr(pillSwitch, 'aria-checked')).toBe('false')
+      expect(getAttr(sideNotchSwitch, 'aria-checked')).toBe('true')
+      expect(getAttr(topNotchSwitch, 'aria-checked')).toBe('true')
+
+      // Expiring the temporary timer flips Hide side notch back to OFF automatically
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000)
+      })
+      expect(getAttr(sideNotchSwitch, 'aria-checked')).toBe('false')
+
+      // Toggle Hide dictation pill ON -> saves { showBarAlways: false }
+      await toggleSwitch(pillSwitch, true)
+      expect(saveSettingsSpy).toHaveBeenCalledWith({ showBarAlways: false })
+      expect(getAttr(pillSwitch, 'aria-checked')).toBe('true')
+
+      // Rollback when Hide dictation pill save fails
+      saveSettingsSpy.mockRejectedValueOnce(new Error('disk error'))
+      await toggleSwitch(pillSwitch, false)
+      expect(saveSettingsSpy).toHaveBeenCalledWith({ showBarAlways: true })
+      expect(getAttr(pillSwitch, 'aria-checked')).toBe('true')
+
+      // Toggle Hide side notch ON -> saves { hideSideNotchWhenMinimized: true, sideNotchHiddenUntil: 0 }
+      await toggleSwitch(sideNotchSwitch, true)
+      expect(saveSettingsSpy).toHaveBeenCalledWith({
+        hideSideNotchWhenMinimized: true,
+        sideNotchHiddenUntil: 0
+      })
+      expect(getAttr(sideNotchSwitch, 'aria-checked')).toBe('true')
+
+      // Rollback when Hide side notch save fails
+      saveSettingsSpy.mockRejectedValueOnce(new Error('disk error'))
+      await toggleSwitch(sideNotchSwitch, false)
+      expect(saveSettingsSpy).toHaveBeenCalledWith({
+        hideSideNotchWhenMinimized: false,
+        sideNotchHiddenUntil: 0
+      })
+      expect(getAttr(sideNotchSwitch, 'aria-checked')).toBe('true')
+
+      // Toggle Hide top notch OFF -> saves { hideTopNotch: false }
+      await toggleSwitch(topNotchSwitch, false)
+      expect(saveSettingsSpy).toHaveBeenCalledWith({ hideTopNotch: false })
+      expect(getAttr(topNotchSwitch, 'aria-checked')).toBe('false')
+
+      // Rollback when Hide top notch save fails
+      saveSettingsSpy.mockRejectedValueOnce(new Error('disk error'))
+      await toggleSwitch(topNotchSwitch, true)
+      expect(saveSettingsSpy).toHaveBeenCalledWith({ hideTopNotch: true })
+      expect(getAttr(topNotchSwitch, 'aria-checked')).toBe('false')
+
+      // Live onSettingsChanged syncs all 3 Visibility toggles
+      const futureUntil = Date.now() + 300_000
+      await act(async () => {
+        settingsChangedCb?.(
+          createFakeSettings({
+            showBarAlways: false,
+            hideSideNotchWhenMinimized: false,
+            sideNotchHiddenUntil: futureUntil,
+            hideTopNotch: true
+          })
+        )
+      })
+      expect(getAttr(pillSwitch, 'aria-checked')).toBe('true')
+      expect(getAttr(sideNotchSwitch, 'aria-checked')).toBe('true')
+      expect(getAttr(topNotchSwitch, 'aria-checked')).toBe('true')
+
+      // Turning off Hide side notch while temporary timer is active clears sideNotchHiddenUntil: 0
+      await toggleSwitch(sideNotchSwitch, false)
+      expect(saveSettingsSpy).toHaveBeenLastCalledWith({
+        hideSideNotchWhenMinimized: false,
+        sideNotchHiddenUntil: 0
+      })
+      expect(getAttr(sideNotchSwitch, 'aria-checked')).toBe('false')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
