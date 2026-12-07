@@ -153,16 +153,68 @@ export function AgentPage({
     }
   }, [])
 
+  const refreshNativeActions = useCallback(
+    async (options: { clearError?: boolean; expectedSeq?: number } = {}): Promise<boolean> => {
+      const clearError = options.clearError !== false
+      const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
+      if (typeof kestrel?.nativeActions?.list !== 'function') {
+        return false
+      }
+      try {
+        const result = await kestrel.nativeActions.list()
+        if (disposedRef.current) return false
+        platformSupportedRef.current = result.platformSupported
+        if (result.success && result.actions) {
+          if (
+            options.expectedSeq === undefined ||
+            options.expectedSeq === actionMutationSeqRef.current
+          ) {
+            setSettings((prev) => ({
+              ...prev,
+              actions: applyWiredActionStatuses(prev.actions, result.actions!)
+            }))
+            const screenAction = result.actions.find((a) => a.id === 'insertText')
+            setScreenPermissionNeeded(
+              Boolean(screenAction?.enabled) &&
+                Boolean(result.screenRecordingPermission) &&
+                result.screenRecordingPermission !== 'granted'
+            )
+          }
+          if (clearError) {
+            setActionsError(null)
+          }
+          return true
+        }
+        if (result.error && clearError) {
+          setActionsError(result.error)
+        }
+        return false
+      } catch (err) {
+        if (!disposedRef.current && clearError) {
+          setActionsError(err instanceof Error ? err.message : String(err))
+        }
+        return false
+      }
+    },
+    []
+  )
+
   useEffect(() => {
     if (initialSettings !== undefined) return
     let disposed = false
     const hydrationSeq = memoryMutationSeqRef.current
+    const hydrationActionSeq = actionMutationSeqRef.current
+    const hydrationRemindersSeq = remindersMutationSeqRef.current
     const kestrel =
       typeof window !== 'undefined' ? window.kestrel : undefined
     const hasGetAgentMemory = typeof kestrel?.getAgentMemory === 'function'
+    const hasNativeActionsList = typeof kestrel?.nativeActions?.list === 'function'
     let agentMemoryHydrated = false
     let agentMemoryFailed = false
     let fallbackMemory: AgentMemorySettings | null = null
+    let nativeActionsHydrated = false
+    let nativeActionsFailed = false
+    let fallbackActionToggles: NativeActionToggles | null = null
 
     const applyMainSettings = (
       loaded: Partial<KestrelSettings> | null | undefined,
@@ -172,6 +224,21 @@ export function AgentPage({
       const memory = loaded.agentMemory
       if (memory !== undefined) {
         fallbackMemory = memory
+      }
+      const actionToggles = loaded.nativeActionToggles
+      if (actionToggles !== undefined) {
+        fallbackActionToggles = normalizeNativeActionToggles(actionToggles)
+      }
+      if (isLiveUpdate && actionToggles !== undefined) {
+        actionMutationSeqRef.current += 1
+        if (normalizeNativeActionToggles(actionToggles).insertText === false) {
+          setScreenPermissionNeeded(false)
+        }
+      }
+      const hasRemindersSetting =
+        'remindersEnabled' in loaded && loaded.remindersEnabled !== undefined
+      if (isLiveUpdate && hasRemindersSetting) {
+        remindersMutationSeqRef.current += 1
       }
 
       setSettings((prev) => {
@@ -189,6 +256,19 @@ export function AgentPage({
             'agentVoiceEnabled' in loaded
               ? loaded.agentVoiceEnabled !== false
               : prev.voiceConfirmationEnabled
+        }
+
+        if (
+          hasRemindersSetting &&
+          (isLiveUpdate || remindersMutationSeqRef.current === hydrationRemindersSeq)
+        ) {
+          const remindersEnabled = loaded.remindersEnabled !== false
+          next = {
+            ...next,
+            actions: next.actions.map((a) =>
+              a.id === 'reminders' ? { ...a, enabled: remindersEnabled } : a
+            )
+          }
         }
 
         if (isLiveUpdate && memory !== undefined) {
