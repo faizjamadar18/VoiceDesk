@@ -4,6 +4,7 @@ import {
   IPC,
   type NotchCancelPayload,
   type NotchInteractiveRegion,
+  type NotchPointerPayload,
   type NotchStartPayload,
   type NotchStatePayload,
   type NotchStopPayload
@@ -22,7 +23,16 @@ export const NOTCH_CONTENT_MARGIN = 12
  * stops forwarding while an elevated window has focus. A small cursor poll is
  * the standard fallback and keeps the window inert everywhere except the card.
  */
-const INTERACTION_POLL_MS = 80
+const INTERACTION_POLL_MS = 50
+
+function createRestingIdleState(): NotchStatePayload {
+  return {
+    phase: 'idle',
+    transcript: null,
+    message: null,
+    at: Date.now()
+  }
+}
 
 export function notchBounds(
   height: number = NOTCH_HEIGHT,
@@ -111,7 +121,9 @@ export class NotchWindowPresenter implements NotchPresenter {
   private contentHeight = NOTCH_HEIGHT
   private disposed = false
   private interactive = false
+  private restingEnabled = false
   private interactiveRegion: NotchInteractiveRegion | null = null
+  private lastPointerPayload: NotchPointerPayload | null = null
   private interactionTimer: NodeJS.Timeout | null = null
   private readonly onDisplayMetricsChanged: () => void
 
@@ -142,7 +154,84 @@ export class NotchWindowPresenter implements NotchPresenter {
       this.send(IPC.notchStart, this.pendingStart)
       this.pendingStart = null
     }
-    if (this.lastState) this.send(IPC.notchState, this.lastState)
+    if (this.lastState) {
+      this.send(IPC.notchState, this.lastState)
+      this.applyInputEnabled(this.shouldEnableInput(this.lastState))
+      return
+    }
+    if (this.restingEnabled && this.pendingStart === null) {
+      this.ensureRestingIdleVisible()
+    }
+  }
+
+  setRestingEnabled(enabled: boolean): void {
+    this.restingEnabled = enabled
+    if (this.disposed || this.win.isDestroyed()) return
+    const isIdleOrEmpty = !this.lastState || this.lastState.phase === 'idle'
+    if (enabled) {
+      if (isIdleOrEmpty && this.ready && this.pendingStart === null) {
+        this.ensureRestingIdleVisible()
+      } else {
+        this.applyInputEnabled(this.shouldEnableInput(this.lastState))
+      }
+      return
+    }
+    if (isIdleOrEmpty && this.pendingStart === null) {
+      this.hide()
+    } else {
+      this.applyInputEnabled(this.shouldEnableInput(this.lastState))
+    }
+  }
+
+  private ensureShownInactive(): void {
+    if (this.disposed || this.win.isDestroyed()) return
+    if (!this.win.isVisible()) {
+      this.win.showInactive()
+    }
+    if (typeof this.win.moveTop === 'function') {
+      this.win.moveTop()
+    }
+    if (typeof this.win.setAlwaysOnTop === 'function') {
+      this.win.setAlwaysOnTop(true, 'screen-saver')
+    }
+  }
+
+  private ensureRestingIdleVisible(): void {
+    if (this.disposed || this.win.isDestroyed()) return
+    this.speechActive = false
+    this.contentHeight = NOTCH_HEIGHT
+    this.applyBounds()
+    const idleState = createRestingIdleState()
+    this.lastState = idleState
+    this.interactive = false
+    this.setIgnoreMouseEvents(true)
+    this.ensureShownInactive()
+    this.send(IPC.notchState, idleState)
+    this.applyInputEnabled(this.shouldEnableInput(idleState))
+  }
+
+  collapseToIdle(): void {
+    if (this.disposed || this.win.isDestroyed()) return
+    if (!this.restingEnabled) {
+      this.hide()
+      return
+    }
+    this.speechActive = false
+    this.contentHeight = NOTCH_HEIGHT
+    this.applyBounds()
+    this.lastPointerPayload = null
+    if (this.win.isFocused()) {
+      this.win.blur()
+    }
+    if (process.platform !== 'win32' && typeof this.win.setFocusable === 'function') {
+      this.win.setFocusable(false)
+    }
+    const idleState = createRestingIdleState()
+    this.lastState = idleState
+    this.ensureShownInactive()
+    this.send(IPC.notchCollapse)
+    this.send(IPC.notchState, idleState)
+    this.applyInputEnabled(this.shouldEnableInput(idleState))
   }
 
   show(): void {
