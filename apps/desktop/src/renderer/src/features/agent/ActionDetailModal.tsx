@@ -387,7 +387,7 @@ export function ActionDetailModal({
         className="relative z-[110] mx-4 flex max-h-[86vh] w-full flex-col overflow-hidden transition-all duration-300 ease-out"
         style={{
           maxWidth: 620,
-          backgroundColor: isDarkMode ? 'var(--dark-modal-background, #1c1c1e)' : '#fafafa',
+          backgroundColor: 'var(--vowen-card)',
           border: isDarkMode
             ? '1px solid var(--dark-modal-border, rgba(255, 255, 255, 0.1))'
             : '1px solid rgba(0, 0, 0, 0.08)',
