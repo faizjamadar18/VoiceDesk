@@ -1263,3 +1263,42 @@ body {
   opacity: 0.45;
   cursor: default;
 }
+
+/* ---- VoiceOS Schedule Glance Card ---- */
+.kestrel-schedule-card {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 4px 14px 8px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.vosui-in {
+  animation: vosui-in 460ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes vosui-in {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+.vosui-in .vosui-wseq {
+  animation: vosui-in 460ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation-delay: var(--vosui-d, 0ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vosui-in,
+  .vosui-in .vosui-wseq {
+    animation: none;
+  }
+}
