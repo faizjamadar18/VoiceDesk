@@ -204,10 +204,18 @@ export function DashboardApp(): JSX.Element {
   }, [])
 
   useEffect(() => {
-    if (activeTab === 'history' && typeof window.kestrel?.listHistory === 'function') {
+    if (
+      activeTab === 'dashboard' &&
+      dashboardView === 'history' &&
+      typeof window.kestrel?.listHistory === 'function'
+    ) {
       void window.kestrel.listHistory().then(setHistoryRecords)
     }
-  }, [activeTab])
+  }, [activeTab, dashboardView])
+
+  useEffect(() => {
+    dashboardScrollRef.current?.scrollTo({ top: 0 })
+  }, [dashboardView])
 
   useEffect(
     () =>
