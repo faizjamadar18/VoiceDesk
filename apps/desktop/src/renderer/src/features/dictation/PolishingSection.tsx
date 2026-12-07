@@ -92,9 +92,9 @@ function AnnotatedExample({
   )
 }
 
-const PREVIEW_CARD_DARK_BACKGROUND = 'var(--dark-preview-background, #1b1c1f)'
+const PREVIEW_CARD_DARK_BACKGROUND = 'var(--dark-preview-background, #141416)'
 const PREVIEW_CARD_LIGHT_BACKGROUND =
-  'linear-gradient(165deg, rgb(252, 252, 252), rgb(248, 248, 248))'
+  'var(--vowen-card)'
 
 export function getGlassCardStyle(
   isSelected: boolean,
@@ -142,7 +142,7 @@ export function PolishingSection({
   }`
 
   return (
-    <Card isDarkMode={isDarkMode} className="p-5 mb-5">
+    <Card isDarkMode={isDarkMode} className="p-5">
       <div className="flex items-center gap-3 mb-4">
         <SparklesIcon
           className={`w-5 h-5 ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}
