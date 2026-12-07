@@ -239,6 +239,10 @@ class FakeScreenService implements ScreenService {
     this.begins += 1
   }
 
+  recordAudioRms(rms: number, durationMs?: number): void {
+    this.recordAudioRmsCalls.push({ rms, durationMs })
+  }
+
   async finish(): Promise<ScreenTurn> {
     this.finishes += 1
     if (this.finishGate) await this.finishGate
