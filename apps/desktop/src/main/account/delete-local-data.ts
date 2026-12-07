@@ -6,6 +6,12 @@ export interface DeletedLocalData {
   sessions: number
   /** Turns that disappeared with those sessions (ON DELETE CASCADE). */
   turns: number
+  /** Hard-deleted user notification rows. */
+  notifications: number
+  /** Hard-deleted scheduled fire rows. */
+  scheduledFires: number
+  /** Hard-deleted scheduled item rows. */
+  scheduledItems: number
 }
 
 /**
@@ -21,9 +27,24 @@ export function deleteLocalData(
   const turns = countUserTurns(db, userId)
 
   db.prepare('DELETE FROM session_insights WHERE user_id = ?').run(userId)
-  const result = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId)
+  const sessionsResult = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId)
+  const notificationsResult = db
+    .prepare('DELETE FROM user_notifications WHERE user_id = ?')
+    .run(userId)
+  const firesResult = db
+    .prepare(
+      'DELETE FROM scheduled_fires WHERE item_id IN (SELECT id FROM scheduled_items WHERE user_id = ?)'
+    )
+    .run(userId)
+  const itemsResult = db.prepare('DELETE FROM scheduled_items WHERE user_id = ?').run(userId)
 
-  return { sessions: Number(result.changes), turns }
+  return {
+    sessions: Number(sessionsResult.changes),
+    turns,
+    notifications: Number(notificationsResult.changes),
+    scheduledFires: Number(firesResult.changes),
+    scheduledItems: Number(itemsResult.changes)
+  }
 }
 
 function countUserTurns(db: DatabaseSync, userId: string): number {
