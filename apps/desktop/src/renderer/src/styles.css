@@ -4768,8 +4768,10 @@ html:not(.dark) .dashboard-bottom-fade,
 html:not(.dark) .card,
 .light .card {
   background: var(--dashboard-card);
-  border: 1px solid var(--dashboard-border);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  border: none;
+  box-shadow:
+    0 0 0 1px var(--dashboard-border),
+    0 1px 3px rgba(0, 0, 0, 0.05);
 }
 
 html:not(.dark) .keycap,
