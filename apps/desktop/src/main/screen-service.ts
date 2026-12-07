@@ -1,5 +1,18 @@
-import type { ScreenOverlayPoint } from '../shared/types'
+import { release as osRelease } from 'node:os'
+import type {
+  GestureShot,
+  GestureSpeechSummary,
+  ScreenFrame,
+  ScreenOverlayGestureCaptureRequest,
+  ScreenOverlayGestureCaptured,
+  ScreenOverlayGestureDetected,
+  ScreenOverlayGestureReject,
+  ScreenOverlayPoint,
+  ScreenTurn
+} from '../shared/types'
 import { StrokeTracker } from './stroke'
+
+export type { GestureShot, GestureSpeechSummary, ScreenFrame, ScreenTurn }
 
 export interface ScreenRect {
   x: number
@@ -15,17 +28,6 @@ export interface ScreenDisplay {
   /** DIP size of the display. */
   size: { width: number; height: number }
   scaleFactor: number
-}
-
-export interface ScreenFrame {
-  imageBase64: string
-  mimeType: 'image/jpeg' | 'image/png'
-}
-
-export interface ScreenTurn {
-  marked: boolean
-  frame: ScreenFrame | null
-  error: string | null
 }
 
 export interface ScreenService {
