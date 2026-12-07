@@ -308,6 +308,9 @@ export class NotchWindowPresenter implements NotchPresenter {
       if (this.win.isFocused()) {
         this.win.blur()
       }
+      if (process.platform !== 'win32' && typeof this.win.setFocusable === 'function') {
+        this.win.setFocusable(false)
+      }
       this.syncPointer()
     }
   }
@@ -465,6 +468,7 @@ export class NotchWindowPresenter implements NotchPresenter {
     if (this.speechActive) return true
     if (!state) return false
     return (
+      (state.phase === 'idle' && this.restingEnabled) ||
       (state.phase === 'listening' && state.handsFree === true) ||
       state.phase === 'processing' ||
       state.phase === 'acting' ||
@@ -502,6 +506,7 @@ export class NotchWindowPresenter implements NotchPresenter {
   private clearInteraction(): void {
     this.stopInteractionPolling()
     this.interactiveRegion = null
+    this.lastPointerPayload = null
     this.setInteractive(false)
   }
 
@@ -531,12 +536,27 @@ export class NotchWindowPresenter implements NotchPresenter {
       typeof this.win.getContentBounds === 'function'
         ? this.win.getContentBounds()
         : this.win.getBounds()
-    const isInside = pointInInteractiveRegion(
-      screen.getCursorScreenPoint(),
-      content,
-      this.interactiveRegion
-    )
+    const cursor = screen.getCursorScreenPoint()
+    const isInside = pointInInteractiveRegion(cursor, content, this.interactiveRegion)
     this.setInteractive(isInside)
+
+    if (this.ready) {
+      const nextPointer: NotchPointerPayload = {
+        inside: isInside,
+        x: cursor.x - content.x,
+        y: cursor.y - content.y
+      }
+      const prev = this.lastPointerPayload
+      if (
+        !prev ||
+        prev.inside !== nextPointer.inside ||
+        prev.x !== nextPointer.x ||
+        prev.y !== nextPointer.y
+      ) {
+        this.lastPointerPayload = nextPointer
+        this.send(IPC.notchPointer, nextPointer)
+      }
+    }
   }
 
   private send(channel: string, payload?: unknown): void {
