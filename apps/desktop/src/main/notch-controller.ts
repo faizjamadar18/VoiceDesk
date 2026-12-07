@@ -782,9 +782,11 @@ export class NotchController {
     this.clearEscapeHideTimer()
     this.clearHideTimer()
     this.resetSpeechState()
+    this.visible = true
     this.acting = false
     this.selectedText = []
     this.selectionFromPress = false
+    this.options.mediaDuck?.onRecordingCancel()
     if (this.session !== null) {
       const session = this.session
       this.session = null
@@ -805,12 +807,18 @@ export class NotchController {
 
     this.submissionGeneration += 1
     const generation = this.submissionGeneration
+    const targetEditable = this.resolveTurnTargetEditable(null)
+    this.pendingTargetEditable = undefined
 
     this.clearEscapeHideTimer()
     this.clearHideTimer()
     this.resetSpeechState()
     this.clearFileResults()
     this.decision = null
+    this.gestureShotThumbs = null
+    if (this.stagedDraft?.status === 'editing') {
+      this.stagedDraft = { ...this.stagedDraft, status: 'updating' }
+    }
 
     if (this.session !== null) {
       const session = this.session
@@ -819,111 +827,50 @@ export class NotchController {
       session.turn?.cancel()
       this.cancelScreen()
       this.options.presenter.stopSession()
+      this.options.mediaDuck?.onRecordingCancel()
       this.options.onTurnComplete?.()
     }
 
+    this.options.mediaDuck?.onTypedAgentTurnStart()
     this.showPresenter()
     this.lastTranscript = trimmed
     this.acting = true
     this.emit('acting', trimmed, 'Working on it…')
 
-    try {
-      const response: ActionResponse = await this.options.actionClient.act(trimmed, {
-        selectedText: this.selectedText[0] ?? null
-      })
-      if (this.disposed || generation !== this.submissionGeneration) return
-
-      console.log(
-        `[notch] action (submitted text) status=${response.status} action=${response.action} dryRun=${response.dryRun ?? false}`
-      )
-
-      if (response.text && response.action === 'type') {
-        await this.options.paste.paste(response.text)
+    const ctx: ActionTurnContext = {
+      source: 'typed',
+      rawTranscript: trimmed,
+      displayTranscript: trimmed,
+      isCurrent: () => !this.disposed && generation === this.submissionGeneration,
+      completeSession: () => {
+        this.lastTranscript = trimmed
+      },
+      fail: async (message: string, spoken: string | null = null) => {
         if (this.disposed || generation !== this.submissionGeneration) return
-      }
-
-      if (response.status === 'error') {
         this.clearFileResults()
         this.decision = null
         this.cancelScreen()
-        const errorMsg = response.message
-        const spoken = response.spokenResponse || errorMsg
-        this.emit('error', trimmed, errorMsg, 'error', { spoken })
-        console.log(`[notch] error phase=error chars=${errorMsg.length}`)
+        this.revertUpdatingStagedDraft()
+        const spokenOut = spoken || message
+        this.emit('error', trimmed, message, 'error', { spoken: spokenOut })
+        console.log(`[notch] error phase=error chars=${message.length}`)
         this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
         this.options.onTurnComplete?.()
-        return
+        this.options.mediaDuck?.onAgentTurnSettled()
       }
+    }
 
-      if (response.text && response.action === 'edit_text') {
-        try {
-          await this.options.paste.paste(response.text)
-          if (this.disposed || generation !== this.submissionGeneration) return
-        } catch {
-          if (this.disposed || generation !== this.submissionGeneration) return
-          this.clearFileResults()
-          this.decision = null
-          this.cancelScreen()
-          this.emit('error', trimmed, REPLACE_SELECTION_FAILED, 'error', {
-            spoken: REPLACE_SELECTION_FAILED
-          })
-          this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
-          this.options.onTurnComplete?.()
-          return
-        }
+    try {
+      const actOptions: ActOptions = {
+        selectedText: this.selectedText[0] ?? null,
+        ...(targetEditable !== undefined ? { targetEditable } : {})
       }
-
-      const fileResults = Array.isArray(response.results)
-        ? this.buildFileResults(response.results)
-        : null
-      const decision = this.pendingDecision(response)
-
-      // A pasted edit is spoken, not printed: the rewritten selection is the
-      // answer, and VoiceOS shows only the chip and the hint beneath it.
-      const pastedEdit = response.action === 'edit_text' && Boolean(response.text)
-      this.lastTranscript = trimmed
-      this.decision = decision
-      this.emit('result', trimmed, pastedEdit ? null : response.message, response.status, {
-        spoken: response.spokenResponse || response.message,
-        card: response.card ?? null,
-        results: fileResults?.results ?? null,
-        resultsLabel: fileResults?.label ?? null,
-        decision: decision ? this.decisionPayload(decision, false) : null
-      })
-      console.log(
-        `[notch] result phase=result status=${response.status} results=${fileResults?.results.length ?? 0} decision=${decision?.kind ?? 'none'}`
-      )
-      this.options.onTurnComplete?.()
-
-      if (decision) {
-        return
-      }
-
-      if (fileResults) {
-        this.scheduleHide(this.options.fileResultsVisibleMs ?? FILE_RESULTS_SAFETY_MS, () =>
-          this.clearFileResults()
-        )
-      } else if (response.card) {
-        const kind =
-          typeof response.card['kind'] === 'string' ? response.card['kind'] : ''
-        this.scheduleHide(
-          kind === 'email_list'
-            ? this.options.fileResultsVisibleMs ?? FILE_RESULTS_SAFETY_MS
-            : this.options.resultVisibleMs ?? 6_000
-        )
-      } else {
-        this.scheduleHide(this.options.resultVisibleMs ?? 2_000)
-      }
+      const response: ActionResponse = await this.options.actionClient.act(trimmed, actOptions)
+      if (!ctx.isCurrent()) return
+      await this.handleActionResponse(ctx, response)
     } catch (error) {
-      if (this.disposed || generation !== this.submissionGeneration) return
-      this.clearFileResults()
-      this.decision = null
-      this.cancelScreen()
-      const errorMsg = `That didn't work: ${errorMessage(error)}`
-      this.emit('error', trimmed, errorMsg, 'error', { spoken: errorMsg })
-      console.log(`[notch] error phase=error chars=${errorMsg.length}`)
-      this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
-      this.options.onTurnComplete?.()
+      if (!ctx.isCurrent()) return
+      await ctx.fail(`That didn't work: ${errorMessage(error)}`)
     } finally {
       if (generation === this.submissionGeneration) {
         this.acting = false
@@ -934,6 +881,8 @@ export class NotchController {
   restoreHistory(prompt: string, reply: string): void {
     if (this.disposed) return
     this.clearEscapeHideTimer()
+    this.pendingTargetEditable = undefined
+    this.clearStagedState()
     this.clearActiveState({ cancelPresenterSession: false, logLabel: 'restoreHistory' })
     // Replaying old history must not keep a chip from an earlier turn.
     this.selectedText = []
