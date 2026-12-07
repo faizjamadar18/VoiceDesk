@@ -1090,3 +1090,13 @@ button.jsx-2ae46a08699e61e9{-webkit-tap-highlight-color:transparent;border:none!
     font-size: clamp(2.1rem, 10.2vw, 4.75rem);
   }
 }
+
+/* Agent demo marquee only advances while its panel is on screen. It resumes
+   where it left off; resetting the loop on every scroll would jump. */
+#voice-to-action .vta-panel .vta-track {
+  animation-play-state: paused;
+}
+
+#voice-to-action .vta-panel.vta-active:not(:hover) .vta-track {
+  animation-play-state: running;
+}
