@@ -43,8 +43,6 @@ import { OnboardingFlow } from './features/onboarding/OnboardingFlow'
 import { resolveOnboardingCompleted } from './features/onboarding/onboarding-gate'
 import { InsightsBody, useInsightsData } from './components/insights/InsightsTab'
 
-type WindowAction = 'minimize' | 'maximize' | 'close'
-
 interface NavItem {
   id: TabId
   label: string
