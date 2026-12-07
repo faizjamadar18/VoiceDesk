@@ -292,3 +292,156 @@ export function createNativeSelectionCapture(
       })
   })
 }
+
+export type DarwinAxProbeRawResult =
+  | boolean
+  | null
+  | string
+  | { role?: string | null; valueSettable?: boolean | null }
+
+export type DarwinEditableProbeExec = (
+  timeoutMs: number
+) => Promise<DarwinAxProbeRawResult>
+
+export interface ProbeTargetEditableOptions {
+  platform?: NodeJS.Platform
+  isOwnFocused?: () => boolean
+  isAccessibilityTrusted?: () => boolean
+  execDarwinProbe?: DarwinEditableProbeExec
+  timeoutMs?: number
+}
+
+const DARWIN_AX_EDITABLE_SCRIPT = [
+  'tell application "System Events"',
+  '  set frontProc to first process whose frontmost is true',
+  '  set focusedElem to value of attribute "AXFocusedUIElement" of frontProc',
+  '  set elemRole to ""',
+  '  try',
+  '    set elemRole to value of attribute "AXRole" of focusedElem as text',
+  '  end try',
+  '  set valSettable to false',
+  '  try',
+  '    set valSettable to settable of attribute "AXValue" of focusedElem',
+  '  end try',
+  '  return elemRole & "|" & (valSettable as text)',
+  'end tell'
+].join('\n')
+
+function defaultIsOwnFocused(): boolean {
+  try {
+    const focused = getElectronModule()?.BrowserWindow?.getFocusedWindow?.()
+    return Boolean(focused && !focused.isDestroyed?.())
+  } catch {
+    return false
+  }
+}
+
+function defaultIsAccessibilityTrusted(): boolean {
+  try {
+    const check = getElectronModule()?.systemPreferences?.isTrustedAccessibilityClient
+    return typeof check === 'function' ? Boolean(check(false)) : false
+  } catch {
+    return false
+  }
+}
+
+function defaultExecDarwinProbe(timeoutMs: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(
+      'osascript',
+      ['-e', DARWIN_AX_EDITABLE_SCRIPT],
+      { encoding: 'utf8', timeout: timeoutMs, windowsHide: true },
+      (error, stdout) => {
+        if (error) {
+          resolve(null)
+          return
+        }
+        resolve(typeof stdout === 'string' ? stdout : String(stdout ?? ''))
+      }
+    )
+  })
+}
+
+/** Interpret raw macOS Accessibility focus probe output into editable/non-editable/unknown. */
+export function interpretDarwinAxProbe(raw: DarwinAxProbeRawResult): boolean | null {
+  if (raw === null || raw === undefined) return null
+  if (typeof raw === 'boolean') return raw
+  if (typeof raw === 'object') {
+    const role = typeof raw.role === 'string' ? raw.role.trim() : ''
+    if (EDITABLE_AX_ROLES.has(role)) return true
+    if (raw.valueSettable === true) return true
+    if (!role || role === 'missing value') return null
+    return false
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return null
+    if (trimmed === 'true') return true
+    if (trimmed === 'false') return false
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed) as {
+          role?: unknown
+          valueSettable?: unknown
+        }
+        return interpretDarwinAxProbe({
+          role: typeof parsed.role === 'string' ? parsed.role : null,
+          valueSettable:
+            typeof parsed.valueSettable === 'boolean' ? parsed.valueSettable : null
+        })
+      } catch {
+        return null
+      }
+    }
+    const [rolePart, settablePart] = trimmed.split('|')
+    return interpretDarwinAxProbe({
+      role: rolePart ?? '',
+      valueSettable: (settablePart ?? '').trim().toLowerCase() === 'true'
+    })
+  }
+  return null
+}
+
+/**
+ * Probe whether the external focused UI element accepts text input.
+ * Fails open (`null`) when our own window is focused, on non-darwin platforms,
+ * when macOS Accessibility permission is absent, or if the probe times out.
+ */
+export async function probeTargetEditable(
+  options: ProbeTargetEditableOptions = {}
+): Promise<boolean | null> {
+  const platform = options.platform ?? process.platform
+  const isOwnFocused = options.isOwnFocused ?? defaultIsOwnFocused
+  const isAccessibilityTrusted =
+    options.isAccessibilityTrusted ?? defaultIsAccessibilityTrusted
+  const execDarwinProbe = options.execDarwinProbe ?? defaultExecDarwinProbe
+  const timeoutMs =
+    typeof options.timeoutMs === 'number' &&
+    Number.isFinite(options.timeoutMs) &&
+    options.timeoutMs > 0
+      ? options.timeoutMs
+      : DEFAULT_EDITABLE_PROBE_TIMEOUT_MS
+
+  try {
+    if (isOwnFocused()) return null
+    if (platform !== 'darwin') return null
+    if (!isAccessibilityTrusted()) return null
+  } catch {
+    return null
+  }
+
+  let timer: NodeJS.Timeout | null = null
+  try {
+    const raw = await Promise.race<DarwinAxProbeRawResult>([
+      Promise.resolve().then(() => execDarwinProbe(timeoutMs)),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs)
+      })
+    ])
+    return interpretDarwinAxProbe(raw)
+  } catch {
+    return null
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
