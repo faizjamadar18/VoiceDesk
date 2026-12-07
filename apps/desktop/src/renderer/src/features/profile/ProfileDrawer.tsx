@@ -11,6 +11,7 @@ export interface ProfileDrawerProps {
   onOpenHelpCenter: () => void
   userName?: string
   isCollapsed?: boolean
+  placement?: 'above' | 'below'
 }
 
 export function ProfileDrawer({
@@ -19,7 +20,8 @@ export function ProfileDrawer({
   onOpenSettings,
   onOpenHelpCenter,
   userName = 'Faiz',
-  isCollapsed = false
+  isCollapsed = false,
+  placement = 'above'
 }: ProfileDrawerProps): JSX.Element | null {
   const popoverRef = useRef<HTMLDivElement>(null)
   const { isDarkMode } = useSystemTheme()
