@@ -165,7 +165,10 @@ export class GroqClient implements LlmClient {
     specs: ToolSpec[],
     history: ChatTurn[] = [],
     selectedText?: string | null,
-    fallbackMemoryGetter?: () => AgentMemoryContext | null
+    fallbackMemoryGetter?: () => AgentMemoryContext | null,
+    activeNotificationContext?: string | null,
+    timezoneOverride?: string | null,
+    images?: readonly AssistantTurnImage[] | null
   ): Promise<LlmReply> {
     const url = `${this.baseUrl}/chat/completions`
     const headers = {
@@ -174,20 +177,31 @@ export class GroqClient implements LlmClient {
     }
 
     let remaining = [...specs]
+    let sendImages =
+      images && images.length > 0 && modelAcceptsImages('groq', this.model)
+        ? images
+        : undefined
     let response: Response | undefined
     let elapsedMs = 0
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       const body = this.buildBody(
         transcript,
         remaining,
         history,
         selectedText,
-        fallbackMemoryGetter
+        fallbackMemoryGetter,
+        activeNotificationContext,
+        timezoneOverride,
+        sendImages
       )
       const startedAt = this.clock().getTime()
       response = await this.post(url, headers, body)
       elapsedMs = this.clock().getTime() - startedAt
-      if (response.status === 400 && attempt === 0) {
+      if (response.status === 400 && attempt < 2) {
+        if (sendImages && isImageRejectionError(await errorSnippet(response))) {
+          sendImages = undefined
+          continue
+        }
         const dropped = await offendingTool(response, remaining)
         if (dropped !== null) {
           console.warn(
@@ -278,7 +292,10 @@ export class GroqClient implements LlmClient {
     specs: ToolSpec[],
     history: ChatTurn[],
     selectedText?: string | null,
-    fallbackMemoryGetter?: () => AgentMemoryContext | null
+    fallbackMemoryGetter?: () => AgentMemoryContext | null,
+    activeNotificationContext?: string | null,
+    timezoneOverride?: string | null,
+    images?: readonly AssistantTurnImage[] | null
   ): ChatBody {
     const tools: FunctionTool[] = specs.map((spec) => ({
       type: 'function',
@@ -291,17 +308,40 @@ export class GroqClient implements LlmClient {
     const memoryContext = readMemoryContextSafely(
       this.getMemoryContext ?? fallbackMemoryGetter
     )
+    const resolvedTimezone =
+      (typeof timezoneOverride === 'string' && timezoneOverride.trim()) ||
+      readTimezoneSafely(this.getTimezone)
+    const resolvedNotificationContext =
+      activeNotificationContext ??
+      readNotificationContextSafely(this.getActiveNotificationContext)
+    const userPrompt = buildAssistantUserPrompt(transcript, selectedText)
+    const userContent: ChatMessageContent =
+      images && images.length > 0
+        ? [
+            { type: 'text', text: userPrompt },
+            ...images.map((img) => ({
+              type: 'image_url' as const,
+              image_url: {
+                url: `data:${img.mimeType};base64,${img.imageBase64}`,
+                detail: 'high'
+              }
+            }))
+          ]
+        : userPrompt
     return {
       model: this.model,
       messages: [
         {
           role: 'system',
-          content: buildAssistantSystemPrompt(this.clock, memoryContext)
+          content: buildAssistantSystemPrompt(this.clock, memoryContext, {
+            timezone: resolvedTimezone,
+            activeNotificationContext: resolvedNotificationContext
+          })
         },
         ...history.map((turn) => ({ role: turn.role, content: turn.content })),
         {
           role: 'user',
-          content: buildAssistantUserPrompt(transcript, selectedText)
+          content: userContent
         }
       ],
       tools,
@@ -374,6 +414,52 @@ export function readMemoryContextSafely(
   }
 }
 
+function readTimezoneSafely(getTimezone?: () => string): string | null {
+  if (!getTimezone) return null
+  try {
+    const tz = getTimezone()
+    return typeof tz === 'string' && tz.trim() ? tz.trim() : null
+  } catch {
+    return null
+  }
+}
+
+function readNotificationContextSafely(
+  getActiveNotificationContext?: () => string | null
+): string | null {
+  if (!getActiveNotificationContext) return null
+  try {
+    return getActiveNotificationContext() ?? null
+  } catch {
+    return null
+  }
+}
+
+function formatLocalTimeForPrompt(now: Date, timeZone: string): string {
+  const formatOptions: Intl.DateTimeFormatOptions = {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short'
+  }
+  if (timeZone) {
+    try {
+      return now.toLocaleString('en-US', { ...formatOptions, timeZone })
+    } catch {
+      // Fall back to system timezone if an invalid zone name is supplied.
+    }
+  }
+  return now.toLocaleString('en-US', formatOptions)
+}
+
+export interface AssistantSystemPromptOptions {
+  timezone?: string | null
+  activeNotificationContext?: string | null
+}
+
 /**
  * Format user identity and markdown agent knowledge for Agent Mode system prompts.
  * Returns an empty string when name and preferencesMd are both empty.
@@ -421,8 +507,14 @@ export function buildAssistantMemoryContextBlock(
 
 export function buildAssistantSystemPrompt(
   clock: () => Date,
-  memoryContext?: AgentMemoryContext | null
+  memoryContext?: AgentMemoryContext | null,
+  options?: AssistantSystemPromptOptions
 ): string {
+  const now = clock()
+  const tz =
+    (typeof options?.timezone === 'string' && options.timezone.trim()) ||
+    currentTimezone()
+  const localTime = formatLocalTimeForPrompt(now, tz)
   const basePrompt = (
     'You are VoiceDesk, an executive voice assistant on Windows. ' +
     'The user interacts with you via voice and your answers are spoken aloud. ' +
