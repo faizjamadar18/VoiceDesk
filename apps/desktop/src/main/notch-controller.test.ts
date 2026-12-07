@@ -35,11 +35,31 @@ class FakePresenter implements NotchPresenter {
   payloads: NotchStatePayload[] = []
 
   show(): void {
+    this.restingIdle = false
     this.shown += 1
   }
 
   hide(): void {
+    this.restingIdle = false
     this.hidden += 1
+  }
+
+  collapseToIdle(): void {
+    this.restingIdle = true
+    this.collapsed += 1
+  }
+
+  setRestingEnabled(enabled: boolean): void {
+    this.restingStates.push(enabled)
+    if (enabled) {
+      this.restingIdle = true
+    } else if (this.restingIdle) {
+      this.hide()
+    }
+  }
+
+  setKeyboardFocusable(focusable: boolean): void {
+    this.focusableStates.push(focusable)
   }
 
   dismissWithAnimation(): void {
