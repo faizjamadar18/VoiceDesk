@@ -6241,7 +6241,7 @@ html:not(.dark) .profile-drawer-item:hover .profile-drawer-item-icon,
   border-radius: 8px;
   font-size: 13px;
   color: #f3f4f6;
-  background: var(--dark-modal-elevated, #1f2024);
+  background: var(--dark-modal-elevated, #232326);
   border: 1px solid var(--dark-modal-control-border, rgba(223, 226, 232, 0.1));
   outline: none;
   transition: border-color 150ms ease;
