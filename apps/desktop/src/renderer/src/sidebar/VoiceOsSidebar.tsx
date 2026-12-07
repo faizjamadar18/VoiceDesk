@@ -702,10 +702,22 @@ export function VoiceOsSidebar(): JSX.Element {
       window.removeEventListener('pointerdown', handlePointerDown)
       window.removeEventListener('blur', handleBlur)
     }
-  }, [isExpanded, isPinned])
+  }, [isExpanded, isPinned, dismissNonNoticePopover])
 
-  // Drag handling
+  const isMac =
+    typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)
+
+  // Drag & right-click handling
   const handleSliverPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button === 2 || (isMac && event.button === 0 && event.ctrlKey)) {
+      event.preventDefault()
+      keyboardMenuAnchorRef.current = null
+      if (canShowSliver) {
+        window.kestrel?.setSidebarInteractive(true)
+        openSliverMenu()
+      }
+      return
+    }
     if (event.button !== 0 || !event.isPrimary) return
     suppressClickRef.current = false
     dragPointerRef.current = {
@@ -716,7 +728,7 @@ export function VoiceOsSidebar(): JSX.Element {
       moved: false,
       position
     }
-    event.currentTarget.setPointerCapture(event.pointerId)
+    event.currentTarget.setPointerCapture?.(event.pointerId)
     window.kestrel?.setSidebarInteractive(true)
   }
 
@@ -749,8 +761,8 @@ export function VoiceOsSidebar(): JSX.Element {
     dragPointerRef.current = null
     suppressClickRef.current = true
     setIsDragging(false)
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture?.(event.pointerId)
     }
     if (drag.moved) {
       try {
@@ -762,7 +774,7 @@ export function VoiceOsSidebar(): JSX.Element {
     if (cancelled) {
       setIsCollapsedHovered(false)
       setIsLeftEdgeHovered(false)
-      setShowPopover(false)
+      dismissNonNoticePopover()
       window.kestrel?.setSidebarInteractive(false)
     } else if (!drag.moved) {
       setIsExpanded(true)
