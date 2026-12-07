@@ -2878,7 +2878,19 @@ if (!app.requestSingleInstanceLock()) {
   app.commandLine.appendSwitch('enable-unsafe-webgpu')
 
   app.on('second-instance', (_event, commandLine) => {
-    showMainWindow()
+    if (
+      shouldStartInBackground({
+        platform: process.platform,
+        launchAtLogin: settings.launchAtLogin,
+        startInBackground: settings.startInBackground,
+        onboardingCompleted: settings.onboardingCompleted,
+        argv: commandLine,
+        protocolScheme: PROTOCOL_SCHEME
+      })
+    ) {
+      return
+    }
+    openMainWindow()
     const deepLink = commandLine.find((arg) => arg.startsWith(`${PROTOCOL_SCHEME}://`))
     if (deepLink) {
       handleDeepLink(deepLink)
@@ -2893,27 +2905,49 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', (event) => {
     isQuitting = true
+    const pendingCleanup: Array<Promise<void>> = []
+
     if (!speechShutDown && speechService) {
-      event.preventDefault()
       speechShutDown = true
-      void speechService
-        .shutdown()
-        .catch((error) => {
+      pendingCleanup.push(
+        speechService.shutdown().catch((error) => {
           console.warn('[speech] shutdown failed:', shellErrorMessage(error))
         })
-        .finally(() => {
-          app.quit()
+      )
+    }
+
+    if (!mediaDuckQuitRestored && mediaDuck?.isActive()) {
+      mediaDuckQuitRestored = true
+      pendingCleanup.push(
+        mediaDuck.restoreIfActive('app quit').catch((error) => {
+          console.warn('[media-duck] restore failed:', shellErrorMessage(error))
         })
+      )
+    }
+
+    if (pendingCleanup.length > 0) {
+      event.preventDefault()
+      void Promise.allSettled(pendingCleanup).finally(() => {
+        app.quit()
+      })
     }
   })
 
   app.on('will-quit', () => {
+    if (mediaDuck?.isActive()) {
+      void mediaDuck.restoreIfActive('will-quit')
+    }
+    mediaDuck = null
+    unsubscribeActiveWindowContext?.()
+    unsubscribeActiveWindowContext = null
     getActiveWindowService().stop()
     stopKeyHook()
     shortcutEngine?.reset()
     shortcutEngine = null
     globalShortcut.unregisterAll()
 
+    notchController?.dispose()
+    notchController = null
     screenService?.dispose()
     screenService = null
     overlayPresenter?.dispose()
@@ -2927,7 +2961,11 @@ if (!app.requestSingleInstanceLock()) {
     pillPresenter = null
     sidebarWindow?.dispose()
     sidebarWindow = null
-    notchController = null
+    promptInsertService = null
+    windowsActionExecutor = null
+    nativePasteService = null
+    latestTargetEditable = null
+    lastExternalWindow = null
     void assistantServer?.close()
     assistantServer = null
     void assistantService?.close()
@@ -2957,13 +2995,22 @@ if (!app.requestSingleInstanceLock()) {
     void speechEngine?.terminate()
     speechEngine = null
     speechSynthesizer = null
+    shutdownScheduling()
     closeDatabase()
     tray?.destroy()
     tray = null
   })
 
-  // Tray app: closing every window should not quit Kestrel.
-  app.on('window-all-closed', () => undefined)
+  app.on('window-all-closed', () => {
+    if (
+      shouldQuitOnAllWindowsClosed({
+        platform: process.platform,
+        closeToTray: settings.closeToTray
+      })
+    ) {
+      app.quit()
+    }
+  })
 
   void app.whenReady().then(initialize).catch((error: unknown) => {
     console.error('[main] failed to initialize', error)
