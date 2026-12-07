@@ -389,6 +389,7 @@ describe('GeneralSettingsTab multi-shortcut wiring', () => {
     winListeners.clear()
     settingsChangedCb = null
     stateChangedCb = null
+    forceAudioDeviceReloadCb = null
     container = doc.createElement('div')
     doc.body.appendChild(container)
     setShortcutCaptureSpy = vi.fn<(enabled: boolean) => void>()
