@@ -2373,6 +2373,7 @@ export interface KestrelApi {
   onNotchShow: (callback: () => void) => () => void
   onNotchHide: (callback: () => void) => () => void
   onNotchDismiss: (callback: () => void) => () => void
+  onNotchCollapse?: (callback: () => void) => () => void
   onNotchStart: (callback: (payload: NotchStartPayload) => void) => () => void
   onNotchStop: (callback: (payload?: NotchStopPayload) => void) => () => void
   onNotchCancel: (callback: (payload?: NotchCancelPayload) => void) => () => void
@@ -2396,6 +2397,8 @@ export interface KestrelApi {
   startNotchTyping: () => void
   copyToClipboard: (text: string) => void
   setNotchRegion: (region: NotchInteractiveRegion | null) => void
+  onNotchPointer?: (callback: (payload: NotchPointerPayload) => void) => () => void
+  collapseNotch?: () => void
   getAuthState: () => Promise<AuthState>
   onAuthStateChanged: (callback: (state: AuthState) => void) => () => void
   signOut: () => Promise<void>
@@ -2423,6 +2426,7 @@ export interface KestrelApi {
   sidebarRestoreHistory: (prompt: string, reply: string) => void
   onNotchRestoreHistory: (callback: (payload: HistoryRestorePayload) => void) => () => void
   setSidebarInteractive: (interactive: boolean) => void
+  setSidebarFocusable?: (focusable: boolean) => Promise<void> | void
   setSidebarRegion: (region: SidebarInteractiveRegion | null) => void
   onSidebarCollapse: (callback: () => void) => () => void
   onSidebarPointer: (callback: (payload: SidebarPointerPayload) => void) => () => void
@@ -2444,10 +2448,12 @@ export interface KestrelApi {
   stopPillHandsFree?: () => void
   cancelPillHandsFree?: () => void
   setPillRegion?: (region: NotchInteractiveRegion | null) => void
+  onPillPointer?: (callback: (payload: PillPointerPayload) => void) => () => void
   onPillHandsFreeHint?: (callback: (payload: HandsFreeHintPayload) => void) => () => void
   onPillSpaceHandsFreeHint?: (callback: (payload: SpaceHandsFreeHintPayload) => void) => () => void
   onPillTimeLimitWarning?: (callback: (payload: TimeLimitWarningPayload) => void) => () => void
   onPillAutoEnded?: (callback: () => void) => () => void
+  startDictationFromPill?: () => void
   slackFetchMessages: (
     channelId: string,
     threadTs?: string
