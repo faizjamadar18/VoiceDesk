@@ -28,13 +28,14 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  HistoryIcon,
   HomeIcon,
   LanguageModelsIcon,
   MicIcon,
   SpeechModelsIcon
 } from './components/dashboard-icons'
 import { ThemeProvider, useSystemTheme } from './context/ThemeContext'
+import { DashboardToolbar, type DashboardView } from './components/DashboardToolbar'
+import { ToolbarActions } from './components/ToolbarActions'
 import { ToastProvider } from './components/Toast'
 import { LoginPage } from './features/auth/LoginPage'
 import { useAuth } from './features/auth/useAuth'
