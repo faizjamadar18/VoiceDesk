@@ -833,15 +833,41 @@ export default function Notch(): JSX.Element {
   const agentVoiceIdRef = useRef<string>(DEFAULT_AGENT_VOICE_ID)
   const agentVoiceSpeedRef = useRef<number>(DEFAULT_AGENT_VOICE_SPEED)
   const agentVoiceEnabledRef = useRef<boolean>(true)
+  const toggleSoundsRef = useRef<boolean>(true)
+  const micSettingsRef = useRef<Pick<KestrelSettings, 'micDeviceId' | 'micSelected'>>({
+    micDeviceId: DEFAULT_MIC_DEVICE_ID,
+    micSelected: DEFAULT_MIC_SELECTED_LABEL
+  })
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null)
   const [surface, setSurface] = useState({ width: 0, height: 0 })
+  const [onboardingCompleted, setOnboardingCompleted] = useState(false)
+  const [hideTopNotch, setHideTopNotch] = useState(false)
+  const [hovered, setHovered] = useState(false)
   const [isEditingText, setIsEditingText] = useState(false)
   const [typedDraft, setTypedDraft] = useState('')
+  const stagedDraftRef = useRef<NotchStagedDraft | null>(null)
+  stagedDraftRef.current = stagedDraft
+  const stagedPromptRef = useRef<NotchStagedPrompt | null>(null)
+  stagedPromptRef.current = stagedPrompt
+  const stagedKeyboardFocusRef = useRef(false)
+  const isEditingTopTextRef = useRef(false)
+  isEditingTopTextRef.current = isEditingText
   const isEditingTextRef = useRef(false)
-  isEditingTextRef.current = isEditingText
+  isEditingTextRef.current = isEditingText || stagedKeyboardFocusRef.current
+  const surfaceRef = useRef(surface)
+  surfaceRef.current = surface
+  const onboardingCompletedRef = useRef(onboardingCompleted)
+  onboardingCompletedRef.current = onboardingCompleted
+  const hideTopNotchRef = useRef(hideTopNotch)
+  hideTopNotchRef.current = hideTopNotch
+  const hoveredRef = useRef(hovered)
+  hoveredRef.current = hovered
+  const isDismissingRef = useRef(isDismissing)
+  isDismissingRef.current = isDismissing
+  const hasExpandedContentRef = useRef(false)
   const stopLocalMediaRef = useRef<((options?: { skipSound?: boolean }) => void) | null>(null)
   const cancelEditRef = useRef<(() => void) | null>(null)
-  const phaseRef = useRef<NotchPhase>('listening')
+  const phaseRef = useRef<NotchPhase>('idle')
   phaseRef.current = phase
 
   const streamRef = useRef<MediaStream | null>(null)
@@ -894,10 +920,7 @@ export default function Notch(): JSX.Element {
     }
 
     const acquire = async (): Promise<MediaStream> => {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: false,
-        audio: audioConstraints
-      })
+      const stream = await openMicrophoneStream(micSettingsRef.current, audioConstraints)
       streamRef.current = stream
       return stream
     }
@@ -926,7 +949,7 @@ export default function Notch(): JSX.Element {
         ownedElsewhere: false,
         isRecording: true,
         skipSound,
-        soundEligible: true
+        soundEligible: toggleSoundsRef.current
       }).state
     }
 
@@ -936,7 +959,7 @@ export default function Notch(): JSX.Element {
         ownedElsewhere: false,
         isRecording: false,
         skipSound,
-        soundEligible: true
+        soundEligible: toggleSoundsRef.current
       })
       soundGateRef.current = outcome.state
       if (outcome.play === 'toggleOff') playSound('toggleOff')
@@ -982,6 +1005,10 @@ export default function Notch(): JSX.Element {
       setTranscript('')
       setMessage(null)
       setCard(null)
+      setGestureShotThumbs(null)
+      setStagedDraft(null)
+      setStagedPrompt(null)
+      stagedKeyboardFocusRef.current = false
       setResults(null)
       setResultsLabel(null)
       setDecision(null)
@@ -1114,6 +1141,8 @@ export default function Notch(): JSX.Element {
       onFinish: () => {
         setIsDismissing(false)
         resetContent()
+        setSelectedText([])
+        setPhase('idle')
         window.kestrel?.dismissNotchResult()
       }
     })
@@ -1140,6 +1169,29 @@ export default function Notch(): JSX.Element {
       if (wasEnabled && !voice.enabled) {
         cancelSpeech(() => setIsSpeaking(false))
         setIsSynthesizing(false)
+      }
+      if (typeof loaded.toggleSounds === 'boolean') {
+        toggleSoundsRef.current = loaded.toggleSounds
+      }
+      if (typeof loaded.micDeviceId === 'string') {
+        micSettingsRef.current = {
+          ...micSettingsRef.current,
+          micDeviceId: loaded.micDeviceId
+        }
+      }
+      if (typeof loaded.micSelected === 'string') {
+        micSettingsRef.current = {
+          ...micSettingsRef.current,
+          micSelected: loaded.micSelected
+        }
+      }
+      if (typeof loaded.onboardingCompleted === 'boolean') {
+        onboardingCompletedRef.current = loaded.onboardingCompleted
+        setOnboardingCompleted(loaded.onboardingCompleted)
+      }
+      if (typeof loaded.hideTopNotch === 'boolean') {
+        hideTopNotchRef.current = loaded.hideTopNotch
+        setHideTopNotch(loaded.hideTopNotch)
       }
     }
 
@@ -1194,13 +1246,42 @@ export default function Notch(): JSX.Element {
         state.phase === 'acting' ||
         state.phase === 'processing'
       ) {
+        const sameStagedPrompt =
+          Boolean(state.stagedPrompt?.promptId) &&
+          state.stagedPrompt?.promptId === stagedPromptRef.current?.promptId
+        const sameStagedDraft =
+          Boolean(state.stagedDraft?.draftId) &&
+          state.stagedDraft?.draftId === stagedDraftRef.current?.draftId
+        const keepStagedFocus =
+          stagedKeyboardFocusRef.current &&
+          state.phase !== 'error' &&
+          (sameStagedPrompt || sameStagedDraft)
+
         dismissAnimator.cancel()
         setIsDismissing(false)
         setIsEditingText(false)
         setTypedDraft('')
-        window.kestrel?.setNotchFocusable(false)
+        if (!keepStagedFocus) {
+          stagedKeyboardFocusRef.current = false
+          isEditingTextRef.current = false
+          window.kestrel?.setNotchFocusable(false)
+        }
       }
       setPhase(state.phase)
+      if (state.phase === 'idle') {
+        setGestureShotThumbs(null)
+        setStagedDraft(null)
+        setStagedPrompt(null)
+        if (stagedKeyboardFocusRef.current) {
+          stagedKeyboardFocusRef.current = false
+          isEditingTextRef.current = false
+          window.kestrel?.setNotchFocusable(false)
+        }
+      } else {
+        setGestureShotThumbs(state.gestureShotThumbs ?? null)
+        setStagedDraft(state.stagedDraft ?? null)
+        setStagedPrompt(state.stagedPrompt ?? null)
+      }
       if (state.phase === 'listening') {
         if (state.handsFree !== undefined) {
           setHandsFree(Boolean(state.handsFree))
