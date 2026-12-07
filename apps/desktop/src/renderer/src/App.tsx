@@ -67,12 +67,6 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'language-models', label: 'Language models', icon: <LanguageModelsIcon /> }
 ]
 
-const STOPLIGHTS: Array<{ action: WindowAction; ariaLabel: string; color: string }> = [
-  { action: 'minimize', ariaLabel: 'Minimize window', color: '#a0a0a0' },
-  { action: 'maximize', ariaLabel: 'Maximize window', color: '#28c840' },
-  { action: 'close', ariaLabel: 'Close window', color: '#ff5f57' }
-]
-
 function getGreeting(hour: number): string {
   if (hour < 5) return 'Good evening'
   if (hour < 12) return 'Good morning'
