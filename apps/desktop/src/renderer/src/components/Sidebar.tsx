@@ -2,7 +2,6 @@ import { useRef, type JSX, type MouseEvent } from 'react'
 import {
   AISparkleIcon,
   BlocksIcon,
-  HistoryIcon,
   HomeIcon,
   LanguageModelsIcon,
   MicIcon,
@@ -12,7 +11,6 @@ import { useSystemTheme } from '../context/ThemeContext'
 
 export type TabId =
   | 'dashboard'
-  | 'history'
   | 'dictation'
   | 'agent'
   | 'apps'
@@ -27,7 +25,6 @@ export interface NavItemConfig {
 
 export const SIDEBAR_NAV_ITEMS: NavItemConfig[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <HomeIcon /> },
-  { id: 'history', label: 'History', icon: <HistoryIcon /> },
   { id: 'dictation', label: 'Dictation', icon: <MicIcon /> },
   { id: 'agent', label: 'Agent', icon: <AISparkleIcon /> },
   { id: 'apps', label: 'Apps', icon: <BlocksIcon /> },
