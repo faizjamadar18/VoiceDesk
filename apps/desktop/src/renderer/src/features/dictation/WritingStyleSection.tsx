@@ -40,6 +40,11 @@ export interface WritingStyleSectionProps {
   onSelectContext: (type: WritingContextType) => void
   onSelectPreset: (presetId: WritingStylePresetId) => void
   pinnedApps?: string[]
+  allPinnedApps?: string[]
+  usedApps?: string[]
+  installedApps?: InstalledAppInfo[]
+  appIcons?: Record<string, string>
+  onOpenPinDropdown?: () => void
   onPinApp?: (appName: string) => void
   onUnpinApp?: (appName: string) => void
   polishStyle?: PolishStyle
@@ -51,14 +56,46 @@ export interface WritingStyleSectionProps {
 function getContextIcon(type: WritingContextType): JSX.Element {
   switch (type) {
     case 'personal_chat':
-      return <MessageCircleIcon className="w-3.5 h-3.5" />
+      return <MessageCircleIcon className="w-4 h-4" />
     case 'work_chat':
-      return <BriefcaseIcon className="w-3.5 h-3.5" />
+      return <BriefcaseIcon className="w-4 h-4" />
     case 'email':
-      return <MailIcon className="w-3.5 h-3.5" />
+      return <MailIcon className="w-4 h-4" />
     case 'other':
-      return <GlobeIcon className="w-3.5 h-3.5" />
+      return <GlobeIcon className="w-4 h-4" />
   }
+}
+
+function PinAppIcon({
+  appName,
+  appIcons,
+  isDarkMode
+}: {
+  appName: string
+  appIcons?: Record<string, string>
+  isDarkMode: boolean
+}): JSX.Element {
+  const icon = resolveAppIcon(appIcons, appName)
+  if (icon) {
+    return (
+      <img
+        src={icon}
+        alt={appName}
+        className="w-5 h-5 rounded flex-shrink-0 object-contain"
+        style={{ padding: appName.includes('.') ? '2px' : '0px' }}
+      />
+    )
+  }
+
+  return (
+    <div
+      className={`w-5 h-5 rounded flex items-center justify-center flex-shrink-0 ${
+        isDarkMode ? 'bg-white/10' : 'bg-gray-100'
+      }`}
+    >
+      <TerminalIcon className="w-3 h-3 text-gray-500" />
+    </div>
+  )
 }
 
 function SlackLogo({ size = 11 }: { size?: number }): JSX.Element {
@@ -94,6 +131,11 @@ export function WritingStyleSection({
   onSelectContext,
   onSelectPreset,
   pinnedApps = [],
+  allPinnedApps,
+  usedApps = [],
+  installedApps = [],
+  appIcons,
+  onOpenPinDropdown,
   onPinApp,
   onUnpinApp,
   polishStyle = 'light',
