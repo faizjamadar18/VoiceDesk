@@ -1792,6 +1792,22 @@ function registerIpc(): void {
   ipcMain.on(IPC.pillReady, () => {
     pillPresenter?.handleReady()
   })
+  ipcMain.on(IPC.pillStartDictation, () => {
+    if (!settings.onboardingCompleted) return
+    if (shortcutCaptureEnabled) return
+    if (notchController?.active) return
+    if (dictationCoordinator && dictationCoordinator.getState() !== 'idle') return
+    if (shortcutEngine) {
+      shortcutEngine.startDictationFromUi()
+      return
+    }
+    const startPromise = notchController
+      ? notchController.startDictation({ handsFree: true })
+      : dictationCoordinator?.start({ handsFree: true })
+    startPromise?.catch((err) => {
+      console.error('[dictation-ui] pill start error:', err)
+    })
+  })
   ipcMain.on(IPC.pillStopHandsFree, () => {
     if (shortcutEngine?.active && shortcutEngine.currentMode === 'dictation') {
       shortcutEngine.stopFromUi()
@@ -1843,7 +1859,10 @@ function registerIpc(): void {
     notchController?.audioError(message)
   })
   ipcMain.on(IPC.notchSpeech, (_event, speaking: unknown) => {
-    notchController?.setSpeechActive(speaking === true)
+    const isSpeaking = speaking === true
+    notchController?.setSpeechActive(isSpeaking)
+    attentionArbiter.setSignal('agentVoiceSpeaking', isSpeaking)
+    attentionArbiter.evaluate()
   })
   ipcMain.handle(IPC.openNotchResult, (_event, id: unknown) => {
     if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
@@ -1856,10 +1875,19 @@ function registerIpc(): void {
   })
   ipcMain.on(IPC.dismissNotchResult, () => {
     notchController?.dismissResults()
+    attentionArbiter.setSignal('agentVoiceSpeaking', false)
+    attentionArbiter.evaluate()
+  })
+  ipcMain.on(IPC.notchCollapse, () => {
+    notchController?.dismissResults()
+    attentionArbiter.setSignal('agentVoiceSpeaking', false)
+    attentionArbiter.evaluate()
   })
   ipcMain.on(IPC.notchCancelActive, () => {
     shortcutEngine?.clearActiveState('agent')
     notchController?.cancelActiveWork()
+    attentionArbiter.setSignal('agentVoiceSpeaking', false)
+    attentionArbiter.evaluate()
   })
   ipcMain.on(IPC.notchDecide, (_event, payload: unknown) => {
     const message = plainRecord(payload)
@@ -1888,6 +1916,35 @@ function registerIpc(): void {
   ipcMain.on(IPC.copyToClipboard, (_event, text: unknown) => {
     if (typeof text !== 'string') return
     clipboard.writeText(text)
+  })
+  ipcMain.on(IPC.notchCopyDraft, (_event, payload: unknown) => {
+    const msg = plainRecord(payload)
+    const text = msg?.['text']
+    if (typeof text !== 'string') return
+    clipboard.writeText(text)
+  })
+  ipcMain.on(IPC.notchDismissDraft, (_event, payload: unknown) => {
+    const msg = plainRecord(payload)
+    const draftId = typeof msg?.['draftId'] === 'string' ? msg['draftId'] : undefined
+    notchController?.dismissStagedDraft(draftId)
+  })
+  ipcMain.on(IPC.notchCopyPrompt, (_event, payload: unknown) => {
+    const msg = plainRecord(payload)
+    const promptId = msg?.['promptId']
+    const text = msg?.['text']
+    if (typeof text !== 'string') return
+    clipboard.writeText(text)
+    if (typeof promptId === 'string' && promptId.trim()) {
+      ;(promptInsertService ?? assistantService?.getPromptInsertService())?.armPromptFollow(
+        promptId,
+        text
+      )
+    }
+  })
+  ipcMain.on(IPC.notchDismissPrompt, (_event, payload: unknown) => {
+    const msg = plainRecord(payload)
+    const promptId = typeof msg?.['promptId'] === 'string' ? msg['promptId'] : undefined
+    notchController?.dismissStagedPrompt(promptId)
   })
   ipcMain.on(IPC.notchRegion, (_event, region: unknown) => {
     notchPresenter?.setRegion(normalizeInteractiveRegion(region))
