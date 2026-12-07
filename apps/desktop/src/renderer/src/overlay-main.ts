@@ -1006,6 +1006,12 @@ window.kestrelOverlay.onCancel(handleCancel)
 window.kestrelOverlay.onCompose((payload) => {
   void handleCompose(payload)
 })
+window.kestrelOverlay.onSetGestures(handleSetGestures)
+window.kestrelOverlay.onSetPointerDown(handleSetPointerDown)
+window.kestrelOverlay.onCaptureGesture((payload) => {
+  void handleCaptureGesture(payload)
+})
+window.kestrelOverlay.onRejectGesture(handleRejectGesture)
 window.kestrelOverlay.notifyReady()
 
 export {
