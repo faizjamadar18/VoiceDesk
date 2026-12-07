@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState
@@ -36,13 +37,9 @@ export function resolveEffectiveTheme(theme: Theme, systemPrefersDark: boolean):
 
 export function applyThemeToDocument(theme: EffectiveTheme): void {
   if (typeof document === 'undefined') return
-  if (theme === 'dark') {
-    document.documentElement.classList.add('dark')
-    document.documentElement.classList.remove('light')
-  } else {
-    document.documentElement.classList.add('light')
-    document.documentElement.classList.remove('dark')
-  }
+  const root = document.documentElement
+  root.classList.toggle('dark', theme === 'dark')
+  root.classList.toggle('light', theme === 'light')
 }
 
 export function getSystemPrefersDark(): boolean {
@@ -195,8 +192,9 @@ export function ThemeProvider({
     documentOverrides.length > 0 ? documentOverrides[documentOverrides.length - 1].theme : null
   const documentTheme = activeDocumentOverride ?? effectiveTheme
 
-  // Apply active theme class (or view override) to document.documentElement
-  useEffect(() => {
+  // Apply active theme class (or view override) before paint so colors animate
+  // from the previous theme instead of flashing through an intermediate frame.
+  useLayoutEffect(() => {
     applyThemeToDocument(documentTheme)
   }, [documentTheme])
 
