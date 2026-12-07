@@ -2730,7 +2730,7 @@ html.dark .pill-nav-indicator {
 .dictation-modal-box {
   width: 100%;
   max-width: 440px;
-  background: #222327;
+  background: var(--vowen-card);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 18px;
   padding: 20px;
