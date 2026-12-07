@@ -720,7 +720,7 @@ export function getCatalogModelsForProvider(
 
 export const LEARNED_TEXT_ONLY_TTL_MS = 2_592_000_000
 
-const GROQ_VISION_REGEX = /vision|llama-4|llama-3\.2-(11b|90b)/
+const GROQ_VISION_REGEX = /vision|llama-4|llama-3\.2-(11b|90b)|qwen3\.8|muse-spark/
 const TEXT_ONLY_REGEX =
   /(^|[-_/.])(o1-mini|o1-preview|o3-mini|gpt-3\.5|gpt-35|gpt-oss|davinci|babbage|deepseek-(chat|reasoner|coder)|deepseek-v4-pro)|llama-?3(\.\d)?-\d+b(?![\w.-]*vision)/
 
@@ -897,6 +897,82 @@ export function normalizeAgentMemorySettings(raw: unknown): AgentMemorySettings 
   }
 }
 
+export interface LoginItemSettingsState {
+  openAtLogin: boolean
+  openAsHidden: boolean
+}
+
+export const WIRED_NATIVE_ACTION_IDS = [
+  'insertText',
+  'createPrompt',
+  'editText',
+  'openApp'
+] as const
+
+export type WiredNativeActionId = (typeof WIRED_NATIVE_ACTION_IDS)[number]
+
+export type NativeActionToggles = Record<WiredNativeActionId, boolean>
+
+export const DEFAULT_NATIVE_ACTION_TOGGLES: NativeActionToggles = {
+  insertText: true,
+  createPrompt: true,
+  editText: true,
+  openApp: true
+}
+
+export function isWiredNativeActionId(value: unknown): value is WiredNativeActionId {
+  return (
+    typeof value === 'string' &&
+    (WIRED_NATIVE_ACTION_IDS as readonly string[]).includes(value)
+  )
+}
+
+/**
+ * Normalize persisted or caller-supplied native action toggles cleanly.
+ * Only the 4 wired action IDs are kept; legacy `viewScreen === false` disables `insertText`.
+ */
+export function normalizeNativeActionToggles(raw: unknown): NativeActionToggles {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { ...DEFAULT_NATIVE_ACTION_TOGGLES }
+  }
+  const source = raw as Record<string, unknown>
+  const merged: NativeActionToggles = { ...DEFAULT_NATIVE_ACTION_TOGGLES }
+  for (const id of WIRED_NATIVE_ACTION_IDS) {
+    if (typeof source[id] === 'boolean') {
+      merged[id] = source[id]
+    }
+  }
+  if (source.viewScreen === false) {
+    merged.insertText = false
+  }
+  return merged
+}
+
+export interface NativeActionStatus {
+  id: WiredNativeActionId
+  enabled: boolean
+  available: boolean
+}
+
+export interface NativeActionsListResult {
+  success: boolean
+  platformSupported: boolean
+  actions?: NativeActionStatus[]
+  screenRecordingPermission?: SystemPermissionStatus
+  error?: string
+}
+
+export interface NativeActionsToggleOptions {
+  screenPermissionFlow?: string
+}
+
+export interface NativeActionsToggleResult {
+  success: boolean
+  actions?: NativeActionStatus[]
+  screenRecordingPermission?: SystemPermissionStatus
+  error?: string
+}
+
 export interface KestrelSettings {
   hotkey: string
   /** Every shortcut that starts Agent Mode; `hotkey` is the first entry. */
@@ -909,6 +985,17 @@ export interface KestrelSettings {
   agentDoubleTapEnabled?: boolean
   asrMode: AsrMode
   appearanceTheme?: AppearanceTheme
+  launchAtLogin?: boolean
+  startInBackground?: boolean
+  closeToTray?: boolean
+  onboardingCompleted?: boolean
+  toggleSounds?: boolean
+  muteWhenDictating?: boolean
+  micDeviceId?: string
+  micSelected?: string
+  preferredMicDeviceId?: string
+  preferredMicSelected?: string
+  micExplicitlySet?: boolean
   agentVoiceId?: string
   agentVoiceSpeed?: number
   agentVoiceEnabled?: boolean
@@ -917,6 +1004,12 @@ export interface KestrelSettings {
   languageModel: LanguageModelSettings
   agentMemory: AgentMemorySettings
   integrationActionPermissions?: Record<string, boolean>
+  nativeActionToggles?: NativeActionToggles
+  remindersEnabled?: boolean
+  showBarAlways?: boolean
+  hideSideNotchWhenMinimized?: boolean
+  sideNotchHiddenUntil?: number
+  hideTopNotch?: boolean
 }
 
 
