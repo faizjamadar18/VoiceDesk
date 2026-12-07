@@ -615,34 +615,50 @@ export function VoiceOsSidebar(): JSX.Element {
         width: 232,
         height: NOTCH_EXPANDED_HEIGHT_PX
       })
+    } else if (isSliverVisible && popoverBounds !== null) {
+      const top = Math.max(0, Math.round(Math.min(popoverBounds.top, sliverY)))
+      const bottom = Math.round(
+        Math.max(popoverBounds.top + popoverBounds.height, sliverY + collapsedHeightPx)
+      )
+      window.kestrel.setSidebarRegion({
+        left: 0,
+        top,
+        width: popoverBounds.left + popoverBounds.width,
+        height: Math.max(1, bottom - top)
+      })
     } else if (isSliverVisible) {
       window.kestrel.setSidebarRegion({
         left: 0,
-        top: Math.max(0, Math.round(showPopover ? Math.min(popoverTop, sliverY) : sliverY)),
-        width: showPopover ? SLIVER_POPOVER_LEFT + 220 : sliverInteractiveWidth,
-        height: Math.round(
-          showPopover
-            ? Math.max(popoverTop + 68, sliverY + collapsedHeightPx) - Math.min(popoverTop, sliverY)
-            : collapsedHeightPx
-        )
+        top: Math.max(0, Math.round(sliverY)),
+        width: sliverInteractiveWidth,
+        height: Math.round(collapsedHeightPx)
+      })
+    } else if (popoverBounds !== null) {
+      // Notice card stays interactive while the hidden sliver strip passes clicks through.
+      window.kestrel.setSidebarRegion({
+        left: Math.round(popoverBounds.left),
+        top: Math.max(0, Math.round(popoverBounds.top)),
+        width: Math.round(popoverBounds.width),
+        height: Math.round(popoverBounds.height)
       })
     } else {
       window.kestrel.setSidebarRegion(null)
     }
-
-    return () => {
-      window.kestrel?.setSidebarRegion(null)
-    }
   }, [
     isExpanded,
     isSliverVisible,
-    showPopover,
+    popoverBounds,
     panelTopPx,
     collapsedTopPx,
     collapsedWidthPx,
-    collapsedHeightPx,
-    popoverTop
+    collapsedHeightPx
   ])
+
+  useEffect(() => {
+    return () => {
+      window.kestrel?.setSidebarRegion(null)
+    }
+  }, [])
 
   // Listen for collapse broadcast (e.g. window blur from outside clicks)
   useEffect(() => {
@@ -652,17 +668,14 @@ export function VoiceOsSidebar(): JSX.Element {
         setIsExpanded(false)
         setIsCollapsedHovered(false)
         setIsLeftEdgeHovered(false)
-        setShowPopover(false)
-        if (popoverTimerRef.current) {
-          clearTimeout(popoverTimerRef.current)
-          popoverTimerRef.current = null
-        }
       }
+      keyboardMenuAnchorRef.current = null
+      dismissNonNoticePopover()
     })
     return unsubscribe
-  }, [isPinned])
+  }, [isPinned, dismissNonNoticePopover])
 
-  // Outside click & blur handling
+  // Outside click & blur handling when expanded
   useEffect(() => {
     if (!isExpanded || isPinned) return
 
@@ -672,7 +685,7 @@ export function VoiceOsSidebar(): JSX.Element {
         setIsExpanded(false)
         setIsCollapsedHovered(false)
         setIsLeftEdgeHovered(false)
-        setShowPopover(false)
+        dismissNonNoticePopover()
       }
     }
 
@@ -680,7 +693,7 @@ export function VoiceOsSidebar(): JSX.Element {
       setIsExpanded(false)
       setIsCollapsedHovered(false)
       setIsLeftEdgeHovered(false)
-      setShowPopover(false)
+      dismissNonNoticePopover()
     }
 
     window.addEventListener('pointerdown', handlePointerDown)
