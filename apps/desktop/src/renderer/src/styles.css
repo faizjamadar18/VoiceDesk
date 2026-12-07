@@ -1624,7 +1624,7 @@ html.dark .pill-nav-indicator {
   border: 1px solid #dfe2e811;
   border-radius: 12px;
   outline: none;
-  background: #1f2024;
+  background: var(--vowen-panel);
   color: #f3f4f6;
   font: inherit;
   font-size: 14px;
