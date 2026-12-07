@@ -13,7 +13,7 @@ import {
   WindowsAppCatalog,
   appLabel
 } from './app-catalog'
-import type { ActionExecutor } from './types'
+import type { ActionExecutor, OpenAppOptions } from './types'
 
 export interface ActionPlan {
   status: string
@@ -33,9 +33,36 @@ export class ActionExecutionError extends Error {
 
 export interface AppLauncherCatalog {
   launch(app: string): void | Promise<void>
+  getCachedAppNames?(): string[]
 }
 
-export type UrlOpener = (url: string) => void | Promise<void>
+export type UrlOpener = (
+  url: string,
+  options?: { browser?: string | null }
+) => void | Promise<void>
+
+export function isHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value.trim())
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+function isAppNotInstalledError(error: unknown): error is Error {
+  return (
+    error instanceof AppNotInstalledError ||
+    (error instanceof Error && error.name === 'AppNotInstalledError')
+  )
+}
+
+function isAppLaunchError(error: unknown): error is Error {
+  return (
+    error instanceof AppLaunchError ||
+    (error instanceof Error && error.name === 'AppLaunchError')
+  )
+}
 
 export class WindowsActionExecutor implements ActionExecutor {
   private readonly catalog: AppLauncherCatalog
@@ -51,19 +78,44 @@ export class WindowsActionExecutor implements ActionExecutor {
       })
   }
 
-  async openApp(app: string): Promise<void> {
+  async openApp(app: string, options?: OpenAppOptions): Promise<void> {
+    const requested = String(app ?? '').trim()
+    if (!requested) {
+      throw new ActionExecutionError('app_name is required to open an app.')
+    }
+    if (isHttpUrl(requested)) {
+      await this.openUrl(requested, options)
+      return
+    }
     try {
-      await this.catalog.launch(app)
+      await this.catalog.launch(requested)
     } catch (error) {
-      if (error instanceof AppNotInstalledError || error instanceof AppLaunchError) {
+      if (isAppNotInstalledError(error)) {
+        const fallbackUrl =
+          typeof options?.url === 'string' && isHttpUrl(options.url)
+            ? options.url.trim()
+            : ''
+        if (fallbackUrl) {
+          await this.openUrl(fallbackUrl, options)
+          return
+        }
+        throw new ActionExecutionError(
+          `${appLabel(requested)} is not installed on this PC, and no website was provided to open instead.`
+        )
+      }
+      if (isAppLaunchError(error)) {
         throw new ActionExecutionError(error.message)
       }
       throw error
     }
   }
 
-  async openUrl(url: string): Promise<void> {
-    await this.openUrlImpl(url)
+  async openUrl(url: string, options?: { browser?: string | null }): Promise<void> {
+    await this.openUrlImpl(url, options)
+  }
+
+  getCachedAppNames(): string[] {
+    return this.catalog.getCachedAppNames?.() ?? []
   }
 }
 
@@ -95,7 +147,7 @@ export function planAction(transcript: string, now: Date = new Date()): ActionPl
     return datePlan
   }
 
-  const openAppPlan = matchOpenApp(lowered)
+  const openAppPlan = matchOpenApp(normalized)
   if (openAppPlan !== null) {
     return openAppPlan
   }
@@ -113,7 +165,9 @@ export function planAction(transcript: string, now: Date = new Date()): ActionPl
   if (
     lowered.startsWith('open ') ||
     lowered.startsWith('launch ') ||
-    lowered.startsWith('start ')
+    lowered.startsWith('start ') ||
+    lowered.startsWith('switch to ') ||
+    lowered.startsWith('bring up ')
   ) {
     return plan({
       status: 'unhandled',
@@ -172,7 +226,7 @@ function matchDate(text: string, now: Date): ActionPlan | null {
 }
 
 const OPEN_APP_PATTERN =
-  /^(?:open|launch|start)\s+(?:(?:the|my|a|an)\s+)?(?:app(?:lication)?\s+(?:called|named)\s+)?(?<target>.+)$/i
+  /^(?:open|launch|start|switch\s+to|bring\s+up)\s+(?:(?:the|my|a|an)\s+)?(?:app(?:lication)?\s+(?:called|named)\s+)?(?<target>.+)$/i
 
 function matchOpenApp(text: string): ActionPlan | null {
   const match = OPEN_APP_PATTERN.exec(text)
@@ -180,11 +234,19 @@ function matchOpenApp(text: string): ActionPlan | null {
     return null
   }
   let target = (match.groups?.['target'] ?? '').trim()
-  target = target.replace(/\s+(?:app|application)$/, '').trim()
-  if (!target || target === 'it' || target === 'that' || target === 'this') {
+  target = target.replace(/\s+(?:app|application)$/i, '').trim()
+  const lowered = target.toLowerCase()
+  if (!target || lowered === 'it' || lowered === 'that' || lowered === 'this') {
     return null
   }
-  const lowered = target.toLowerCase()
+  if (isHttpUrl(target)) {
+    return plan({
+      status: 'ok',
+      action: 'open_app',
+      message: `Opening ${target}.`,
+      target
+    })
+  }
   const canonical = APP_ALIASES[lowered] ?? lowered
   return plan({
     status: 'ok',
