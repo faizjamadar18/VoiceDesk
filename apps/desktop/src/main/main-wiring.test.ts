@@ -8,11 +8,14 @@ import {
   buildMainWindowAppearanceOptions,
   buildNonProviderSettingsPatch,
   extractSpeechSynthesizeOptions,
+  listNativeActions,
+  openScreenRecordingSettings,
   planCrossModeHotkeyChanges,
   resolveNativeSystemTheme,
   resolveSpeechSynthesisOptions,
   restoreShortcutsAfterCapture,
   syncNativeThemeSource,
+  toggleNativeAction,
   type BroadcastWindowLike,
   type HotkeyRegistrationBackend
 } from './main-wiring'
