@@ -179,6 +179,18 @@ export function buildNonProviderSettingsPatch(
     typeof input.integrationActionPermissions === 'object' &&
     input.integrationActionPermissions !== null &&
     !Array.isArray(input.integrationActionPermissions)
+  const hasNativeActionTogglesObject =
+    typeof input.nativeActionToggles === 'object' &&
+    input.nativeActionToggles !== null &&
+    !Array.isArray(input.nativeActionToggles)
+  const micDeviceId =
+    input.micDeviceId !== undefined
+      ? normalizeNonEmptyString(input.micDeviceId, DEFAULT_MIC_DEVICE_ID)
+      : undefined
+  const micSelected =
+    input.micSelected !== undefined
+      ? normalizeNonEmptyString(input.micSelected, DEFAULT_MIC_SELECTED_LABEL)
+      : undefined
 
   return {
     hotkey: input.hotkey,
@@ -198,6 +210,41 @@ export function buildNonProviderSettingsPatch(
     ...(input.appearanceTheme !== undefined
       ? { appearanceTheme: normalizeAppearanceTheme(input.appearanceTheme) }
       : {}),
+    ...(input.launchAtLogin !== undefined
+      ? { launchAtLogin: input.launchAtLogin !== false }
+      : {}),
+    ...(input.startInBackground !== undefined
+      ? { startInBackground: input.startInBackground === true }
+      : {}),
+    ...(input.closeToTray !== undefined ? { closeToTray: input.closeToTray !== false } : {}),
+    ...(input.onboardingCompleted !== undefined
+      ? { onboardingCompleted: input.onboardingCompleted === true }
+      : {}),
+    ...(input.toggleSounds !== undefined ? { toggleSounds: input.toggleSounds !== false } : {}),
+    ...(input.muteWhenDictating !== undefined
+      ? { muteWhenDictating: input.muteWhenDictating !== false }
+      : {}),
+    ...(micDeviceId !== undefined ? { micDeviceId } : {}),
+    ...(micSelected !== undefined ? { micSelected } : {}),
+    ...(input.preferredMicDeviceId !== undefined
+      ? {
+          preferredMicDeviceId: normalizeNonEmptyString(
+            input.preferredMicDeviceId,
+            micDeviceId ?? DEFAULT_MIC_DEVICE_ID
+          )
+        }
+      : {}),
+    ...(input.preferredMicSelected !== undefined
+      ? {
+          preferredMicSelected: normalizeNonEmptyString(
+            input.preferredMicSelected,
+            micSelected ?? DEFAULT_MIC_SELECTED_LABEL
+          )
+        }
+      : {}),
+    ...(input.micExplicitlySet !== undefined
+      ? { micExplicitlySet: input.micExplicitlySet === true }
+      : {}),
     ...(input.agentVoiceId !== undefined
       ? { agentVoiceId: getAgentVoiceOptionById(input.agentVoiceId).id }
       : {}),
@@ -206,6 +253,21 @@ export function buildNonProviderSettingsPatch(
       : {}),
     ...(input.agentVoiceEnabled !== undefined
       ? { agentVoiceEnabled: input.agentVoiceEnabled !== false }
+      : {}),
+    ...(input.remindersEnabled !== undefined
+      ? { remindersEnabled: input.remindersEnabled !== false }
+      : {}),
+    ...(input.showBarAlways !== undefined
+      ? { showBarAlways: input.showBarAlways === true }
+      : {}),
+    ...(input.hideSideNotchWhenMinimized !== undefined
+      ? { hideSideNotchWhenMinimized: input.hideSideNotchWhenMinimized === true }
+      : {}),
+    ...(input.sideNotchHiddenUntil !== undefined
+      ? { sideNotchHiddenUntil: normalizeSideNotchHiddenUntil(input.sideNotchHiddenUntil) }
+      : {}),
+    ...(input.hideTopNotch !== undefined
+      ? { hideTopNotch: input.hideTopNotch === true }
       : {}),
     ...(hasAgentMemoryObject
       ? { agentMemory: normalizeAgentMemorySettings(input.agentMemory) }
