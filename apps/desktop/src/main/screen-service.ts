@@ -589,16 +589,19 @@ export class OverlayScreenService implements ScreenService {
       return { imageBase64: toBase64(image), mimeType: 'image/jpeg' }
     } finally {
       this.lockedDisplay = null
+      this.resetGestureAndSpeechState(null)
     }
   }
 
   cancel(): void {
+    this.sessionId += 1
     if (this.active) {
       clearInterval(this.active.timer)
       this.active = null
     }
     this.tracker.reset()
     this.lockedDisplay = null
+    this.resetGestureAndSpeechState(null)
     try {
       this.options.overlay.cancel()
     } catch (error) {
@@ -606,9 +609,279 @@ export class OverlayScreenService implements ScreenService {
     }
   }
 
-  /** Quit-time cleanup: cancels the hold and lets the presenter dispose its window. */
+  /** Quit-time cleanup: cancels the hold and unsubscribes overlay listeners. */
   dispose(): void {
     this.cancel()
+    this.unsubscribeGesture?.()
+    this.unsubscribeGesture = null
+  }
+
+  private readActionToggles(): ScreenActionToggles {
+    const toggles = this.options.getActionToggles?.()
+    if (!toggles) {
+      return { insertText: true, createPrompt: true }
+    }
+    return {
+      insertText: toggles.insertText !== false,
+      createPrompt: toggles.createPrompt !== false
+    }
+  }
+
+  private resetGestureAndSpeechState(startedAtMs: number | null): void {
+    this.finalizingSessionId = null
+    this.pointerDown = false
+    this.captureContextRevision = 0
+    this.cachedCleanFrame = null
+    this.gestureShots = []
+    this.gestureRegions = []
+    this.lastGestureCaptureAtMs = 0
+    this.gestureBusy = false
+    this.inFlightGesture = null
+    this.speechStartedAtMs = startedAtMs
+    this.voicedMs = 0
+    this.hasSpeechSamples = false
+    this.lastAudioSampleAtMs = startedAtMs ?? 0
+  }
+
+  private async captureGestureShot(
+    active: ActiveHold,
+    gesture: ScreenOverlayGestureDetected,
+    region: ScreenRect,
+    contextRevision: number
+  ): Promise<GestureShot | null> {
+    const sessionId = active.id
+    const display = active.display
+    const voicedMsAtCapture = this.hasSpeechSamples ? this.voicedMs : null
+    const capturedAtMs = this.now()
+
+    try {
+      const targetPromise = this.resolveTargetWindow(display, gesture).catch(() => null)
+      const frameBytes = await this.getCleanDisplayFrame(sessionId, display, contextRevision)
+      if (!frameBytes || this.active?.id !== sessionId) return null
+
+      const win = await targetPromise
+      if (this.active?.id !== sessionId) return null
+
+      let rect: ScreenRect
+      if (win?.found && win.bounds) {
+        rect = {
+          x: win.bounds.x - display.bounds.x,
+          y: win.bounds.y - display.bounds.y,
+          width: win.bounds.width,
+          height: win.bounds.height
+        }
+      } else {
+        const pad = Math.max(GESTURE_REGION_PAD_PX, gesture.width * 0.4)
+        rect = {
+          x: gesture.minX - pad,
+          y: gesture.minY - pad,
+          width: gesture.width + pad * 2,
+          height: gesture.height + pad * 2
+        }
+      }
+
+      const clampedX = Math.max(0, rect.x)
+      const clampedY = Math.max(0, rect.y)
+      rect = {
+        x: clampedX,
+        y: clampedY,
+        width: Math.min(rect.x + rect.width, display.bounds.width) - clampedX,
+        height: Math.min(rect.y + rect.height, display.bounds.height) - clampedY
+      }
+      if (rect.width < GESTURE_MIN_CROP_PX || rect.height < GESTURE_MIN_CROP_PX) {
+        return null
+      }
+
+      const cropFn = this.options.cropDisplayImage ?? defaultCropDisplayImage
+      const cropped = await cropFn(
+        frameBytes,
+        display,
+        rect,
+        GESTURE_CROP_MAX_LONG_EDGE_PX
+      )
+      if (!cropped || cropped.imageBytes.length === 0 || this.active?.id !== sessionId) {
+        return null
+      }
+      if (!this.options.overlay.captureGesture) return null
+
+      const badge = this.gestureShots.reduce((max, s) => Math.max(max, s.badge), 0) + 1
+      const captured = await this.options.overlay.captureGesture({
+        seq: gesture.seq,
+        badge,
+        image: cropped.imageBytes,
+        mimeType: cropped.mimeType ?? 'image/jpeg',
+        rect: cropped.rect ?? rect,
+        scale: cropped.scale,
+        afterCaptureAtMs: this.lastGestureCaptureAtMs
+      })
+      if (this.active?.id !== sessionId) return null
+
+      const fullBytes =
+        captured.full instanceof Uint8Array
+          ? new Uint8Array(captured.full)
+          : new Uint8Array(captured.full)
+      if (fullBytes.length === 0) return null
+
+      const shot: GestureShot = {
+        badge,
+        appName: win?.appName || null,
+        windowTitle: win?.title || null,
+        data: fullBytes,
+        thumbDataUrl: captured.thumbDataUrl,
+        voicedMsAtCapture,
+        capturedAtMs
+      }
+
+      this.gestureShots.push(shot)
+      this.gestureRegions.push({ displayId: display.id, contextRevision, region })
+      if (typeof captured.capturedAtMs === 'number' && Number.isFinite(captured.capturedAtMs)) {
+        this.lastGestureCaptureAtMs = captured.capturedAtMs
+      }
+      return shot
+    } catch (error) {
+      console.warn('[screen] gesture capture failed', error)
+      return null
+    }
+  }
+
+  private async resolveTargetWindow(
+    display: ScreenDisplay,
+    gesture: ScreenOverlayGestureDetected
+  ): Promise<ScreenWindowAtPointResult | null> {
+    const windowAtPointFn = this.options.windowAtPoint ?? defaultWindowAtPoint
+    const loopRect = {
+      x: display.bounds.x + gesture.minX,
+      y: display.bounds.y + gesture.minY,
+      w: gesture.width,
+      h: gesture.height
+    }
+
+    const hits = new Map<string, CircledWindowCandidate>()
+    for (let i = 0; i < GESTURE_WINDOW_SAMPLE_FRACS.length; i += 1) {
+      const [fx, fy] = GESTURE_WINDOW_SAMPLE_FRACS[i]
+      const px = i === 0 ? display.bounds.x + gesture.centerX : loopRect.x + loopRect.w * fx
+      const py = i === 0 ? display.bounds.y + gesture.centerY : loopRect.y + loopRect.h * fy
+      const res = await windowAtPointFn(px, py)
+      if (!res.found || !res.bounds) {
+        if (res.reason === 'daemon-unavailable') break
+        continue
+      }
+      const key =
+        res.windowId != null
+          ? `id:${res.windowId}`
+          : `b:${res.bounds.x},${res.bounds.y},${res.bounds.width},${res.bounds.height}`
+      const hit = hits.get(key) ?? {
+        bounds: res.bounds,
+        appName: res.appName,
+        title: res.title,
+        samples: 0,
+        hitCenter: false
+      }
+      hit.samples += 1
+      if (i === 0) hit.hitCenter = true
+      hits.set(key, hit)
+    }
+
+    const picked = pickCircledWindow([...hits.values()], loopRect)
+    if (!picked) return null
+    return {
+      found: true,
+      bounds: picked.bounds,
+      appName: picked.appName,
+      title: picked.title
+    }
+  }
+
+  private async getCleanDisplayFrame(
+    sessionId: number,
+    display: ScreenDisplay,
+    contextRevision: number
+  ): Promise<Uint8Array | null> {
+    const maxAge =
+      process.platform === 'darwin'
+        ? GESTURE_FRAME_HELD_MAX_AGE_MS
+        : GESTURE_FRAME_MAX_AGE_MS
+    const cached = this.cachedCleanFrame
+    if (
+      cached &&
+      !cached.stale &&
+      cached.contextRevision === contextRevision &&
+      this.now() - cached.capturedAtMs <= maxAge
+    ) {
+      return cached.bytes
+    }
+
+    const bytes = await this.captureCleanFrameWithShieldOrFallback(sessionId, display)
+    if (!bytes || this.active?.id !== sessionId) return null
+
+    this.cachedCleanFrame = {
+      bytes,
+      capturedAtMs: this.now(),
+      contextRevision,
+      stale: false
+    }
+    return bytes
+  }
+
+  private async captureCleanFrameWithShieldOrFallback(
+    sessionId: number,
+    display: ScreenDisplay
+  ): Promise<Uint8Array> {
+    let shield = Boolean(
+      this.canShieldCapture() && this.options.overlay.setContentProtection
+    )
+    if (shield) {
+      try {
+        shield = this.options.overlay.setContentProtection!(true)
+      } catch {
+        shield = false
+      }
+    }
+
+    if (shield) {
+      let bytes: Uint8Array
+      try {
+        if (this.shieldSettleMs > 0) {
+          await this.sleep(this.shieldSettleMs)
+        }
+        bytes = await withTimeout(
+          this.options.captureDisplay(display),
+          this.captureTimeoutMs,
+          'Screen capture timed out. Try again.'
+        )
+      } finally {
+        if (shield) {
+          this.safeSetContentProtection(false)
+        }
+      }
+
+      if (bytes.length >= this.minShieldedFrameBytes) {
+        return bytes
+      }
+      // Shielded grab looked blank (e.g. RDP/GDI capturer) -> hide + capture + reveal.
+      return this.captureWithOverlayHidden(sessionId, display)
+    }
+
+    return this.captureWithOverlayHidden(sessionId, display)
+  }
+
+  private async captureWithOverlayHidden(
+    sessionId: number,
+    display: ScreenDisplay
+  ): Promise<Uint8Array> {
+    this.safeHideOverlay()
+    try {
+      await this.sleep(this.overlaySettleMs)
+      return await withTimeout(
+        this.options.captureDisplay(display),
+        this.captureTimeoutMs,
+        'Screen capture timed out. Try again.'
+      )
+    } finally {
+      if (this.active?.id === sessionId) {
+        this.safeRevealOverlay()
+      }
+    }
   }
 
   private async runFinish(): Promise<ScreenTurn> {
