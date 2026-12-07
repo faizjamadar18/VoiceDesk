@@ -169,18 +169,14 @@ export class NativePasteService implements PasteService {
 
     // Prefer Electron's clipboard (W3C-style async in Electron 45) when running in the main process.
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const electron = require('electron') as
-        | { clipboard?: ElectronClipboardApi; ClipboardItem?: ClipboardItemConstructor }
-        | undefined
-
+      const electron = getElectronModule()
       const api = electron?.clipboard
       if (api && typeof api.readText === 'function' && typeof api.writeText === 'function') {
         this.clipboardDriver = createElectronClipboardDriver(api, electron?.ClipboardItem)
         return this.clipboardDriver
       }
     } catch {
-      // Not in electron runtime or require failed; fall back to nut-js
+      // Not in electron runtime or unavailable; fall back to nut-js
     }
 
     this.clipboardDriver = {
@@ -221,6 +217,8 @@ export class NativePasteService implements PasteService {
       throw new Error('Refusing to paste empty text.')
     }
 
+    await blurFocusedAppWindow(this.blurDelayMs)
+
     const clipboard = this.getClipboard()
     const dispatcher = this.getDispatcher()
 
@@ -251,6 +249,57 @@ export class NativePasteService implements PasteService {
           // Ignore error during clipboard restore
         }
       }, this.restoreDelayMs)
+    }
+  }
+
+  /**
+   * Dispatch synthetic Ctrl+V / Cmd+V without modifying the clipboard or
+   * blurring windows. Returns false if key injection fails.
+   */
+  async pressPasteKey(): Promise<boolean> {
+    try {
+      await this.getDispatcher().paste()
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Decode an image buffer into a NativeImage, write it to the system clipboard,
+   * and dispatch synthetic Ctrl+V / Cmd+V into the target application.
+   */
+  async pasteImageBuffer(buffer: Buffer): Promise<boolean> {
+    if (!buffer || buffer.length === 0) {
+      return false
+    }
+
+    if (this.pendingTimer) {
+      clearTimeout(this.pendingTimer)
+      this.pendingTimer = null
+    }
+    this.operationId++
+
+    try {
+      const electron = getElectronModule()
+
+      const createFromBuffer = electron?.nativeImage?.createFromBuffer
+      const writeImage = electron?.clipboard?.writeImage
+      if (typeof createFromBuffer !== 'function' || typeof writeImage !== 'function') {
+        return false
+      }
+
+      const image = createFromBuffer(buffer)
+      if (!image || image.isEmpty?.()) {
+        return false
+      }
+
+      await blurFocusedAppWindow(this.blurDelayMs)
+      writeImage(image)
+      await this.getDispatcher().paste()
+      return true
+    } catch {
+      return false
     }
   }
 }
