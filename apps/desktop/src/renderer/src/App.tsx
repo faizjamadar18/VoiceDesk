@@ -60,7 +60,6 @@ const ICON_LEFT_OFFSET = (BUTTON_CONTENT_WIDTH - ICON_SIZE) / 2
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <HomeIcon /> },
-  { id: 'history', label: 'History', icon: <HistoryIcon /> },
   { id: 'dictation', label: 'Dictation', icon: <MicIcon /> },
   { id: 'agent', label: 'Agent', icon: <AISparkleIcon /> },
   { id: 'apps', label: 'Apps', icon: <BlocksIcon /> },
