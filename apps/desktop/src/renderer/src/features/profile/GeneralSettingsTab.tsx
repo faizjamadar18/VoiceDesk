@@ -1018,58 +1018,107 @@ export function GeneralSettingsTab({
                     : 'text-gray-700 border border-black/[0.04] bg-clip-padding bg-gradient-to-b from-white to-black/[0.02] hover:text-gray-900 hover:border-black/[0.08]'
                 }`}
               >
-                <span className="truncate">{selectedMic}</span>
+                <span className="truncate">{selectedMicrophoneDisplay}</span>
                 <ChevronsUpDownIcon
                   className={`h-3.5 w-3.5 flex-shrink-0 ${
                     isDarkMode ? 'text-gray-400' : 'text-gray-600'
                   }`}
                 />
               </button>
-              {micDropdownOpen && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Close microphone menu"
-                    className="fixed inset-0 z-40 cursor-default"
-                    onClick={() => setMicDropdownOpen(false)}
-                  />
-                  <div
-                    role="menu"
-                    className="absolute right-0 top-full z-50 mt-1 min-w-[220px] rounded-xl border p-1 shadow-lg"
-                    style={{
-                      backgroundColor: isDarkMode ? 'var(--dark-modal-elevated)' : '#ffffff',
-                      borderColor: isDarkMode ? 'var(--dark-modal-border)' : 'rgba(0, 0, 0, 0.06)'
-                    }}
-                  >
-                    {microphoneOptions.map((option) => {
-                      const isSelected = selectedMic === option
-                      return (
-                        <button
-                          key={option}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={isSelected}
-                          onClick={() => {
-                            setSelectedMic(option)
-                            setMicDropdownOpen(false)
-                          }}
-                          className={`w-full rounded-lg px-3 py-2 text-left text-xs transition-colors ${
-                            isSelected
-                              ? isDarkMode
-                                ? 'bg-white/10 text-gray-100'
-                                : 'bg-gray-100 text-gray-900'
-                              : isDarkMode
-                                ? 'text-gray-300 hover:bg-white/5'
-                                : 'text-gray-600 hover:bg-gray-50'
-                          }`}
-                        >
-                          {option}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </>
-              )}
+              {micDropdownOpen &&
+                (() => {
+                  const menuContent = (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Close microphone menu"
+                        className="fixed inset-0 z-[140] cursor-default bg-transparent"
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setMicDropdownOpen(false)
+                        }}
+                      />
+                      <div
+                        ref={micMenuRef}
+                        role="menu"
+                        aria-label="Select default microphone"
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onClick={(event) => event.stopPropagation()}
+                        className={`fixed z-[150] min-w-[220px] overflow-y-auto overflow-x-hidden overscroll-contain rounded-2xl border backdrop-blur-xl p-2 shadow-2xl shadow-black/10 ${
+                          isDarkMode
+                            ? 'border-[var(--dark-modal-border)] bg-[var(--dark-modal-elevated)] text-gray-100'
+                            : 'border-gray-200/80 bg-white/95 text-gray-900'
+                        }`}
+                        style={{
+                          ...micMenuPosition,
+                          backgroundColor: isDarkMode
+                            ? 'var(--dark-modal-elevated)'
+                            : 'rgba(255, 255, 255, 0.95)',
+                          borderColor: isDarkMode
+                            ? 'var(--dark-modal-border)'
+                            : 'rgba(229, 231, 235, 0.8)'
+                        }}
+                      >
+                        {microphoneMenuItems.map((item) => {
+                          const isSelected = micDeviceId === item.deviceId
+                          return (
+                            <button
+                              key={item.deviceId}
+                              type="button"
+                              role="menuitemradio"
+                              value={item.deviceId}
+                              aria-checked={isSelected}
+                              title={item.rendered.description}
+                              onClick={() => {
+                                void handleSelectMicrophone(item.deviceId, item.rendered.title)
+                              }}
+                              className={`flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition-all duration-150 ${
+                                isSelected
+                                  ? isDarkMode
+                                    ? 'bg-white/10 text-gray-100'
+                                    : 'bg-gray-100 text-gray-900'
+                                  : isDarkMode
+                                    ? 'text-gray-300 hover:bg-white/10'
+                                    : 'text-gray-600 hover:bg-gray-100'
+                              }`}
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span className="truncate">{item.rendered.title}</span>
+                                {item.rendered.badge && (
+                                  <span
+                                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                                      item.rendered.badge === 'Best Audio'
+                                        ? isDarkMode
+                                          ? 'bg-emerald-500/15 text-emerald-300'
+                                          : 'bg-emerald-500/10 text-emerald-700'
+                                        : isDarkMode
+                                          ? 'bg-amber-500/15 text-amber-300'
+                                          : 'bg-amber-500/10 text-amber-700'
+                                    }`}
+                                  >
+                                    {item.rendered.badge}
+                                  </span>
+                                )}
+                              </span>
+                              {isSelected && (
+                                <CheckIcon
+                                  size={14}
+                                  className={`h-3.5 w-3.5 shrink-0 ${
+                                    isDarkMode ? 'text-gray-100' : 'text-gray-900'
+                                  }`}
+                                />
+                              )}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </>
+                  )
+                  return typeof document !== 'undefined' && document.body
+                    ? createPortal(menuContent, document.body)
+                    : menuContent
+                })()}
             </div>
           </div>
         </Card>
@@ -1088,7 +1137,9 @@ export function GeneralSettingsTab({
             </div>
             <ToggleSwitch
               checked={interactionSounds}
-              onCheckedChange={setInteractionSounds}
+              onCheckedChange={(enabled) => {
+                void handleBooleanSettingToggle('toggleSounds', enabled)
+              }}
               isDarkMode={isDarkMode}
               aria-label="Interaction sounds"
             />
