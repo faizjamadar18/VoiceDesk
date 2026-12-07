@@ -59,7 +59,7 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
   }
 
   return (
-    <main className="w-full h-full relative overflow-clip bg-white app-window-root onboarding-force-light text-neutral-900 select-none">
+    <main className="w-full h-full relative overflow-clip bg-[var(--vowen-page)] app-window-root onboarding-force-light text-neutral-900 select-none">
       {/* Top drag strip */}
       <div
         className="fixed top-0 left-0 right-0 h-10 z-40 pointer-events-auto"
