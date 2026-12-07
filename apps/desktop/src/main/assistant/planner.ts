@@ -8,6 +8,7 @@
  * the model is unavailable.
  */
 
+import { DEFAULT_NATIVE_ACTION_TOGGLES } from '../../shared/types'
 import { planAction } from './actions'
 import { ToolRegistry } from './registry'
 import type {
@@ -61,11 +62,14 @@ export class RulePlanner implements Planner {
     }
 
     const plan = planAction(transcript, this.clock())
+    const toggles = context?.toggles ?? DEFAULT_NATIVE_ACTION_TOGGLES
 
     // Rules cannot rewrite text. With a selection captured, a plain "type ..."
     // or an unrecognized instruction is about that selection, so ask for the
     // model instead of typing the wrong thing over it.
     if (
+      toggles.editText !== false &&
+      context?.targetEditable !== false &&
       (context?.selectedText ?? '').trim() !== '' &&
       (plan.action === 'type' || plan.action === 'none')
     ) {
@@ -73,6 +77,9 @@ export class RulePlanner implements Planner {
     }
 
     if (plan.action === 'open_app' && plan.target != null) {
+      if (toggles.openApp === false) {
+        return { kind: 'none', message: 'Open app is turned off in Agent settings.' }
+      }
       return {
         kind: 'tool',
         call: { name: 'open_app', arguments: { app: plan.target } }
@@ -118,29 +125,68 @@ export class GroqPlanner implements Planner {
   private readonly registry: ToolRegistry
   readonly client: LlmClient
   private readonly recentContext: (() => ChatTurn[]) | undefined
+  private readonly isToolAvailable: ((toolName: string) => boolean) | undefined
 
   constructor(
     registry: ToolRegistry,
     client: LlmClient,
-    recentContext?: () => ChatTurn[]
+    recentContext?: () => ChatTurn[],
+    isToolAvailable?: (toolName: string) => boolean
   ) {
     this.registry = registry
     this.client = client
     this.recentContext = recentContext
+    this.isToolAvailable = isToolAvailable
   }
 
   async plan(
     transcript: string,
     context?: PlanContext
   ): Promise<Directive> {
-    const specs = [...this.registry.specs(), LOOK_AT_SCREEN_SPEC]
-    const history = this.recentContext?.() ?? []
-    const reply = await this.client.choose(
+    const toggles = context?.toggles ?? DEFAULT_NATIVE_ACTION_TOGGLES
+    const registrySpecs = this.registry.specsForContext({
       transcript,
-      specs,
-      history,
-      context?.selectedText
-    )
+      selectedText: context?.selectedText,
+      targetEditable: context?.targetEditable,
+      hasFreshStagedPrompt: context?.hasFreshStagedPrompt,
+      toggles,
+      installedAppNames: context?.installedAppNames,
+      isToolAvailable: this.isToolAvailable
+    })
+    const specs =
+      toggles.insertText !== false
+        ? [...registrySpecs, LOOK_AT_SCREEN_SPEC]
+        : registrySpecs
+    const history = this.recentContext?.() ?? []
+    const activeNotification = context?.activeNotificationContext
+    const images =
+      toggles.insertText !== false && context?.images && context.images.length > 0
+        ? context.images
+        : undefined
+    const reply =
+      images !== undefined
+        ? await this.client.choose(
+            transcript,
+            specs,
+            history,
+            context?.selectedText,
+            activeNotification ?? null,
+            images
+          )
+        : activeNotification !== undefined && activeNotification !== null
+          ? await this.client.choose(
+              transcript,
+              specs,
+              history,
+              context?.selectedText,
+              activeNotification
+            )
+          : await this.client.choose(
+              transcript,
+              specs,
+              history,
+              context?.selectedText
+            )
     for (const call of reply.calls) {
       if (call.name === LOOK_AT_SCREEN_SPEC.name) {
         return { kind: 'screen', question: transcript }
