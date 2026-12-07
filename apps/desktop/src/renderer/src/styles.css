@@ -872,11 +872,11 @@ html.dark .sidebar-brand-text {
   display: flex;
   flex-direction: column;
   height: calc(100% - 14px);
-  margin: 7px 7px 7px 0px;
-  border-radius: 13px;
+  margin: 7px 7px 7px 8px;
+  border-radius: 18px;
   overflow: hidden;
-  background: var(--content-background-gradient, linear-gradient(180deg, #18191d 0%, #16171a 100%));
-  box-shadow: 0 0 0 1px var(--dark-modal-border, rgba(223, 226, 232, 0.07));
+  background-color: var(--vowen-panel);
+  box-shadow: 0 0 0 1px var(--vowen-line);
   transition: colors 200ms ease;
 }
 
