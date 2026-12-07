@@ -232,12 +232,14 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     this.pendingPoints = []
     this.rejectFinish(new Error('The screen overlay stopped unexpectedly.'))
     this.rejectCompose(new Error('The screen overlay stopped unexpectedly.'))
+    this.rejectAllGestureCaptures(new Error('The screen overlay stopped unexpectedly.'))
   }
 
   private readonly handleClosed = (): void => {
     this.disposed = true
     this.rejectFinish(new Error('The screen overlay was closed.'))
     this.rejectCompose(new Error('The screen overlay was closed.'))
+    this.rejectAllGestureCaptures(new Error('The screen overlay was closed.'))
   }
 
   constructor(win: BrowserWindow) {
@@ -247,13 +249,20 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     ipcMain.on(SCREEN_OVERLAY_IPC.finishAck, this.handleFinishAck)
     ipcMain.on(SCREEN_OVERLAY_IPC.composed, this.handleComposed)
     ipcMain.on(SCREEN_OVERLAY_IPC.composeError, this.handleComposeError)
+    ipcMain.on(SCREEN_OVERLAY_IPC.gestureDetected, this.handleGestureDetected)
+    ipcMain.on(SCREEN_OVERLAY_IPC.gestureCaptured, this.handleGestureCaptured)
+    ipcMain.on(SCREEN_OVERLAY_IPC.gestureCaptureError, this.handleGestureCaptureError)
     win.webContents.on('did-start-loading', this.handleLoadStart)
     win.webContents.on('did-finish-load', this.handleDidFinishLoad)
     win.webContents.on('render-process-gone', this.handleGone)
     win.on('closed', this.handleClosed)
   }
 
-  show(bounds: ScreenRect, initialCursor?: ScreenOverlayPoint): void {
+  show(
+    bounds: ScreenRect,
+    initialCursor?: ScreenOverlayPoint,
+    options?: ScreenOverlayShowOptions
+  ): void {
     if (this.disposed || this.win.isDestroyed()) return
     this.applyBounds(bounds)
     this.pendingPoints = []
@@ -261,12 +270,16 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
       width: Math.max(1, Math.round(bounds.width)),
       height: Math.max(1, Math.round(bounds.height)),
       cursor: initialCursor,
-      tagText: 'Point to show VoiceDesk'
+      tagText: options?.tagText ?? 'Point to show VoiceDesk',
+      gestures: options?.gestures ?? false
     }
     this.pendingStart = start
     if (this.ready) {
       this.pendingStart = null
       this.send(SCREEN_OVERLAY_IPC.start, start)
+      if (this.pendingPointerDown !== null) {
+        this.send(SCREEN_OVERLAY_IPC.setPointerDown, this.pendingPointerDown)
+      }
     }
     this.win.setAlwaysOnTop(true, 'screen-saver')
     this.win.showInactive()
@@ -275,6 +288,75 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
   hide(): void {
     if (this.disposed || this.win.isDestroyed()) return
     this.win.hide()
+  }
+
+  reveal(): void {
+    if (this.disposed || this.win.isDestroyed()) return
+    this.win.setAlwaysOnTop(true, 'screen-saver')
+    this.win.showInactive()
+  }
+
+  setGestures(enabled: boolean): void {
+    if (this.disposed || this.win.isDestroyed()) return
+    if (!this.ready) {
+      if (this.pendingStart) {
+        this.pendingStart.gestures = Boolean(enabled)
+      }
+      return
+    }
+    this.send(SCREEN_OVERLAY_IPC.setGestures, Boolean(enabled))
+  }
+
+  setPointerDown(down: boolean): void {
+    const next = Boolean(down)
+    this.pendingPointerDown = next
+    if (this.disposed || this.win.isDestroyed() || !this.ready) return
+    this.send(SCREEN_OVERLAY_IPC.setPointerDown, next)
+  }
+
+  onGestureDetected(
+    callback: (gesture: ScreenOverlayGestureDetected) => void
+  ): () => void {
+    this.gestureListeners.add(callback)
+    return () => {
+      this.gestureListeners.delete(callback)
+    }
+  }
+
+  captureGesture(
+    request: ScreenOverlayGestureCaptureRequest
+  ): Promise<ScreenOverlayGestureCaptured> {
+    return new Promise<ScreenOverlayGestureCaptured>((resolve, reject) => {
+      if (this.disposed || this.win.isDestroyed()) {
+        reject(new Error('The screen overlay is not available.'))
+        return
+      }
+      if (!this.ready) {
+        reject(new Error('The screen overlay is still loading. Try again.'))
+        return
+      }
+      const existing = this.gestureCaptureWaiters.get(request.seq)
+      if (existing) {
+        existing.reject(new Error('The gesture capture was superseded.'))
+      }
+      this.gestureCaptureWaiters.set(request.seq, { resolve, reject })
+      this.send(SCREEN_OVERLAY_IPC.captureGesture, request)
+    })
+  }
+
+  rejectGesture(payload: ScreenOverlayGestureReject): void {
+    if (this.disposed || this.win.isDestroyed() || !this.ready) return
+    this.send(SCREEN_OVERLAY_IPC.rejectGesture, payload)
+  }
+
+  setContentProtection(enabled: boolean): boolean {
+    if (this.disposed || this.win.isDestroyed()) return false
+    try {
+      this.win.setContentProtection(enabled)
+      return true
+    } catch {
+      return false
+    }
   }
 
   point(point: ScreenOverlayPoint): void {
@@ -327,6 +409,7 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     this.pendingPoints = []
     this.rejectFinish(new Error('The screen capture was cancelled.'))
     this.rejectCompose(new Error('The screen capture was cancelled.'))
+    this.rejectAllGestureCaptures(new Error('The screen capture was cancelled.'))
     if (this.disposed || this.win.isDestroyed()) return
     this.send(SCREEN_OVERLAY_IPC.cancel)
     this.win.hide()
