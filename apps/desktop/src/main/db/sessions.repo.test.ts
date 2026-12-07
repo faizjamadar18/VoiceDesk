@@ -124,4 +124,137 @@ describe('sessions repository', () => {
     expect(listSessionsForInsights('user-1', db).map((row) => row.id)).toEqual(['b'])
     expect(getSession('a', db)?.deletedAt).not.toBeNull()
   })
+
+  it('lists distinct non-empty used app names scoped by user_id and sorted lexicographically', () => {
+    const db = setup()
+    insertSession(session({ id: '1', userId: 'user-1', appName: 'Slack' }), db)
+    insertSession(session({ id: '2', userId: 'user-1', appName: 'Cursor' }), db)
+    insertSession(session({ id: '3', userId: 'user-1', appName: 'Slack' }), db)
+    insertSession(session({ id: '4', userId: 'user-1', appName: 'github.com' }), db)
+    insertSession(session({ id: '5', userId: 'user-1', appName: '' }), db)
+    insertSession(session({ id: '6', userId: 'user-1', appName: '   ' }), db)
+    insertSession(session({ id: '7', userId: 'user-1', appName: null }), db)
+    insertSession(session({ id: '8', userId: 'user-1', appName: 'DeletedApp' }), db)
+    insertSession(session({ id: '9', userId: 'user-2', appName: 'OtherUserApp' }), db)
+    insertSession(session({ id: '10', userId: null, appName: 'LocalApp' }), db)
+    softDeleteSession('8', db)
+
+    // JS Array.prototype.sort() puts uppercase ASCII before lowercase ('Cursor' < 'Slack' < 'github.com')
+    expect(listUsedAppNames('user-1', db)).toEqual(['Cursor', 'Slack', 'github.com'])
+    expect(listUsedAppNames(null, db)).toEqual(['LocalApp'])
+  })
+
+  it('lists the latest non-empty app icon per app name scoped by user_id', () => {
+    const db = setup()
+    insertSession(
+      session({
+        id: '1',
+        userId: 'user-1',
+        appName: 'Slack',
+        appIcon: 'data:image/png;base64,old-slack',
+        createdAt: '2026-01-01T10:00:00.000Z'
+      }),
+      db
+    )
+    insertSession(
+      session({
+        id: '2',
+        userId: 'user-1',
+        appName: 'Slack',
+        appIcon: 'data:image/png;base64,new-slack',
+        createdAt: '2026-01-02T10:00:00.000Z'
+      }),
+      db
+    )
+    insertSession(
+      session({
+        id: '3',
+        userId: 'user-1',
+        appName: 'Slack',
+        appIcon: '',
+        createdAt: '2026-01-03T10:00:00.000Z'
+      }),
+      db
+    )
+    insertSession(
+      session({
+        id: '4',
+        userId: 'user-1',
+        appName: 'Cursor',
+        appIcon: 'data:image/png;base64,cursor-first',
+        createdAt: '2026-01-04T10:00:00.000Z'
+      }),
+      db
+    )
+    insertSession(
+      session({
+        id: '5',
+        userId: 'user-1',
+        appName: 'Cursor',
+        appIcon: 'data:image/png;base64,cursor-second-same-ts',
+        createdAt: '2026-01-04T10:00:00.000Z'
+      }),
+      db
+    )
+    insertSession(
+      session({
+        id: '6',
+        userId: 'user-1',
+        appName: 'Cursor',
+        appIcon: 'data:image/png;base64,cursor-deleted',
+        createdAt: '2026-01-05T10:00:00.000Z'
+      }),
+      db
+    )
+    softDeleteSession('6', db)
+    insertSession(
+      session({
+        id: '7',
+        userId: 'user-1',
+        appName: 'NoIcon',
+        appIcon: null,
+        createdAt: '2026-01-05T10:00:00.000Z'
+      }),
+      db
+    )
+    insertSession(
+      session({
+        id: '8',
+        userId: 'user-1',
+        appName: 'toString',
+        appIcon: 'data:image/png;base64,proto-safe',
+        createdAt: '2026-01-05T10:00:00.000Z'
+      }),
+      db
+    )
+    insertSession(
+      session({
+        id: '9',
+        userId: 'user-2',
+        appName: 'OtherUserApp',
+        appIcon: 'data:image/png;base64,other-user',
+        createdAt: '2026-01-05T10:00:00.000Z'
+      }),
+      db
+    )
+    insertSession(
+      session({
+        id: '10',
+        userId: null,
+        appName: 'LocalApp',
+        appIcon: 'data:image/png;base64,local-icon',
+        createdAt: '2026-01-05T10:00:00.000Z'
+      }),
+      db
+    )
+
+    expect(listAppIconsByName('user-1', db)).toEqual({
+      Slack: 'data:image/png;base64,new-slack',
+      Cursor: 'data:image/png;base64,cursor-second-same-ts',
+      toString: 'data:image/png;base64,proto-safe'
+    })
+    expect(listAppIconsByName(null, db)).toEqual({
+      LocalApp: 'data:image/png;base64,local-icon'
+    })
+  })
 })
