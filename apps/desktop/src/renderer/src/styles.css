@@ -135,11 +135,30 @@
 .dark {
   color-scheme: dark;
   --color-voiceos-blue: #126ff6;
-  --background: #0a0a0a;
+
+  /* Vowen surface palette (dark) */
+  --vowen-page: #0e0e10;
+  --vowen-panel: #141416;
+  --vowen-card: #1b1b1e;
+  --vowen-subtle: #18181b;
+  --vowen-chip: #232326;
+  --vowen-chip-hover: #2c2c30;
+  --vowen-tray: #1d1d20;
+  --vowen-line: #29292d;
+  --vowen-line-soft: #222225;
+  --vowen-line-strong: #3a3a3f;
+  --vowen-line-control: #2e2e33;
+  --vowen-hover: rgba(255, 255, 255, 0.05);
+  --vowen-ink: #f4f4f5;
+  --vowen-text: #d4d4d8;
+  --vowen-muted: #a1a1aa;
+  --vowen-faint: #71717a;
+
+  --background: var(--vowen-page);
   --foreground: #f5f5f5;
-  --card: #000000;
+  --card: var(--vowen-card);
   --card-foreground: #fafafa;
-  --popover: #000000;
+  --popover: var(--vowen-card);
   --popover-foreground: #fafafa;
   --primary: #fafafa;
   --primary-foreground: #171717;
