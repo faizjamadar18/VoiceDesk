@@ -1,3 +1,6 @@
+import * as electronNamespace from 'electron'
+import { execFile } from 'node:child_process'
+
 type NutModule = typeof import('@nut-tree-fork/nut-js')
 
 /**
@@ -5,14 +8,23 @@ type NutModule = typeof import('@nut-tree-fork/nut-js')
  *
  * Windows (and every other desktop OS) offers no API for "the current
  * selection", so the only portable route is the clipboard: park a sentinel on
- * it, send the copy chord (Ctrl+Insert), and watch for the sentinel to be
- * replaced. Ctrl+Insert is used instead of Ctrl+C because Ctrl+C is SIGINT in a
- * terminal, where pressing the hotkey must never kill the running process. The
- * sentinel is what distinguishes "nothing selected" (clipboard unchanged) from
- * "the clipboard already held exactly that text".
+ * it, send the copy chord (Ctrl+Insert on Windows, Cmd+C on macOS), and watch
+ * for the sentinel to be replaced. Ctrl+Insert is used on Windows instead of
+ * Ctrl+C because Ctrl+C is SIGINT in a terminal, where pressing the hotkey
+ * must never kill the running process. The sentinel is what distinguishes
+ * "nothing selected" (clipboard unchanged) from "the clipboard already held
+ * exactly that text".
  */
 
 export const MAX_SELECTED_TEXT_CHARS = 100_000
+export const DEFAULT_EDITABLE_PROBE_TIMEOUT_MS = 250
+
+export const EDITABLE_AX_ROLES: ReadonlySet<string> = new Set([
+  'AXTextField',
+  'AXTextArea',
+  'AXComboBox',
+  'AXSearchField'
+])
 
 const SENTINEL_PREFIX = '\u200b'
 const DEFAULT_POLL_MS = 25
@@ -173,8 +185,34 @@ export class SelectionCapture {
 }
 
 interface ElectronClipboardLike {
-  readText(): string
-  writeText(text: string): void
+  readText(): Promise<string> | string
+  writeText(text: string): Promise<void> | void
+}
+
+interface ElectronRuntimeModule {
+  BrowserWindow?: {
+    getFocusedWindow?: () =>
+      | { isDestroyed?: () => boolean }
+      | null
+      | undefined
+  }
+  clipboard?: ElectronClipboardLike
+  systemPreferences?: {
+    isTrustedAccessibilityClient?: (prompt: boolean) => boolean
+  }
+}
+
+function getElectronModule(): ElectronRuntimeModule | undefined {
+  const ns = electronNamespace as unknown as ElectronRuntimeModule & {
+    default?: ElectronRuntimeModule
+  }
+  if (ns && (ns.BrowserWindow || ns.clipboard || ns.systemPreferences)) {
+    return ns
+  }
+  if (ns?.default && typeof ns.default === 'object') {
+    return ns.default
+  }
+  return undefined
 }
 
 /** The subset of nut.js' clipboard this module needs when Electron is absent. */
