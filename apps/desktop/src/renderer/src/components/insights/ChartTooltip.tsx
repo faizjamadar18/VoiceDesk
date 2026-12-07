@@ -35,7 +35,7 @@ export function ChartTooltip({ tooltip, isDarkMode = true }: ChartTooltipProps):
       <div
         className="px-3 py-1.5 rounded-xl text-center shadow-xl border backdrop-blur-md transition-all duration-150"
         style={{
-          backgroundColor: isDarkMode ? '#222327' : '#ffffff',
+          backgroundColor: 'var(--vowen-card)',
           borderColor: isDarkMode ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)',
           boxShadow: isDarkMode
             ? '0 8px 24px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08)'
