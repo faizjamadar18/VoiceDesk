@@ -31,7 +31,7 @@ function buildDefaultProviders(): Record<string, LanguageProviderStatusEntry> {
 export const DEFAULT_LANGUAGE_MODEL_STATUS: LanguageModelStatus = {
   provider: 'groq',
   connected: false,
-  model: GROQ_LANGUAGE_MODELS[0]?.id ?? 'openai/gpt-oss-20b',
+  model: GROQ_LANGUAGE_MODELS[0]?.id ?? 'qwen/qwen3.8-27b',
   availableModels: GROQ_LANGUAGE_MODELS.map((option) => ({ ...option })),
   maskedKey: null,
   hasReusableSpeechGroqKey: false,
