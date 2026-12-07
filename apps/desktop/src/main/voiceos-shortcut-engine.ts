@@ -611,6 +611,23 @@ export class VoiceOsShortcutEngine {
     }
   }
 
+  /** Start hands-free dictation from a UI click (e.g. resting pill). */
+  startDictationFromUi(): boolean {
+    if (!this.enabled) return false
+    if (
+      this.isActive ||
+      this.provisionalAgentTokens !== null ||
+      this.agentTriggerGesture !== null
+    ) {
+      return false
+    }
+    if (this.callbacks.canStartDictation && !this.callbacks.canStartDictation()) {
+      return false
+    }
+    this.beginHandsFreeDictation([], this.now())
+    return true
+  }
+
   stopFromUi(): void {
     if (!this.isActive || this.mode !== 'dictation') return
     this.clearPendingDictateRelease()
@@ -746,11 +763,15 @@ export class VoiceOsShortcutEngine {
   }
 
   private startIdleHandsFreeDictation(nowMs: number): void {
+    this.beginHandsFreeDictation(this.handsFreeTokens, nowMs)
+  }
+
+  private beginHandsFreeDictation(shortcutTokens: readonly string[], nowMs: number): void {
     this.clearPendingDictateRelease()
     this.activationGeneration += 1
     this.isActive = true
     this.mode = 'dictation'
-    this.activeShortcutTokens = [...this.handsFreeTokens]
+    this.activeShortcutTokens = [...shortcutTokens]
     this.pressedTimestamp = nowMs
     this.activeDictateTriggerPressedAt = null
     this.isHandsFree = true
