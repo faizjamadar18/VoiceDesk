@@ -126,10 +126,54 @@ export const OVERLAY_FINISH_TIMEOUT_MS = 1_500
 export const SCREEN_CAPTURE_TIMEOUT_MS = 5_000
 export const OVERLAY_COMPOSE_TIMEOUT_MS = 5_000
 export const OVERLAY_SETTLE_MS = 100
+export const SHIELD_SETTLE_MS = 60
+
+export const GESTURE_CROP_MAX_LONG_EDGE_PX = 2_560
+export const MAX_GESTURE_SHOTS = 8
+export const GESTURE_REGION_IOU_THRESHOLD = 0.45
+export const GESTURE_REGION_PAD_PX = 140
+export const GESTURE_MIN_CROP_PX = 60
+export const GESTURE_FRAME_MAX_AGE_MS = 1_500
+export const GESTURE_FRAME_HELD_MAX_AGE_MS = 4_000
+export const DEFAULT_MIN_SHIELDED_FRAME_BYTES = 12_288
+export const SPEECH_RMS_THRESHOLD = 380 / 32_768
+
+const WIN_CAPTURE_EXCLUSION_MIN_BUILD = 19_041
+
+const GESTURE_WINDOW_SAMPLE_FRACS: ReadonlyArray<readonly [number, number]> = [
+  [0.5, 0.5],
+  [0.24, 0.24],
+  [0.76, 0.24],
+  [0.24, 0.76],
+  [0.76, 0.76]
+]
 
 interface ActiveHold {
+  id: number
   display: ScreenDisplay
   timer: NodeJS.Timeout
+  createPromptEnabled: boolean
+}
+
+interface RecordedGestureRegion {
+  displayId: number
+  contextRevision: number
+  region: ScreenRect
+}
+
+interface CachedCleanFrame {
+  bytes: Uint8Array
+  capturedAtMs: number
+  contextRevision: number
+  stale: boolean
+}
+
+interface CircledWindowCandidate {
+  bounds: ScreenRect
+  appName?: string
+  title?: string
+  samples: number
+  hitCenter: boolean
 }
 
 function errorMessage(error: unknown): string {
@@ -156,11 +200,166 @@ function toBase64(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64')
 }
 
+function defaultCanShieldCapture(): boolean {
+  if (process.platform === 'darwin') return true
+  if (process.platform !== 'win32') return false
+  const build = Number(osRelease().split('.')[2])
+  return Number.isFinite(build) && build >= WIN_CAPTURE_EXCLUSION_MIN_BUILD
+}
+
 /**
- * Orchestrates one hold across the display lock, the transparent overlay, a
- * clean capture, and full-resolution trail compositing. No Electron imports:
- * the window, cursor, display, capture, and timers are injected so the whole
- * flow is unit-testable.
+ * Returns true when two display-relative gesture bounding boxes share an
+ * intersection-over-union (IoU) of at least 0.45.
+ */
+export function gestureRegionsOverlap(a: ScreenRect, b: ScreenRect): boolean {
+  if (
+    ![a.x, a.y, a.width, a.height, b.x, b.y, b.width, b.height].every(Number.isFinite) ||
+    a.width <= 0 ||
+    a.height <= 0 ||
+    b.width <= 0 ||
+    b.height <= 0
+  ) {
+    return false
+  }
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+  if (width <= 0 || height <= 0) return false
+  const intersection = width * height
+  const union = a.width * a.height + b.width * b.height - intersection
+  return intersection / union >= GESTURE_REGION_IOU_THRESHOLD
+}
+
+/**
+ * Maps a display-relative DIP crop rectangle into physical screenshot pixels
+ * and scales the output dimensions so the longest edge stays within `maxLongEdgePx`.
+ */
+export function computeGestureCropRect(
+  rect: ScreenRect,
+  displayWidthDip: number,
+  shotWidthPx: number,
+  shotHeightPx: number,
+  maxLongEdgePx = GESTURE_CROP_MAX_LONG_EDGE_PX
+): ComputedGestureCropRect {
+  const safeDisplayWidth = Math.max(1, displayWidthDip)
+  const shotScale = shotWidthPx / safeDisplayWidth
+  const x = Math.max(0, Math.min(shotWidthPx, Math.round(rect.x * shotScale)))
+  const y = Math.max(0, Math.min(shotHeightPx, Math.round(rect.y * shotScale)))
+  const width = Math.max(0, Math.min(Math.round(rect.width * shotScale), shotWidthPx - x))
+  const height = Math.max(0, Math.min(Math.round(rect.height * shotScale), shotHeightPx - y))
+  const cropRect: ScreenRect = { x, y, width, height }
+
+  const longEdge = Math.max(width, height)
+  let targetSize = { width, height }
+  if (longEdge > maxLongEdgePx && longEdge > 0) {
+    const scale = maxLongEdgePx / longEdge
+    targetSize = {
+      width: Math.max(1, Math.round(width * scale)),
+      height: Math.max(1, Math.round(height * scale))
+    }
+  }
+  return { cropRect, targetSize }
+}
+
+function pickCircledWindow(
+  candidates: readonly CircledWindowCandidate[],
+  loop: { x: number; y: number; w: number; h: number }
+): CircledWindowCandidate | null {
+  const EPS = 0.02
+  const enclosure = (candidate: CircledWindowCandidate): number => {
+    const ix =
+      Math.min(candidate.bounds.x + candidate.bounds.width, loop.x + loop.w) -
+      Math.max(candidate.bounds.x, loop.x)
+    const iy =
+      Math.min(candidate.bounds.y + candidate.bounds.height, loop.y + loop.h) -
+      Math.max(candidate.bounds.y, loop.y)
+    if (ix <= 0 || iy <= 0) return 0
+    return (ix * iy) / Math.max(1, candidate.bounds.width * candidate.bounds.height)
+  }
+
+  let best: CircledWindowCandidate | null = null
+  let bestScore = -1
+  for (const candidate of candidates) {
+    const score = enclosure(candidate)
+    const tied = best !== null && Math.abs(score - bestScore) <= EPS
+    const wins =
+      best === null ||
+      (!tied && score > bestScore) ||
+      (tied &&
+        (candidate.samples > best.samples ||
+          (candidate.samples === best.samples && candidate.hitCenter && !best.hitCenter)))
+    if (wins) {
+      best = candidate
+      bestScore = Math.max(bestScore, score)
+    }
+  }
+  return best
+}
+
+async function defaultWindowAtPoint(x: number, y: number): Promise<ScreenWindowAtPointResult> {
+  try {
+    const mod = await import('./dictation/active-window-service')
+    return await mod.windowAtPoint(x, y)
+  } catch {
+    return { found: false, reason: 'daemon-unavailable' }
+  }
+}
+
+async function defaultCropDisplayImage(
+  image: Uint8Array,
+  display: ScreenDisplay,
+  rect: ScreenRect,
+  maxLongEdgePx: number
+): Promise<ScreenCropResult> {
+  const electron = (await import('electron')) as {
+    nativeImage?: {
+      createFromBuffer: (buf: Buffer) => {
+        isEmpty: () => boolean
+        getSize: () => { width: number; height: number }
+        crop: (bounds: ScreenRect) => {
+          getSize: () => { width: number; height: number }
+          resize: (opts: { width: number; height: number; quality: 'good' | 'better' | 'best' }) => {
+            toJPEG: (quality: number) => Buffer
+          }
+          toJPEG: (quality: number) => Buffer
+        }
+      }
+    }
+  }
+  const nativeImg = electron.nativeImage?.createFromBuffer(Buffer.from(image))
+  if (!nativeImg || nativeImg.isEmpty()) {
+    throw new Error('Could not decode display image for gesture crop.')
+  }
+  const shotSize = nativeImg.getSize()
+  const { cropRect, targetSize } = computeGestureCropRect(
+    rect,
+    display.bounds.width,
+    shotSize.width,
+    shotSize.height,
+    maxLongEdgePx
+  )
+  if (cropRect.width < 8 || cropRect.height < 8) {
+    throw new Error('Gesture crop area was too small.')
+  }
+  const rawCrop = nativeImg.crop(cropRect)
+  const rawSize = rawCrop.getSize()
+  const resized =
+    targetSize.width !== rawSize.width || targetSize.height !== rawSize.height
+      ? rawCrop.resize({ width: targetSize.width, height: targetSize.height, quality: 'good' })
+      : rawCrop
+  const jpeg = resized.toJPEG(92)
+  return {
+    imageBytes: new Uint8Array(jpeg),
+    scale: targetSize.width / Math.max(1, rect.width),
+    mimeType: 'image/jpeg',
+    rect
+  }
+}
+
+/**
+ * Orchestrates one hold across the display lock, the transparent overlay,
+ * Create Prompt gesture captures, clean capture shielding/fallback, and
+ * full-resolution trail compositing. No top-level Electron imports: dependencies
+ * are injected so the whole flow is unit-testable.
  */
 export class OverlayScreenService implements ScreenService {
   private readonly options: OverlayScreenServiceOptions
