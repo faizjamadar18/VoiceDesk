@@ -608,11 +608,138 @@ export function AgentPage({
   }
 
   const handleToggleAction = (actionId: AgentActionId, enabled: boolean): void => {
+    if (actionId === 'reminders') {
+      const seq = ++remindersMutationSeqRef.current
+      const previousEnabled =
+        settings.actions.find((a) => a.id === 'reminders')?.enabled ?? !enabled
+      updateSettings((prev) => ({
+        ...prev,
+        actions: prev.actions.map((a) =>
+          a.id === 'reminders' ? { ...a, enabled } : a
+        )
+      }))
+      onToggleAction?.('reminders', enabled)
+
+      const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
+      if (typeof kestrel?.saveSettings === 'function') {
+        void Promise.resolve(kestrel.saveSettings({ remindersEnabled: enabled }))
+          .then(() => {
+            if (!disposedRef.current && seq === remindersMutationSeqRef.current) {
+              setActionsError(null)
+            }
+          })
+          .catch((err) => {
+            if (disposedRef.current) return
+            setActionsError(err instanceof Error ? err.message : String(err))
+            if (seq === remindersMutationSeqRef.current) {
+              setSettings((prev) => ({
+                ...prev,
+                actions: prev.actions.map((a) =>
+                  a.id === 'reminders' ? { ...a, enabled: previousEnabled } : a
+                )
+              }))
+            }
+          })
+      }
+      return
+    }
+
+    if (!isWiredNativeActionId(actionId)) {
+      updateSettings((prev) => ({
+        ...prev,
+        actions: prev.actions.map((a) => (a.id === actionId ? { ...a, enabled } : a))
+      }))
+      onToggleAction?.(actionId, enabled)
+      return
+    }
+
+    const seq = ++actionMutationSeqRef.current
+    const previousEnabled =
+      settings.actions.find((a) => a.id === actionId)?.enabled ?? !enabled
+    const nextToggles: NativeActionToggles = {
+      ...extractWiredActionToggles(settings.actions),
+      [actionId]: enabled
+    }
+
     updateSettings((prev) => ({
       ...prev,
       actions: prev.actions.map((a) => (a.id === actionId ? { ...a, enabled } : a))
     }))
     onToggleAction?.(actionId, enabled)
+
+    if (actionId === 'insertText' && !enabled) {
+      setScreenPermissionNeeded(false)
+    }
+
+    const revertAction = (): void => {
+      if (disposedRef.current || seq !== actionMutationSeqRef.current) return
+      setSettings((prev) => ({
+        ...prev,
+        actions: prev.actions.map((a) =>
+          a.id === actionId ? { ...a, enabled: previousEnabled } : a
+        )
+      }))
+    }
+
+    const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
+    if (typeof kestrel?.nativeActions?.toggle === 'function') {
+      void Promise.resolve(kestrel.nativeActions.toggle(actionId, enabled))
+        .then(async (result) => {
+          if (disposedRef.current) return
+          if (result.success && result.actions) {
+            if (seq === actionMutationSeqRef.current) {
+              setSettings((prev) => ({
+                ...prev,
+                actions: applyWiredActionStatuses(prev.actions, result.actions!)
+              }))
+              setActionsError(null)
+              if (actionId === 'insertText' && enabled) {
+                setScreenPermissionNeeded(
+                  Boolean(result.screenRecordingPermission) &&
+                    result.screenRecordingPermission !== 'granted'
+                )
+              }
+            }
+            return
+          }
+          setActionsError(
+            result.error ?? 'Could not update that action. Please try again.'
+          )
+          const refreshed = await refreshNativeActions({
+            clearError: false,
+            expectedSeq: seq
+          })
+          if (!refreshed) {
+            revertAction()
+          }
+        })
+        .catch(async (err) => {
+          if (disposedRef.current) return
+          setActionsError(err instanceof Error ? err.message : String(err))
+          const refreshed = await refreshNativeActions({
+            clearError: false,
+            expectedSeq: seq
+          })
+          if (!refreshed) {
+            revertAction()
+          }
+        })
+      return
+    }
+
+    if (typeof kestrel?.saveSettings === 'function') {
+      void Promise.resolve(kestrel.saveSettings({ nativeActionToggles: nextToggles }))
+        .then(() => {
+          if (!disposedRef.current && seq === actionMutationSeqRef.current) {
+            setActionsError(null)
+          }
+        })
+        .catch((err) => {
+          if (disposedRef.current) return
+          setActionsError(err instanceof Error ? err.message : String(err))
+          revertAction()
+        })
+    }
   }
 
   return (
@@ -646,12 +773,15 @@ export function AgentPage({
         actions={settings.actions}
         onToggleAction={handleToggleAction}
         onSelectAction={setSelectedActionId}
+        screenPermissionNeeded={screenPermissionNeeded}
+        error={actionsError}
       />
 
       <ActionDetailModal
         action={selectedAction}
         onClose={() => setSelectedActionId(null)}
         onToggleAction={handleToggleAction}
+        screenPermissionNeeded={screenPermissionNeeded}
       />
     </div>
   )
