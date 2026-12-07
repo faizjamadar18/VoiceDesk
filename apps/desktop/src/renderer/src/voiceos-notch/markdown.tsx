@@ -1187,7 +1187,13 @@ export function VoiceOsPrompt({
         transition: "background 140ms ease"
       }}
     >
-      <VoiceOsMarkdown text={text} />
+      {hasShotTags ? (
+        <span className="vos-prompt-reveal">
+          {renderTranscriptWithShotChips(text, gestureShotThumbs)}
+        </span>
+      ) : (
+        <VoiceOsMarkdown text={text} />
+      )}
       {onStartEdit && (
         <button
           type="button"
