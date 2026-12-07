@@ -2,9 +2,9 @@ import Navbar from "@/components/Navbar";
 import HeroSection from "@/components/HeroSection";
 // import TimeSavingsSection from "@/components/TimeSavingsSection";
 import ProductivityGraphSection from "@/components/ProductivityGraphSection";
-import VoiceToActionSection from "@/components/VoiceToActionSection";
 import StopLookingSection from "@/components/StopLookingSection";
 import StayOnTaskSection from "@/components/StayOnTaskSection";
+import AgentOnTaskSection from "@/components/AgentOnTaskSection";
 import HeroDictationDemo from "@/components/HeroDictationDemo";
 import LocalByDefaultSection from "@/components/LocalByDefaultSection";
 // import WallOfLoveSection from "@/components/WallOfLoveSection";
@@ -22,9 +22,9 @@ export default function Home() {
       <HeroSection />
       {/* <TimeSavingsSection /> */}
       <ProductivityGraphSection />
-      <VoiceToActionSection />
       <StopLookingSection />
       <StayOnTaskSection />
+      <AgentOnTaskSection />
       <HeroDictationDemo />
       <LocalByDefaultSection />
       {/* <WallOfLoveSection /> */}
