@@ -94,4 +94,35 @@ describe('SqliteHistoryStore', () => {
       db.prepare('SELECT user_id FROM sessions WHERE id = ?').get(orphan.id)?.user_id
     ).toBe('user-1')
   })
+
+  it('lists distinct used app names and latest app icons scoped to the active user', () => {
+    const { store } = setup('user-1')
+    const otherStore = new SqliteHistoryStore(
+      (store as unknown as { db: DatabaseSync }).db,
+      () => 'user-2'
+    )
+
+    store.record(
+      { prompt: 'p1', reply: '', appName: 'Slack', appIcon: 'data:image/png;base64,slack1' },
+      new Date('2026-01-01T10:00:00.000Z')
+    )
+    store.record(
+      { prompt: 'p2', reply: '', appName: 'Cursor', appIcon: 'data:image/png;base64,cursor1' },
+      new Date('2026-01-01T11:00:00.000Z')
+    )
+    store.record(
+      { prompt: 'p3', reply: '', appName: 'Slack', appIcon: 'data:image/png;base64,slack2' },
+      new Date('2026-01-01T12:00:00.000Z')
+    )
+    otherStore.record(
+      { prompt: 'other', reply: '', appName: 'Notion', appIcon: 'data:image/png;base64,notion' },
+      new Date('2026-01-01T13:00:00.000Z')
+    )
+
+    expect(store.listUsedApps()).toEqual(['Cursor', 'Slack'])
+    expect(store.listAppIcons()).toEqual({
+      Cursor: 'data:image/png;base64,cursor1',
+      Slack: 'data:image/png;base64,slack2'
+    })
+  })
 })
