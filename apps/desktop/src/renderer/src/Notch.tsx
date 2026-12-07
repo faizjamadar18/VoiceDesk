@@ -1848,7 +1848,7 @@ export default function Notch(): JSX.Element {
       onCancel={startDismissAnimation}
       handsFree={presentation.showHandsFreeLock}
       onCancelHandsFree={handleCancelHandsFree}
-      onActivate={handleStartTypingFromIdle}
+      onActivate={onboardingCompleted ? handleStartTypingFromIdle : undefined}
       onToggleVoice={handleToggleVoice}
       remainingSeconds={remainingSeconds}
       bandAccessory={
@@ -1872,6 +1872,7 @@ export default function Notch(): JSX.Element {
           onStartEdit={handleStartEdit}
           onSubmitEdit={handleSubmitText}
           onCancelEdit={handleCancelEdit}
+          gestureShotThumbs={gestureShotThumbs}
         />
       )}
 
@@ -1880,6 +1881,24 @@ export default function Notch(): JSX.Element {
           text={text}
           maxHeight={NOTCH_ANSWER_MAX_HEIGHT_PX}
           isError={phase === 'error'}
+        />
+      )}
+
+      {hasActiveStagedCard && resolvedStagedPrompt && (
+        <StagedPromptCard
+          prompt={resolvedStagedPrompt}
+          maxHeight={NOTCH_ANSWER_MAX_HEIGHT_PX}
+          onCopy={handleCopyPrompt}
+          onRequestKeyboardFocus={handleRequestStagedKeyboardFocus}
+        />
+      )}
+
+      {hasActiveStagedCard && !resolvedStagedPrompt && resolvedStagedDraft && (
+        <StagedDraftCard
+          draft={resolvedStagedDraft}
+          maxHeight={NOTCH_ANSWER_MAX_HEIGHT_PX}
+          onCopy={handleCopyDraft}
+          onRequestKeyboardFocus={handleRequestStagedKeyboardFocus}
         />
       )}
 
@@ -1924,6 +1943,10 @@ export default function Notch(): JSX.Element {
             ))}
           </ul>
         </div>
+      )}
+
+      {showCards && scheduleCard && (
+        <ScheduleCard card={scheduleCard} maxHeight={NOTCH_ANSWER_MAX_HEIGHT_PX} />
       )}
 
       {showCards && emailReply && (
@@ -1983,7 +2006,7 @@ export default function Notch(): JSX.Element {
         />
       )}
 
-      {showCards && results !== null && (
+      {showCards && !hasActiveStagedCard && results !== null && (
         <div className="kestrel-file-results">
           <span className="kestrel-file-results-label">
             {resultsLabel ?? `Files · ${results.length} items`}
