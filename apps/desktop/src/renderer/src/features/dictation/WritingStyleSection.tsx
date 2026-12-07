@@ -121,9 +121,9 @@ function SlackLogo({ size = 11 }: { size?: number }): JSX.Element {
   )
 }
 
-const PREVIEW_CARD_DARK_BACKGROUND = 'var(--dark-preview-background, #1b1c1f)'
+const PREVIEW_CARD_DARK_BACKGROUND = 'var(--dark-preview-background, #141416)'
 const PREVIEW_CARD_LIGHT_BACKGROUND =
-  'linear-gradient(165deg, rgb(252, 252, 252), rgb(248, 248, 248))'
+  'var(--vowen-card)'
 
 export function WritingStyleSection({
   activeContext,
@@ -199,7 +199,7 @@ export function WritingStyleSection({
   const cardBg = isDarkMode ? PREVIEW_CARD_DARK_BACKGROUND : PREVIEW_CARD_LIGHT_BACKGROUND
 
   return (
-    <Card isDarkMode={isDarkMode} className="p-5 mt-3">
+    <Card isDarkMode={isDarkMode} className="p-5">
       <div className="flex items-start justify-between mb-4">
         <div className="flex items-center gap-3">
           <PenLineIcon
