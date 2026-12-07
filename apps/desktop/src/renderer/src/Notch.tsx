@@ -11,6 +11,8 @@ import {
 } from '../../shared/agent-voices'
 import { splitSpeechText } from '../../shared/speech'
 import {
+  DEFAULT_MIC_DEVICE_ID,
+  DEFAULT_MIC_SELECTED_LABEL,
   HOTKEY_LABEL,
   hotkeyLabel,
   type HistoryRestorePayload,
@@ -21,6 +23,8 @@ import {
   type NotchDecisionEdits,
   type NotchFileResult,
   type NotchPhase,
+  type NotchStagedDraft,
+  type NotchStagedPrompt,
   type SpeechChunkPayload,
   type SpeechStreamDonePayload,
   type SpeechStreamErrorPayload,
@@ -46,12 +50,26 @@ import {
   type RetainedConfirmation
 } from './card-derivation'
 import { AgcNormalizer } from './dictation-pill/audio-waveform'
+import { openMicrophoneStream } from './features/profile/microphone'
+import { ScheduleCard } from './voiceos-notch/ScheduleCard'
+import { StagedDraftCard, StagedPromptCard } from './voiceos-notch/StagedCards'
 import VoiceOsNotch from './voiceos-notch/VoiceOsNotch'
 import {
   VoiceOsAnswer,
   VoiceOsBottomHint,
   VoiceOsPrompt
 } from './voiceos-notch/markdown'
+import {
+  NOTCH_COMPACT_CORNER_RADIUS_PX,
+  NOTCH_HOVER_AFFORDANCE_GROW_PX,
+  NOTCH_HOVER_AFFORDANCE_WIDEN_PX,
+  NOTCH_IDLE_HOVER_EXIT_PADDING_PX,
+  NOTCH_IDLE_HOVER_TARGET_PADDING_PX,
+  getNotchSilhouetteGeometry,
+  isPointOverHoverSurfaceWithHysteresis,
+  restingHoverValue,
+  shouldEnableNotchHoverAffordance
+} from './voiceos-notch/geometry'
 import {
   createDismissAnimator,
   deriveNotchPresentation,
@@ -662,6 +680,9 @@ export interface NotchHistoryRestoreState {
   resultsLabel: string | null
   decision: NotchDecision | null
   card: NotchCard | null
+  gestureShotThumbs: Record<number, string> | null
+  stagedDraft: NotchStagedDraft | null
+  stagedPrompt: NotchStagedPrompt | null
   rowError: string | null
   openingId: number | null
   transcript: string
@@ -682,6 +703,9 @@ export function applyNotchHistoryRestore(
     resultsLabel: null,
     decision: null,
     card: null,
+    gestureShotThumbs: null,
+    stagedDraft: null,
+    stagedPrompt: null,
     rowError: null,
     openingId: null,
     transcript: payload.prompt ?? '',
@@ -719,6 +743,9 @@ export function deriveShowBottomHint(params: {
   results: unknown
   weather: unknown
   emailList: unknown
+  scheduleCard?: unknown
+  stagedDraft?: unknown
+  stagedPrompt?: unknown
   hasPreviewModel: boolean
 }): boolean {
   return (
@@ -729,6 +756,9 @@ export function deriveShowBottomHint(params: {
       params.results !== null ||
       params.weather !== null ||
       params.emailList !== null ||
+      (params.scheduleCard ?? null) !== null ||
+      (params.stagedDraft ?? null) !== null ||
+      (params.stagedPrompt ?? null) !== null ||
       params.hasPreviewModel)
   )
 }
@@ -745,22 +775,30 @@ export function deriveHasExpandedContent(params: {
   showAnswer: boolean
   showCards: boolean
   hasCardContent: boolean
+  stagedDraft?: unknown
+  stagedPrompt?: unknown
 }): boolean {
   return (
     params.isEditingText ||
     params.hasTranscript ||
     params.showAnswer ||
-    (params.showCards && params.hasCardContent)
+    (params.showCards &&
+      (params.hasCardContent ||
+        (params.stagedDraft ?? null) !== null ||
+        (params.stagedPrompt ?? null) !== null))
   )
 }
 
 export default function Notch(): JSX.Element {
-  const [phase, setPhase] = useState<NotchPhase>('listening')
+  const [phase, setPhase] = useState<NotchPhase>('idle')
   const [transcript, setTranscript] = useState('')
   /** Pinned selections for this turn, shown as chips in the expanded body. */
   const [selectedText, setSelectedText] = useState<string[]>([])
   const [message, setMessage] = useState<string | null>(null)
   const [card, setCard] = useState<NotchCard | null>(null)
+  const [gestureShotThumbs, setGestureShotThumbs] = useState<Record<number, string> | null>(null)
+  const [stagedDraft, setStagedDraft] = useState<NotchStagedDraft | null>(null)
+  const [stagedPrompt, setStagedPrompt] = useState<NotchStagedPrompt | null>(null)
   const [results, setResults] = useState<NotchFileResult[] | null>(null)
   const [resultsLabel, setResultsLabel] = useState<string | null>(null)
   const [decision, setDecision] = useState<NotchDecision | null>(null)
