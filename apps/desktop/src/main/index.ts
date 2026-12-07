@@ -145,6 +145,12 @@ import {
 } from './screen-capture'
 import { OverlayScreenService } from './screen-service'
 import { createNativeSelectionCapture, probeTargetEditable } from './selection-capture'
+import {
+  getSelectedTextString,
+  initializeSelectionReader,
+  isSelectionReaderAvailable,
+  stopSelectionReader
+} from './selection-reader'
 import { DEFAULT_SETTINGS, SettingsStore, type AsrMode } from './settings-store'
 import { ProviderKeyStore } from './provider-key-store'
 import { SpeechService, registerSpeechIpc } from './speech/speech-service'
@@ -990,9 +996,13 @@ async function captureHighlightedText(): Promise<void> {
   if (BrowserWindow.getFocusedWindow() !== null) return
 
   const controller = notchController
+  // Prefer VoiceOS's native UI Automation reader. The clipboard fallback only
+  // runs when that binary is unavailable (non-Windows), because the synthetic
+  // copy chord is unreliable while the Agent hotkey is still held.
+  const readSelection = (): Promise<string | null> =>
+    isSelectionReaderAvailable() ? getSelectedTextString() : selectionCapture.read()
   try {
-    const capturePromise = selectionCapture
-      .read()
+    const capturePromise = readSelection()
       .then((text) => {
         if (text) controller.attachSelectedText(text)
       })
