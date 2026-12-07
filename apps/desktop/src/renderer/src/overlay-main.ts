@@ -1,9 +1,13 @@
 import type {
   ScreenOverlayCompose,
+  ScreenOverlayGestureCaptureRequest,
+  ScreenOverlayGestureReject,
   ScreenOverlayPoint,
   ScreenOverlayStart
 } from '../../shared/types'
+import { GestureRecognizer, type GesturePoint } from './gesture-detector'
 import {
+  OVERLAY_HUE,
   compositeScreenshotWithAnnotations,
   canvasToJpeg,
   drawRecordedStroke,
@@ -15,7 +19,9 @@ const TAG_FADE_TRAVEL = 220
 const TAG_OFFSET_X = 18
 const TAG_OFFSET_Y = 20
 const TRAIL_LIFE_MS = 360
-const HUE = 214
+const HUE = OVERLAY_HUE
+const CAPTURE_TRAIL_MS = 3000
+const REJECT_HUE = 4
 
 interface TrailPoint {
   x: number
