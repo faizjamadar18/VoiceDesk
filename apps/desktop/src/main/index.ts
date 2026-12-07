@@ -104,19 +104,25 @@ import {
   buildNonProviderSettingsPatch,
   extractSpeechSynthesizeOptions,
   handleExternalWindowOpen,
+  listNativeActions,
+  openScreenRecordingSettings,
   resolveNativeSystemTheme,
   resolveRuntimeAsrState,
   resolveSpeechSynthesisOptions,
   restoreShortcutsAfterCapture,
   syncNativeThemeSource,
-  type GlobalShortcutRegistryLike
+  toggleNativeAction,
+  type GlobalShortcutRegistryLike,
+  type NativeActionsServiceDeps
 } from './main-wiring'
 import { NativePasteService } from './native-paste'
 import {
   DictationCoordinator,
   NotchAudioCaptureProvider
 } from './dictation/coordinator'
-import { getActiveWindowService } from './dictation/active-window-service'
+import { getActiveWindowService, windowAtPoint } from './dictation/active-window-service'
+import { createInstalledAppsLoader, getInstalledApps } from './dictation/installed-apps'
+import type { WindowInfo } from './dictation/window-context'
 import {
   createPillWindow,
   ElectronPillWindowPresenter,
@@ -124,14 +130,21 @@ import {
 } from './dictation/pill-window'
 import { NemoTranscriptionClient } from './dictation/nemo-transcription'
 import { GroqTranscriptPolisher, type TranscriptPolisher } from './dictation/llm-polish'
+import { MediaDuckController } from './media-duck'
 import { NotchController } from './notch-controller'
 
 import { NotchWindowPresenter, createNotchWindow } from './notch-window'
 import { OverlayWindowPresenter, createOverlayWindow } from './overlay-window'
 import { SidebarWindow, createSidebarWindow } from './sidebar-window'
-import { captureDisplay, canCaptureScreen, cursorScreenPoint, displayUnderCursor } from './screen-capture'
+import {
+  captureDisplay,
+  canCaptureScreen,
+  cropDisplayImage,
+  cursorScreenPoint,
+  displayUnderCursor
+} from './screen-capture'
 import { OverlayScreenService } from './screen-service'
-import { createNativeSelectionCapture } from './selection-capture'
+import { createNativeSelectionCapture, probeTargetEditable } from './selection-capture'
 import { DEFAULT_SETTINGS, SettingsStore, type AsrMode } from './settings-store'
 import { ProviderKeyStore } from './provider-key-store'
 import { SpeechService, registerSpeechIpc } from './speech/speech-service'
@@ -146,12 +159,48 @@ import {
 } from './speech-synthesizer'
 import { WorkerSpeechEngine } from './speech-worker-engine'
 import { SpeechStreamBridge } from './speech-stream'
+import { attentionArbiter } from './scheduling/attention-arbiter'
+import {
+  NotificationPresenter,
+  openReminderUrl,
+  prepareNotificationSpeech,
+  toNotificationPayload
+} from './scheduling/notification-presenter'
+import {
+  SchedulingNotificationWindow,
+  normalizeNotificationBoundsRect
+} from './scheduling/notification-window'
+import {
+  SchedulingEngine,
+  createReminderHandler,
+  createSchedulingEngine,
+  createSnoozeReminder
+} from './scheduling/scheduling-engine'
+import { SchedulingStore } from './scheduling/scheduling-store'
+import {
+  executeSchedulingTool,
+  type SchedulingToolRuntimeDeps
+} from './scheduling/scheduling-tools'
+import { currentTimezone } from './scheduling/timezone'
+import {
+  applyLoginItemSettings,
+  createStartupWindowPresenter,
+  readLoginItemSettings,
+  shouldPreventMainWindowClose,
+  shouldQuitOnAllWindowsClosed,
+  shouldQuitOnMainWindowClosed,
+  shouldStartInBackground,
+  syncLoginItemWithSettings,
+  throttleRendererWhenHidden,
+  type LoginItemContext
+} from './startup-tray'
 
 const APP_ID = 'com.kestrel.desktop'
 const DEFAULT_API_URL = 'http://127.0.0.1:8765'
 const DEFAULT_FAKE_TRANSCRIPT = 'open notepad'
 
 let mainWindow: BrowserWindow | null = null
+let showStartupWindow: (() => void) | null = null
 let tray: Tray | null = null
 let notchWindow: BrowserWindow | null = null
 let notchPresenter: NotchWindowPresenter | null = null
@@ -170,11 +219,19 @@ let providerKeyStore: ProviderKeyStore | null = null
 let languageModelService: LanguageModelService | null = null
 let agentMemoryService: AgentMemoryService | null = null
 let speechService: SpeechService | null = null
+let mediaDuck: MediaDuckController | null = null
+let nativePasteService: NativePasteService | null = null
+let promptInsertService: PromptInsertService | null = null
+let windowsActionExecutor: WindowsActionExecutor | null = null
+let latestTargetEditable: boolean | null = null
+let lastExternalWindow: WindowInfo | null = null
+let unsubscribeActiveWindowContext: (() => void) | null = null
 const selectionCapture = createNativeSelectionCapture()
 
 let settings: KestrelSettings = { ...DEFAULT_SETTINGS }
 let isQuitting = false
 let speechShutDown = false
+let mediaDuckQuitRestored = false
 let hotkeyRegistered = false
 let hotkeyError: string | null = null
 let handsFreeHotkeyRegistered = true
