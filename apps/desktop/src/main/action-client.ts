@@ -1,8 +1,27 @@
 import type { ActionResponse, ScreenAnswerResponse, ScreenAskInput } from '../shared/types'
 
+export interface ActTurnShot {
+  badge: number
+  appName?: string | null
+  windowTitle?: string | null
+  dataBase64: string
+  thumbDataUrl: string
+  voicedMsAtCapture?: number | null
+  capturedAtMs: number
+}
+
+export interface ActTurnImage {
+  imageBase64: string
+  mimeType: string
+  label?: string
+}
+
 export interface ActOptions {
   /** Text the user highlighted in another app when the turn started. */
   selectedText?: string | null
+  targetEditable?: boolean | null
+  turnShots?: readonly ActTurnShot[]
+  images?: readonly ActTurnImage[]
 }
 
 export interface ActionClient {
@@ -64,7 +83,21 @@ export class HttpActionClient implements ActionClient {
     if (typeof selectedText === 'string' && selectedText) {
       body['selectedText'] = selectedText
     }
-    return this.post<ActionResponse>('/act', body, this.actionOptions())
+    if (options?.targetEditable !== undefined) {
+      body['targetEditable'] = options.targetEditable
+    }
+    if (options?.turnShots !== undefined) {
+      body['turnShots'] = options.turnShots
+    }
+    if (options?.images !== undefined) {
+      body['images'] = options.images
+    }
+    const hasMedia = Boolean(options?.images?.length || options?.turnShots?.length)
+    return this.post<ActionResponse>(
+      '/act',
+      body,
+      this.actionOptions(hasMedia ? this.screenTimeoutMs : this.timeoutMs)
+    )
   }
 
   async confirm(
@@ -93,10 +126,10 @@ export class HttpActionClient implements ActionClient {
     )
   }
 
-  private actionOptions(): PostOptions {
+  private actionOptions(timeoutMs = this.timeoutMs): PostOptions {
     return {
-      timeoutMs: this.timeoutMs,
-      timeoutMessage: `Action request timed out after ${this.timeoutMs}ms`,
+      timeoutMs,
+      timeoutMessage: `Action request timed out after ${timeoutMs}ms`,
       failureMessage: (status, detail) =>
         `Action request failed (${status}): ${detail}`
     }
