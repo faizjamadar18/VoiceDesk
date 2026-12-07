@@ -7,7 +7,16 @@
  * Field names use camelCase; the Python side used snake_case.
  */
 
-import type { AgentContactEvidence } from '../../shared/types'
+import type {
+  ActionResponse,
+  AgentContactEvidence,
+  NativeActionToggles,
+  PromptShotSummary
+} from '../../shared/types'
+export type { PromptShotSummary } from '../../shared/types'
+import type { SchedulingToolRuntimeDeps } from '../scheduling/scheduling-tools'
+import type { TurnContext } from '../scheduling/timezone'
+import type { PromptInsertService, TurnShot } from './prompt-insert'
 
 export type JsonSchema = Record<string, unknown>
 
@@ -24,6 +33,32 @@ export interface ToolSpec {
 export interface ToolCall {
   name: string
   arguments: Record<string, unknown>
+}
+
+export class ToolGuardError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ToolGuardError'
+  }
+}
+
+export interface AssistantTurnImage {
+  imageBase64: string
+  mimeType: string
+  label?: string
+}
+
+export interface AssistantTurnContext {
+  turnId?: string
+  attempt?: number
+  targetEditable?: boolean | null
+  turnShots?: readonly TurnShot[]
+  images?: readonly AssistantTurnImage[]
+}
+
+export interface OpenAppOptions {
+  url?: string | null
+  browser?: string | null
 }
 
 export interface LlmReply {
@@ -46,6 +81,12 @@ export interface ToolOutcome {
   card?: Record<string, unknown> | null
   spokenResponse?: string | null
   contactEvidence?: AgentContactEvidence[]
+  data?: Record<string, unknown> | null
+  draftId?: string | null
+  promptId?: string | null
+  prompt?: string | null
+  shots?: PromptShotSummary[] | null
+  availableBadges?: number[] | null
 }
 
 export interface ToolPreparation {
@@ -57,8 +98,9 @@ export interface ToolPreparation {
 }
 
 export interface ActionExecutor {
-  openApp(app: string): void | Promise<void>
-  openUrl(url: string): void | Promise<void>
+  openApp(app: string, options?: OpenAppOptions): void | Promise<void>
+  openUrl(url: string, options?: { browser?: string | null }): void | Promise<void>
+  getCachedAppNames?(): string[]
 }
 
 export interface FileSearch {
@@ -105,7 +147,21 @@ export interface EmailReplyRequest {
   draft: string
 }
 
-export interface ToolContext {
+/** Minimal context required by native desktop tools (`open_app`, `edit_text`, `draft_reply`, `create_prompt`). */
+export interface NativeToolContext {
+  executor?: ActionExecutor
+  clock?: () => Date
+  now?: () => Date
+  dryRun?: boolean
+  transcript?: string
+  selectedText?: string | null
+  targetEditable?: boolean | null
+  toggles?: NativeActionToggles
+  promptInsert?: PromptInsertService
+  history?: unknown
+}
+
+export interface ToolContext extends NativeToolContext {
   executor: ActionExecutor
   clock: () => Date
   fileRoots: string[]
@@ -118,6 +174,10 @@ export interface ToolContext {
   selectedText?: string | null
   /** Writes an email reply body, or null when the model is unavailable. */
   composeEmailReply?: (input: EmailReplyRequest) => Promise<string | null>
+  /** Optional scheduling runtime dependencies for reminder & notification tools. */
+  scheduling?: SchedulingToolRuntimeDeps | null
+  /** Optional turn context for reconnect replay deduplication. */
+  turnContext?: TurnContext | null
 }
 
 export interface Tool {
@@ -171,6 +231,18 @@ export type Directive =
 export interface PlanContext {
   /** Text the user highlighted in another app when the turn started. */
   selectedText?: string | null
+  /** Optional `ACTIVE NOTIFICATION CARD:` section injected dynamically per turn. */
+  activeNotificationContext?: string | null
+  /** Whether the currently focused target is an editable text field. */
+  targetEditable?: boolean | null
+  /** Whether a staged prompt is still fresh within TTL. */
+  hasFreshStagedPrompt?: boolean
+  /** Current native action toggles (defaults to all enabled when omitted). */
+  toggles?: NativeActionToggles
+  /** Cached installed app names for open_app description enrichment. */
+  installedAppNames?: readonly string[]
+  /** Multimodal images attached to the turn when insertText is enabled. */
+  images?: readonly AssistantTurnImage[]
 }
 
 export interface Planner {
@@ -188,7 +260,9 @@ export interface LlmClient {
     transcript: string,
     specs: ToolSpec[],
     history?: ChatTurn[],
-    selectedText?: string | null
+    selectedText?: string | null,
+    activeNotificationContext?: string | null,
+    images?: readonly AssistantTurnImage[] | null
   ): Promise<LlmReply>
 }
 
@@ -201,21 +275,7 @@ export interface PendingRecord {
 }
 
 /**
- * Shape of the assistant action endpoint response, mirroring ActionResponse
- * in apps/desktop/src/shared/types.ts without importing shared code.
+ * Shape of the assistant action endpoint response, aliased to ActionResponse
+ * in apps/desktop/src/shared/types.ts (which carries Phase 2B draft/prompt fields).
  */
-export interface AssistantActionResponse {
-  status: 'ok' | 'unhandled' | 'error' | 'pending' | 'cancelled'
-  action: string
-  message: string
-  text?: string | null
-  dryRun?: boolean
-  risk?: string | null
-  requiresConfirmation?: boolean | null
-  planId?: string | null
-  results?: Array<Record<string, unknown>> | null
-  canUndo?: boolean | null
-  target?: string | null
-  card?: Record<string, unknown> | null
-  spokenResponse?: string | null
-}
+export type AssistantActionResponse = ActionResponse
