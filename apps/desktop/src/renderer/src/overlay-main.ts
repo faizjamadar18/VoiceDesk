@@ -252,19 +252,481 @@ function startAnimationLoop(): void {
   animationFrameId = window.requestAnimationFrame(animationLoop)
 }
 
+function cursorPathsForCapture(after: number, through: number): GesturePoint[][] {
+  const paths: GesturePoint[][] = []
+  for (const points of strokes) {
+    const path: GesturePoint[] = []
+    for (const p of points) {
+      if (p.t > through) break
+      if (p.t >= after) path.push(p)
+    }
+    if (path.length >= 2) paths.push(path)
+  }
+  return paths
+}
+
+function captureTrailStrength(pointTime: number, capturedAtMs: number): number {
+  const recent = Math.max(0, Math.min(1, 1 - (capturedAtMs - pointTime) / CAPTURE_TRAIL_MS))
+  return recent * recent * recent
+}
+
+function drawCursorPathsInto(
+  ctx: CanvasRenderingContext2D,
+  paths: readonly GesturePoint[][],
+  capturedAtMs: number,
+  scale: number,
+  ox: number,
+  oy: number,
+  coreW?: number
+): void {
+  interface Segment {
+    start: GesturePoint
+    control: GesturePoint
+    end: GesturePoint
+  }
+  const segments: Segment[] = []
+  const midpoint = (a: GesturePoint, b: GesturePoint): GesturePoint => ({
+    x: (a.x + b.x) / 2,
+    y: (a.y + b.y) / 2,
+    t: (a.t + b.t) / 2
+  })
+
+  function append(
+    start: GesturePoint,
+    control: GesturePoint,
+    end: GesturePoint,
+    depth: number
+  ): void {
+    if (end.t <= capturedAtMs - CAPTURE_TRAIL_MS) return
+    const length =
+      Math.hypot(control.x - start.x, control.y - start.y) +
+      Math.hypot(end.x - control.x, end.y - control.y)
+    if (!length) return
+    const chord = Math.hypot(end.x - start.x, end.y - start.y)
+    if (length > chord * 1.1 && depth < 6) {
+      const a = midpoint(start, control)
+      const b = midpoint(control, end)
+      const middle = midpoint(a, b)
+      append(start, a, middle, depth + 1)
+      append(middle, b, end, depth + 1)
+      return
+    }
+    segments.push({ start, control, end })
+  }
+
+  for (const pts of paths) {
+    if (pts.length < 2) continue
+    let start = pts[0]
+    for (let i = 1; i < pts.length; i += 1) {
+      const control = pts[i]
+      const end = i < pts.length - 1 ? midpoint(control, pts[i + 1]) : control
+      append(start, control, end, 0)
+      start = end
+    }
+  }
+  if (segments.length === 0) return
+
+  const width = coreW || 4
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const s of segments) {
+    for (const p of [s.start, s.control, s.end]) {
+      minX = Math.min(minX, p.x)
+      minY = Math.min(minY, p.y)
+      maxX = Math.max(maxX, p.x)
+      maxY = Math.max(maxY, p.y)
+    }
+  }
+
+  const pad = (width * scale) / 2 + 2
+  const left = Math.max(0, Math.floor((minX - ox) * scale - pad))
+  const top = Math.max(0, Math.floor((minY - oy) * scale - pad))
+  const right = Math.min(ctx.canvas.width, Math.ceil((maxX - ox) * scale + pad))
+  const bottom = Math.min(ctx.canvas.height, Math.ceil((maxY - oy) * scale + pad))
+  if (right <= left || bottom <= top) return
+
+  const layer = document.createElement('canvas')
+  layer.width = right - left
+  layer.height = bottom - top
+  const ink = layer.getContext('2d', { willReadFrequently: true })
+  if (!ink) return
+
+  ink.fillStyle = '#000'
+  ink.fillRect(0, 0, layer.width, layer.height)
+  ink.setTransform(scale, 0, 0, scale, -ox * scale - left, -oy * scale - top)
+  ink.globalCompositeOperation = 'lighten'
+  ink.lineCap = 'round'
+  ink.lineJoin = 'round'
+  ink.lineWidth = width
+
+  for (const s of segments) {
+    const gradient = ink.createLinearGradient(s.start.x, s.start.y, s.end.x, s.end.y)
+    for (let i = 0; i <= 4; i += 1) {
+      const k = i / 4
+      const level = Math.round(
+        255 * captureTrailStrength(s.start.t + (s.end.t - s.start.t) * k, capturedAtMs)
+      )
+      gradient.addColorStop(k, `rgb(${level},${level},${level})`)
+    }
+    ink.strokeStyle = gradient
+    ink.beginPath()
+    ink.moveTo(s.start.x, s.start.y)
+    ink.quadraticCurveTo(s.control.x, s.control.y, s.end.x, s.end.y)
+    ink.stroke()
+  }
+
+  const pixels = ink.getImageData(0, 0, layer.width, layer.height)
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    pixels.data[i + 3] = pixels.data[i]
+  }
+  ink.putImageData(pixels, 0, 0)
+  ink.setTransform(1, 0, 0, 1, 0, 0)
+  ink.globalCompositeOperation = 'source-in'
+  ink.fillStyle = `hsl(${HUE},100%,60%)`
+  ink.fillRect(0, 0, layer.width, layer.height)
+
+  ctx.save()
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.drawImage(layer, left, top)
+  ctx.restore()
+}
+
+function drawBadgeInto(ctx: CanvasRenderingContext2D, w: number, badge: number): void {
+  const r = Math.max(13, Math.min(44, Math.round(w * 0.03)))
+  const cx = Math.round(r * 0.9) + r
+  const cy = Math.round(r * 0.9) + r
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.35)'
+  ctx.shadowBlur = r * 0.6
+  ctx.fillStyle = `hsl(${HUE}, 100%, 60%)`
+  ctx.beginPath()
+  ctx.arc(cx, cy, r, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.shadowBlur = 0
+  ctx.fillStyle = '#fff'
+  ctx.font = `700 ${Math.round(r * 1.15)}px -apple-system, BlinkMacSystemFont, sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(String(badge), cx, cy + r * 0.06)
+  ctx.restore()
+}
+
+function drawGestureInkInto(
+  ctx: CanvasRenderingContext2D,
+  stroke: StoredGestureStroke,
+  scale: number,
+  ox: number,
+  oy: number,
+  coreW = 8,
+  glowW = 20,
+  hue = HUE
+): void {
+  let pts = stroke.pts
+  if (pts.length < 2) return
+
+  const closeLoop = stroke.closed && pts.length >= 3
+  let sealMode: 'open' | 'close' | 'bridge' = 'open'
+  let bridge: { c1x: number; c1y: number; c2x: number; c2y: number } | null = null
+
+  if (closeLoop) {
+    pts = pts.slice()
+    while (
+      pts.length > 3 &&
+      Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y) < 2
+    ) {
+      pts.pop()
+    }
+    const n = pts.length
+    const start = pts[0]
+    const end = pts[n - 1]
+    const gap = Math.hypot(start.x - end.x, start.y - end.y)
+    if (gap < 3) {
+      sealMode = 'close'
+    } else {
+      let i1 = n - 2
+      while (i1 > 0 && Math.hypot(end.x - pts[i1].x, end.y - pts[i1].y) < 3) i1 -= 1
+      let i2 = 1
+      while (i2 < n - 1 && Math.hypot(pts[i2].x - start.x, pts[i2].y - start.y) < 3) i2 += 1
+      const l1 = Math.hypot(end.x - pts[i1].x, end.y - pts[i1].y) || 1
+      const l2 = Math.hypot(pts[i2].x - start.x, pts[i2].y - start.y) || 1
+      const d1x = (end.x - pts[i1].x) / l1
+      const d1y = (end.y - pts[i1].y) / l1
+      const d2x = (pts[i2].x - start.x) / l2
+      const d2y = (pts[i2].y - start.y) / l2
+      const ahead = (d1x * (start.x - end.x) + d1y * (start.y - end.y)) / gap
+      if (ahead >= -0.5) {
+        sealMode = 'bridge'
+        const h = gap / 3
+        bridge = {
+          c1x: end.x + d1x * h,
+          c1y: end.y + d1y * h,
+          c2x: start.x - d2x * h,
+          c2y: start.y - d2y * h
+        }
+      }
+    }
+  }
+
+  ctx.setTransform(scale, 0, 0, scale, -ox * scale, -oy * scale)
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  const drawPath = (): void => {
+    ctx.beginPath()
+    ctx.moveTo(pts[0].x, pts[0].y)
+    for (let i = 1; i < pts.length - 1; i += 1) {
+      const mx = (pts[i].x + pts[i + 1].x) / 2
+      const my = (pts[i].y + pts[i + 1].y) / 2
+      ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my)
+    }
+    ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y)
+    if (sealMode === 'bridge' && bridge) {
+      ctx.bezierCurveTo(
+        bridge.c1x,
+        bridge.c1y,
+        bridge.c2x,
+        bridge.c2y,
+        pts[0].x,
+        pts[0].y
+      )
+      ctx.closePath()
+    } else if (sealMode === 'close') {
+      ctx.closePath()
+    }
+  }
+
+  ctx.strokeStyle = `hsl(${hue}, 100%, 60%)`
+  ctx.globalAlpha = 0.14
+  ctx.lineWidth = glowW
+  drawPath()
+  ctx.stroke()
+
+  ctx.globalAlpha = 0.55
+  ctx.lineWidth = coreW
+  drawPath()
+  ctx.stroke()
+
+  ctx.globalAlpha = 1
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+}
+
+function ensureRejectStyles(): void {
+  if (document.getElementById('gesture-reject-styles')) return
+  const style = document.createElement('style')
+  style.id = 'gesture-reject-styles'
+  style.textContent = `
+    .gesture-reject {
+      position: fixed;
+      z-index: 2147483646;
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.4s ease;
+    }
+    .gesture-reject-shake {
+      position: absolute;
+      inset: 0;
+      animation: gesture-reject-shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    }
+    .gesture-reject-shake canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .gesture-reject-cap {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 11px 5px 9px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, hsl(4, 92%, 62%), hsl(2, 86%, 52%));
+      box-shadow:
+        0 6px 18px rgba(0, 0, 0, 0.32),
+        0 1px 4px rgba(0, 0, 0, 0.25),
+        0 0 22px hsla(4, 100%, 58%, 0.32),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+        inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      color: #fff;
+      font: 700 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      animation: gesture-reject-cap-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    }
+    .gesture-reject-cap svg { display: block; }
+    @keyframes gesture-reject-shake {
+      0%, 100% { transform: translateX(0); }
+      12% { transform: translateX(-9px); }
+      28% { transform: translateX(8px); }
+      44% { transform: translateX(-6px); }
+      60% { transform: translateX(5px); }
+      76% { transform: translateX(-3px); }
+      90% { transform: translateX(2px); }
+    }
+    @keyframes gesture-reject-cap-in {
+      0% { opacity: 0; transform: translateY(5px) scale(0.7); }
+      64% { opacity: 1; transform: translateY(0) scale(1.06); }
+      100% { opacity: 1; transform: none; }
+    }
+  `
+  document.head.appendChild(style)
+}
+
+function clearRejectFeedback(): void {
+  if (rejectFadeTimer !== null) {
+    window.clearTimeout(rejectFadeTimer)
+    rejectFadeTimer = null
+  }
+  if (rejectRemoveTimer !== null) {
+    window.clearTimeout(rejectRemoveTimer)
+    rejectRemoveTimer = null
+  }
+  if (rejectWrap) {
+    rejectWrap.remove()
+    rejectWrap = null
+  }
+}
+
+function createRejectGlyphSvg(): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(ns, 'svg')
+  svg.setAttribute('width', '12')
+  svg.setAttribute('height', '12')
+  svg.setAttribute('viewBox', '0 0 16 16')
+  svg.setAttribute('fill', 'none')
+
+  const rect = document.createElementNS(ns, 'rect')
+  rect.setAttribute('x', '1.7')
+  rect.setAttribute('y', '2.7')
+  rect.setAttribute('width', '12.6')
+  rect.setAttribute('height', '10.6')
+  rect.setAttribute('rx', '2.4')
+  rect.setAttribute('stroke', 'currentColor')
+  rect.setAttribute('stroke-width', '1.5')
+
+  const circle = document.createElementNS(ns, 'circle')
+  circle.setAttribute('cx', '5.6')
+  circle.setAttribute('cy', '6.4')
+  circle.setAttribute('r', '1.25')
+  circle.setAttribute('fill', 'currentColor')
+
+  const path = document.createElementNS(ns, 'path')
+  path.setAttribute('d', 'M3.4 11.9l2.9-3.1 2.3 2.3 2.4-2.7 2.6 3.3')
+  path.setAttribute('stroke', 'currentColor')
+  path.setAttribute('stroke-width', '1.5')
+  path.setAttribute('stroke-linecap', 'round')
+  path.setAttribute('stroke-linejoin', 'round')
+
+  svg.appendChild(rect)
+  svg.appendChild(circle)
+  svg.appendChild(path)
+  return svg
+}
+
+function playLimitRejection(
+  stroke: StoredGestureStroke,
+  count: number,
+  max: number
+): void {
+  const pts = stroke.pts
+  if (pts.length < 2) return
+
+  ensureRejectStyles()
+  trailPoints = []
+  paintPointingTrail()
+  clearRejectFeedback()
+
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x
+    if (p.y < minY) minY = p.y
+    if (p.x > maxX) maxX = p.x
+    if (p.y > maxY) maxY = p.y
+  }
+
+  const pad = 26
+  const bx = minX - pad
+  const by = minY - pad
+  const bw = maxX - minX + pad * 2
+  const bh = maxY - minY + pad * 2
+
+  const wrap = document.createElement('div')
+  wrap.className = 'gesture-reject'
+  wrap.style.left = `${bx}px`
+  wrap.style.top = `${by}px`
+  wrap.style.width = `${bw}px`
+  wrap.style.height = `${bh}px`
+
+  const shake = document.createElement('div')
+  shake.className = 'gesture-reject-shake'
+  const c = document.createElement('canvas')
+  const cScale = Math.min(window.devicePixelRatio || 1, 2)
+  c.width = Math.max(1, Math.round(bw * cScale))
+  c.height = Math.max(1, Math.round(bh * cScale))
+  const cCtx = c.getContext('2d')
+  if (cCtx) {
+    drawGestureInkInto(cCtx, stroke, cScale, bx, by, 8, 20, REJECT_HUE)
+  }
+  shake.appendChild(c)
+  wrap.appendChild(shake)
+
+  const cap = document.createElement('div')
+  cap.className = 'gesture-reject-cap'
+  cap.appendChild(createRejectGlyphSvg())
+  const labelSpan = document.createElement('span')
+  labelSpan.textContent = `${count}/${max}`
+  cap.appendChild(labelSpan)
+  if (by < 48) {
+    cap.style.top = `${bh + 10}px`
+  } else {
+    cap.style.bottom = `${bh + 10}px`
+  }
+  wrap.appendChild(cap)
+  document.body.appendChild(wrap)
+
+  const capW = cap.offsetWidth || 56
+  const centered = bw / 2 - capW / 2
+  const clampedLeft = Math.min(Math.max(centered, 8 - bx), frameWidth - 8 - capW - bx)
+  cap.style.left = `${clampedLeft}px`
+
+  rejectWrap = wrap
+  rejectFadeTimer = window.setTimeout(() => {
+    wrap.style.opacity = '0'
+  }, 850)
+  rejectRemoveTimer = window.setTimeout(() => {
+    if (rejectWrap === wrap) {
+      rejectWrap.remove()
+      rejectWrap = null
+    } else {
+      wrap.remove()
+    }
+  }, 1250)
+}
 
 function handleStart(payload: ScreenOverlayStart): void {
   if (animationFrameId !== null) {
     window.cancelAnimationFrame(animationFrameId)
     animationFrameId = null
   }
-  recordedPoints = []
+  clearRejectFeedback()
+  strokes = []
+  currentStroke = null
   trailPoints = []
+  gestureStrokes.clear()
+  gestureRecognizer.reset()
+  gestureSeq = 0
   tagTravel = 0
   tagDone = false
   prevBox = null
 
   applySize(payload.width, payload.height)
+  gestureRecognizer.setGestures(Boolean(payload.gestures))
 
   if (tagElement) {
     tagElement.style.transition = ''
@@ -295,10 +757,64 @@ function handleStart(payload: ScreenOverlayStart): void {
 
 function handlePoint(point: ScreenOverlayPoint): void {
   const next = { x: point.x, y: point.y }
-  recordedPoints.push(next)
-  trailPoints.push({ x: next.x, y: next.y, t: performance.now() })
   moveTag(next.x, next.y)
+
+  if (pointerDown) {
+    currentStroke = null
+    return
+  }
+
+  const t = pathNow()
+  if (!currentStroke) {
+    hideTagImmediately()
+    currentStroke = [{ x: next.x, y: next.y, t }]
+    strokes.push(currentStroke)
+  } else {
+    const last = currentStroke[currentStroke.length - 1]
+    if (Math.abs(next.x - last.x) < 1 && Math.abs(next.y - last.y) < 1) {
+      return
+    }
+    currentStroke.push({ x: next.x, y: next.y, t })
+  }
+
+  trailPoints.push({ x: next.x, y: next.y, t: performance.now() })
   startAnimationLoop()
+
+  const detected = gestureRecognizer.feed(next.x, next.y, t)
+  if (detected) {
+    gestureSeq += 1
+    const seq = gestureSeq
+    const capturedAtMs = currentStroke[currentStroke.length - 1].t
+    gestureStrokes.set(seq, {
+      pts: detected.points,
+      closed: detected.kind === 'circle',
+      capturedAtMs
+    })
+    gestureStrokes.delete(seq - 8)
+    window.kestrelOverlay.sendGestureDetected({
+      seq,
+      kind: detected.kind,
+      centerX: detected.centerX,
+      centerY: detected.centerY,
+      minX: detected.minX,
+      minY: detected.minY,
+      width: detected.width,
+      height: detected.height,
+      capturedAtMs
+    })
+  }
+}
+
+function handleSetGestures(enabled: boolean): void {
+  gestureRecognizer.setGestures(Boolean(enabled))
+}
+
+function handleSetPointerDown(down: boolean): void {
+  pointerDown = Boolean(down)
+  gestureRecognizer.setPointerDown(pointerDown)
+  if (pointerDown) {
+    currentStroke = null
+  }
 }
 
 function handleFinish(): void {
