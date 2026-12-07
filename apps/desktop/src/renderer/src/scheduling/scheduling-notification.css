@@ -1,0 +1,286 @@
+html,
+body,
+#root {
+  background: transparent !important;
+  background-color: transparent !important;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+
+@keyframes voiceosNotifFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.voiceos-notification-root {
+  display: flex;
+  width: 100%;
+  height: 100vh;
+  justify-content: center;
+}
+
+.voiceos-notification-list {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+}
+
+.voiceos-notification-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px;
+  box-sizing: border-box;
+  height: 100%;
+}
+
+.voiceos-notification-text-col {
+  min-width: 0;
+  flex: 1;
+}
+
+.voiceos-notification-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.voiceos-notification-icon-fallback {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+.voiceos-notification-reminder-body {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 17px;
+  letter-spacing: -0.01em;
+}
+
+.voiceos-notification-overdue {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 17px;
+}
+
+.voiceos-notification-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 17px;
+  letter-spacing: -0.01em;
+}
+
+.voiceos-notification-context {
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.voiceos-notification-snippet {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.voiceos-notification-body {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 16.5px;
+}
+
+.voiceos-notification-actions {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.voiceos-notification-action {
+  height: 22px;
+  min-width: 52px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  font: 600 11px/22px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  letter-spacing: -0.01em;
+  cursor: default;
+  transition:
+    filter 120ms ease,
+    transform 120ms ease,
+    background 120ms ease;
+  white-space: nowrap;
+}
+
+.voiceos-notification-action:hover {
+  filter: brightness(1.1);
+}
+
+.voiceos-notification-action:active {
+  transform: scale(0.97);
+  filter: brightness(0.92);
+}
+
+.voiceos-notification-action--primary {
+  color: white;
+  background: #0A84FF;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 1px 4px rgba(0, 80, 180, 0.32);
+}
+
+.voiceos-notification-action--secondary {
+  /* Solid (no alpha): these float over text, which must not ghost
+     through the capsule. Tone = white 12% composited on the card. */
+  color: rgba(255, 255, 255, 0.92);
+  background: #3A3A40;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+
+[data-native-material="true"] .voiceos-notification-action--primary {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+[data-native-material="true"] .voiceos-notification-action--secondary {
+  color: rgba(24, 31, 39, 0.92);
+  background: rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.5);
+}
+
+.voiceos-notification-root[data-color-scheme="dark"]
+  [data-native-material="true"]
+  .voiceos-notification-action--secondary {
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(58, 58, 64, 0.72);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.18);
+}
+
+.voiceos-notification-close {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(120, 120, 128, 0.32);
+  color: rgba(255, 255, 255, 0.9);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
+  cursor: default;
+  z-index: 10;
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease,
+    background 120ms ease;
+}
+
+.voiceos-notification-close:hover {
+  background: rgba(120, 120, 128, 0.5);
+}
+
+.voiceos-notification-close:active {
+  background: rgba(120, 120, 128, 0.26);
+}
+
+[data-native-material="true"] > .voiceos-notification-close {
+  color: rgba(24, 31, 39, 0.82);
+  background: rgba(239, 244, 248, 0.72);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.68);
+}
+
+[data-native-material="true"] > .voiceos-notification-close:hover {
+  background: rgba(246, 249, 252, 0.86);
+}
+
+.voiceos-notification-root[data-color-scheme="dark"]
+  [data-native-material="true"]
+  > .voiceos-notification-close {
+  color: rgba(255, 255, 255, 0.9);
+  background: rgba(86, 86, 92, 0.76);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2);
+}
+
+.voiceos-notification-root[data-color-scheme="dark"]
+  [data-native-material="true"]
+  > .voiceos-notification-close:hover {
+  background: rgba(104, 104, 110, 0.86);
+}
+
+.voiceos-notification-more {
+  height: 22px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  font: 600 11px/22px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.62);
+  background: rgba(28, 28, 32, 0.99);
+  border: 0.5px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+[data-native-material="true"] .voiceos-notification-more {
+  color: rgba(24, 31, 39, 0.62);
+  background: rgba(255, 255, 255, 0.34);
+  border-color: rgba(255, 255, 255, 0.5);
+  box-shadow: none;
+}
+
+.voiceos-notification-root[data-color-scheme="dark"]
+  [data-native-material="true"]
+  .voiceos-notification-more {
+  color: rgba(255, 255, 255, 0.66);
+  background: rgba(44, 44, 48, 0.72);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-native-material="true"] .voiceos-notification-surface {
+    background: #E8EDF2 !important;
+    border-color: rgba(255, 255, 255, 0.72) !important;
+  }
+  .voiceos-notification-root[data-color-scheme="dark"]
+    [data-native-material="true"]
+    .voiceos-notification-surface {
+    background: #2C2C2E !important;
+    border-color: rgba(255, 255, 255, 0.2) !important;
+  }
+}
