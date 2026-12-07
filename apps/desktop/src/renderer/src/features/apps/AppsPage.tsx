@@ -160,6 +160,7 @@ export function AppsPage({
   const [actionPermissions, setActionPermissions] = useState<Record<string, boolean>>({})
   const actionPermissionsRef = useRef<Record<string, boolean>>({})
   const permissionSyncSeqRef = useRef(0)
+  const pendingKeySeqRef = useRef<Record<string, number>>({})
   const [selectedApp, setSelectedApp] = useState<AppItem | null>(null)
   const [setupOpen, setSetupOpen] = useState(false)
   const [pendingApp, setPendingApp] = useState<AppItem | null>(null)
@@ -216,6 +217,7 @@ export function AppsPage({
           return
         }
         permissionSyncSeqRef.current += 1
+        pendingKeySeqRef.current = {}
         const normalized = normalizeIntegrationActionPermissions(next.integrationActionPermissions)
         actionPermissionsRef.current = normalized
         setActionPermissions(normalized)
@@ -323,6 +325,7 @@ export function AppsPage({
     const previousValue = previous[key]
 
     const seq = ++permissionSyncSeqRef.current
+    pendingKeySeqRef.current[key] = seq
     const optimistic = normalizeIntegrationActionPermissions({
       ...previous,
       [key]: asksFirst
@@ -344,8 +347,8 @@ export function AppsPage({
           setActionPermissions(normalized)
         }
       } catch (err) {
-        setActionPermissions((current) => {
-          const reverted = { ...current }
+        if (pendingKeySeqRef.current[key] === seq) {
+          const reverted = { ...actionPermissionsRef.current }
           if (hadPrevious) {
             reverted[key] = previousValue
           } else {
@@ -353,8 +356,8 @@ export function AppsPage({
           }
           const normalized = normalizeIntegrationActionPermissions(reverted)
           actionPermissionsRef.current = normalized
-          return normalized
-        })
+          setActionPermissions(normalized)
+        }
         const message =
           err instanceof Error && err.message ? err.message : PERMISSION_UPDATE_FAILED_MESSAGE
         showToast(message, 'error', 4000)
