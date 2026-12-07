@@ -148,8 +148,7 @@ export function WritingStyleSection({
 
   const stylesDisabled = polishStyle === 'none'
   const presets = getPresetsForContext(activeContext)
-  const [isPinModalOpen, setIsPinModalOpen] = useState(false)
-  const [newAppName, setNewAppName] = useState('')
+  const [isPinMenuOpen, setIsPinMenuOpen] = useState(false)
 
   const userInitials =
     userName
@@ -159,12 +158,41 @@ export function WritingStyleSection({
       .join('')
       .slice(0, 2) || 'F'
 
-  const handleAddPin = (): void => {
-    const trimmed = newAppName.trim()
-    if (!trimmed) return
-    onPinApp?.(trimmed)
-    setNewAppName('')
-    setIsPinModalOpen(false)
+  const { availableUsedApps, availableInstalledApps } = useMemo(() => {
+    const pinnedKeys = new Set(
+      [...(allPinnedApps ?? []), ...pinnedApps].map((app) => app.toLowerCase())
+    )
+
+    const usedSeen = new Set<string>()
+    const nextUsedApps: string[] = []
+    for (const appName of usedApps) {
+      const key = appName.toLowerCase()
+      if (pinnedKeys.has(key) || usedSeen.has(key)) continue
+      usedSeen.add(key)
+      nextUsedApps.push(appName)
+    }
+
+    const installedSeen = new Set<string>()
+    const nextInstalledApps: InstalledAppInfo[] = []
+    for (const app of installedApps) {
+      const key = app.name.toLowerCase()
+      if (pinnedKeys.has(key) || usedSeen.has(key) || installedSeen.has(key)) continue
+      installedSeen.add(key)
+      nextInstalledApps.push(app)
+    }
+
+    return {
+      availableUsedApps: nextUsedApps,
+      availableInstalledApps: nextInstalledApps
+    }
+  }, [allPinnedApps, installedApps, pinnedApps, usedApps])
+
+  const handlePinMenuOpenChange = (nextOpen: boolean): void => {
+    if (stylesDisabled && nextOpen) return
+    setIsPinMenuOpen(nextOpen)
+    if (nextOpen) {
+      onOpenPinDropdown?.()
+    }
   }
 
   const bubbleColor = '#0b84fe'
@@ -250,9 +278,7 @@ export function WritingStyleSection({
           {/* Presets Grid */}
           <div
             className={`grid gap-3 items-stretch ${
-              presets.length === 4
-                ? 'dictation-style-grid--4cols grid-cols-1 @[500px]:grid-cols-2 @[800px]:grid-cols-4'
-                : 'dictation-style-grid--3cols grid-cols-1 @[600px]:grid-cols-3'
+              presets.length === 4 ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-3'
             }`}
           >
             {presets.map((preset) => {
