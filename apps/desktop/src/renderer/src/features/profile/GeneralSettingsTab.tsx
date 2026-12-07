@@ -32,6 +32,7 @@ import {
 } from './shortcut-keys'
 import {
   AISparkleIcon,
+  CheckIcon,
   CloseIcon,
   EyeOffIcon,
   HandIcon,
@@ -126,12 +127,114 @@ function resolveHotkeyList(list: unknown, fallback: unknown): string[] | null {
   return null
 }
 
+const MIC_MENU_SIDE_OFFSET = 8
+const MIC_MENU_COLLISION_PADDING = 12
+const MIC_MENU_MIN_WIDTH = 220
+const MIC_MENU_MAX_HEIGHT = 320
+
+function nodeContains(root: unknown, target: unknown): boolean {
+  if (!root || !target) return false
+  if (root === target) return true
+  const maybeNode = root as { contains?: (other: unknown) => boolean; childNodes?: unknown[] }
+  if (typeof maybeNode.contains === 'function') {
+    try {
+      return maybeNode.contains(target)
+    } catch {
+      // Fallback for minimal DOM mocks
+    }
+  }
+  if (Array.isArray(maybeNode.childNodes)) {
+    for (const child of maybeNode.childNodes) {
+      if (nodeContains(child, target)) return true
+    }
+  }
+  return false
+}
+
+function computeMicMenuPosition(
+  triggerEl: HTMLElement | null,
+  menuEl: HTMLElement | null,
+  optionCount: number
+): CSSProperties {
+  const fallbackRect = {
+    left: 0,
+    right: MIC_MENU_MIN_WIDTH,
+    top: 0,
+    bottom: 32,
+    width: MIC_MENU_MIN_WIDTH,
+    height: 32
+  }
+  const rect =
+    typeof triggerEl?.getBoundingClientRect === 'function'
+      ? triggerEl.getBoundingClientRect()
+      : fallbackRect
+  const viewportWidth =
+    typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth > 0
+      ? window.innerWidth
+      : 1024
+  const viewportHeight =
+    typeof window !== 'undefined' && typeof window.innerHeight === 'number' && window.innerHeight > 0
+      ? window.innerHeight
+      : 768
+
+  const spaceBelow = Math.max(
+    0,
+    viewportHeight - rect.bottom - MIC_MENU_SIDE_OFFSET - MIC_MENU_COLLISION_PADDING
+  )
+  const spaceAbove = Math.max(
+    0,
+    rect.top - MIC_MENU_SIDE_OFFSET - MIC_MENU_COLLISION_PADDING
+  )
+  const measuredHeight =
+    typeof menuEl?.scrollHeight === 'number' && menuEl.scrollHeight > 0
+      ? menuEl.scrollHeight
+      : typeof menuEl?.getBoundingClientRect === 'function'
+        ? menuEl.getBoundingClientRect().height
+        : 0
+  const estimatedHeight = Math.min(
+    MIC_MENU_MAX_HEIGHT,
+    measuredHeight > 0 ? measuredHeight : Math.max(1, optionCount) * 44 + 16
+  )
+  const flipAbove = spaceBelow < estimatedHeight && spaceAbove > spaceBelow
+  const availableHeight = Math.max(0, flipAbove ? spaceAbove : spaceBelow)
+  const maxRight = Math.max(
+    MIC_MENU_COLLISION_PADDING,
+    viewportWidth - MIC_MENU_MIN_WIDTH - MIC_MENU_COLLISION_PADDING
+  )
+  const right = Math.min(
+    maxRight,
+    Math.max(MIC_MENU_COLLISION_PADDING, viewportWidth - rect.right)
+  )
+
+  if (flipAbove) {
+    return {
+      position: 'fixed',
+      right,
+      bottom: Math.max(
+        MIC_MENU_COLLISION_PADDING,
+        viewportHeight - rect.top + MIC_MENU_SIDE_OFFSET
+      ),
+      maxHeight: `min(320px, ${availableHeight}px)`
+    }
+  }
+
+  return {
+    position: 'fixed',
+    right,
+    top: Math.max(MIC_MENU_COLLISION_PADDING, rect.bottom + MIC_MENU_SIDE_OFFSET),
+    maxHeight: `min(320px, ${availableHeight}px)`
+  }
+}
+
 export function GeneralSettingsTab({
   isDarkMode = true
 }: {
   isDarkMode?: boolean
 }): JSX.Element {
   const platform = useMemo(() => detectShortcutPlatform(), [])
+  const [runtimePlatform, setRuntimePlatform] = useState<DesktopPlatform>(() =>
+    detectShortcutPlatform()
+  )
 
   // Shortcut states
   const [dictationDoubleTapEnabled, setDictationDoubleTapEnabled] = useState(true)
