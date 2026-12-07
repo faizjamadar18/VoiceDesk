@@ -22,6 +22,10 @@ import {
 class FakePresenter implements NotchPresenter {
   shown = 0
   hidden = 0
+  collapsed = 0
+  restingStates: boolean[] = []
+  focusableStates: boolean[] = []
+  private restingIdle = false
   dismisses = 0
   speechStates: boolean[] = []
   startIds: number[] = []
