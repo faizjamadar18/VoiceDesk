@@ -1457,15 +1457,24 @@ function buildPlanner(
   clock: () => Date,
   recentContext: () => ChatTurn[],
   injectedClient?: LlmClient,
-  getMemoryContext?: () => AgentMemoryContext | null
+  getMemoryContext?: () => AgentMemoryContext | null,
+  isToolAvailable?: (toolName: string) => boolean,
+  getTimezone?: () => string,
+  getActiveNotificationContext?: () => string | null
 ): Planner {
   if (injected !== undefined) {
     return injected
   }
   if (injectedClient !== undefined || groqKeyPresent()) {
-    const client = injectedClient ?? resilientFromEnv({ getMemoryContext })
+    const client =
+      injectedClient ??
+      resilientFromEnv({
+        getMemoryContext,
+        getTimezone,
+        getActiveNotificationContext
+      })
     return new FallbackPlanner(
-      new GroqPlanner(registry, client, recentContext),
+      new GroqPlanner(registry, client, recentContext, isToolAvailable),
       new RulePlanner(clock)
     )
   }
@@ -1507,7 +1516,22 @@ async function prepareTool(
   if (typeof tool.prepare !== 'function') {
     return { arguments: { ...args } }
   }
-  return tool.prepare({ ...args }, context)
+  try {
+    return await tool.prepare({ ...args }, context)
+  } catch (error) {
+    if (error instanceof ToolGuardError) {
+      return {
+        arguments: { ...args },
+        outcome: {
+          status: 'error',
+          action: tool.spec.actionLabel || tool.spec.name,
+          message: error.message,
+          spokenResponse: error.message
+        }
+      }
+    }
+    throw error
+  }
 }
 
 async function runTool(
@@ -1523,6 +1547,14 @@ async function runTool(
   try {
     return await tool.run(args, context)
   } catch (error) {
+    if (error instanceof ToolGuardError) {
+      return {
+        status: 'error',
+        action: tool.spec.actionLabel || tool.spec.name,
+        message: error.message,
+        spokenResponse: error.message
+      }
+    }
     if (error instanceof AssistantHttpError) {
       throw error
     }
@@ -1549,7 +1581,7 @@ function outcomeResponse(
   outcome: ToolOutcome,
   dryRun: boolean,
   planId: string | null = null
-): ActionResponse {
+): AssistantActionResponse {
   return actionResponse({
     status: outcome.status as ActionResponse['status'],
     action: outcome.action,
@@ -1563,7 +1595,17 @@ function outcomeResponse(
     canUndo: outcome.canUndo || null,
     target: outcome.target ?? null,
     card: outcome.card ?? null,
-    spokenResponse: outcome.spokenResponse || outcome.message
+    spokenResponse:
+      outcome.spokenResponse === null
+        ? null
+        : outcome.spokenResponse || outcome.message,
+    ...(outcome.draftId !== undefined ? { draftId: outcome.draftId } : {}),
+    ...(outcome.promptId !== undefined ? { promptId: outcome.promptId } : {}),
+    ...(outcome.prompt !== undefined ? { prompt: outcome.prompt } : {}),
+    ...(outcome.shots !== undefined ? { shots: outcome.shots } : {}),
+    ...(outcome.availableBadges !== undefined
+      ? { availableBadges: outcome.availableBadges }
+      : {})
   })
 }
 
