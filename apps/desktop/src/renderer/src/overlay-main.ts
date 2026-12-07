@@ -199,12 +199,10 @@ function paintPointingTrail(): void {
 
     context.strokeStyle = grad
 
-    // Outer glow pass
     context.lineWidth = 20
     context.globalAlpha = 0.14
     context.stroke()
 
-    // Crisp core pass
     context.lineWidth = 8
     context.globalAlpha = 0.55
     context.stroke()
@@ -213,21 +211,18 @@ function paintPointingTrail(): void {
 
     prevBox = { minX, minY, maxX, maxY }
   } else {
-    // 1 point: glowing pulse circle (radius: 7)
     const p = trailPoints[0]
     const age = now - p.t
     const alpha = Math.max(0, 1 - age / TRAIL_LIFE_MS)
 
     context.save()
 
-    // Outer glow pass
     context.globalAlpha = 0.14 * alpha
     context.fillStyle = `hsl(${HUE}, 100%, 65%)`
     context.beginPath()
     context.arc(p.x, p.y, 14, 0, Math.PI * 2)
     context.fill()
 
-    // Crisp core pass
     context.globalAlpha = 0.55 * alpha
     context.beginPath()
     context.arc(p.x, p.y, 7, 0, Math.PI * 2)
