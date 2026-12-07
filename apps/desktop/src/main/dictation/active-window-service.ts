@@ -433,11 +433,16 @@ export class ActiveWindowService {
           if (appName) {
             this.appIconCache.set(appName, dataUrl)
           }
-          if (
+          if (aliasAppName && aliasAppName !== appName) {
+            this.appIconCache.set(aliasAppName, dataUrl)
+          }
+          const matchesLastWindow =
             this.lastActiveWindow &&
-            (!this.lastActiveWindow.icon ||
-              (appName && this.lastActiveWindow.appName === appName))
-          ) {
+            ((appName && this.lastActiveWindow.appName === appName) ||
+              (aliasAppName && this.lastActiveWindow.appName === aliasAppName) ||
+              (appName && this.lastActiveWindow.processName === appName) ||
+              (!appName && !aliasAppName && !this.lastActiveWindow.icon))
+          if (matchesLastWindow && this.lastActiveWindow) {
             this.lastActiveWindow = {
               ...this.lastActiveWindow,
               icon: dataUrl
@@ -504,19 +509,141 @@ export class ActiveWindowService {
     }
   }
 
+  /** List visible top-level windows via `active-window-listener.exe list-windows`. */
+  async listWindows(timeoutMs = LIST_WINDOWS_TIMEOUT_MS): Promise<RawActiveWindow[]> {
+    const binary = this.findBinaryFn()
+    if (!binary) {
+      this.lastListAvailable = false
+      return []
+    }
+
+    return new Promise((resolveResult) => {
+      this.execFileFn(
+        binary,
+        ['list-windows'],
+        { maxBuffer: 10 * 1024 * 1024, windowsHide: true, timeout: timeoutMs },
+        (err, stdout) => {
+          if (err) {
+            this.lastListAvailable = false
+            resolveResult([])
+            return
+          }
+          const text = typeof stdout === 'string' ? stdout.trim() : String(stdout ?? '').trim()
+          if (!text) {
+            this.lastListAvailable = true
+            resolveResult([])
+            return
+          }
+          try {
+            const parsed: unknown = JSON.parse(text)
+            if (!Array.isArray(parsed)) {
+              this.lastListAvailable = false
+              resolveResult([])
+              return
+            }
+            const out: RawActiveWindow[] = []
+            for (const item of parsed) {
+              const normalized = normalizeRawWindowEntry(item)
+              if (normalized) out.push(normalized)
+            }
+            this.lastListAvailable = true
+            resolveResult(out)
+          } catch {
+            this.lastListAvailable = false
+            resolveResult([])
+          }
+        }
+      )
+    })
+  }
+
+  private async loadListedWindows(timeoutMs = LIST_WINDOWS_TIMEOUT_MS): Promise<{
+    available: boolean
+    windows: RawActiveWindow[]
+  }> {
+    const now = this.nowFn()
+    if (this.windowListCache && now - this.windowListCache.atMs < LIST_WINDOWS_CACHE_MS) {
+      return {
+        available: this.windowListCache.available,
+        windows: this.windowListCache.windows
+      }
+    }
+
+    this.lastListAvailable = true
+    const windows = await this.listWindows(timeoutMs)
+    const entry = {
+      atMs: this.nowFn(),
+      available: this.lastListAvailable || windows.length > 0,
+      windows
+    }
+    this.windowListCache = entry
+    return { available: entry.available, windows: entry.windows }
+  }
+
+  /**
+   * Hit-test the topmost normal window at global DIP point `(xDip, yDip)`,
+   * filtering out `excludePid` / own PID / VoiceDesk windows.
+   */
+  async windowAtPoint(
+    xDip: number,
+    yDip: number,
+    excludePid?: number
+  ): Promise<WindowAtPointResult> {
+    const listed = await this.loadListedWindows()
+    if (!listed.available) {
+      return { found: false, reason: 'daemon-unavailable' }
+    }
+
+    const skipPid = excludePid ?? process.pid
+    for (const raw of listed.windows) {
+      const normalized = normalizeRawWindowEntry(raw)
+      if (!normalized || !normalized.position) continue
+
+      const pid = normalized.processId ?? normalized.pid
+      if (pid != null && pid === skipPid) continue
+      if (
+        normalized.appName &&
+        IGNORED_APPS.has(normalized.appName.trim().toLowerCase())
+      ) {
+        continue
+      }
+
+      const bounds = physicalRectToDip(normalized.position)
+      if (bounds.width < 1 || bounds.height < 1) continue
+
+      if (
+        xDip >= bounds.x &&
+        yDip >= bounds.y &&
+        xDip < bounds.x + bounds.width &&
+        yDip < bounds.y + bounds.height
+      ) {
+        return {
+          found: true,
+          ...(pid !== undefined ? { pid } : {}),
+          windowId: typeof normalized.windowId === 'number' ? normalized.windowId : 0,
+          appName: normalized.appName ?? 'Unknown',
+          title: normalized.title ?? '',
+          bounds
+        }
+      }
+    }
+
+    return { found: false, reason: 'no-window-at-point' }
+  }
+
   /** One-shot fallback query when monitor is not running */
   async queryActiveWindowOnce(timeoutMs = 500): Promise<WindowInfo | null> {
     if (this.lastActiveWindow) {
       return this.lastActiveWindow
     }
 
-    const binary = findActiveWindowListenerBinary()
+    const binary = this.findBinaryFn()
     if (!binary) {
       return this.lastActiveWindow
     }
 
     return new Promise((resolveResult) => {
-      execFile(
+      this.execFileFn(
         binary,
         { maxBuffer: 10 * 1024 * 1024, windowsHide: true, timeout: timeoutMs },
         (err, stdout) => {
