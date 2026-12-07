@@ -1134,7 +1134,10 @@ export function resilientForConfig(
       {
         fetch: config.fetch,
         clock: config.promptClock,
-        getMemoryContext
+        getMemoryContext,
+        getTimezone,
+        getActiveNotificationContext,
+        onLearnedTextOnly: config.onLearnedTextOnly
       }
     )
   }
@@ -1148,12 +1151,16 @@ export function resilientForConfig(
           model,
           fetch: config.fetch,
           clock: config.promptClock,
-          getMemoryContext
+          getMemoryContext,
+          getTimezone,
+          getActiveNotificationContext
         })
     ),
     {
       ...options,
-      getMemoryContext
+      getMemoryContext,
+      getTimezone,
+      getActiveNotificationContext
     }
   )
 }
@@ -1168,7 +1175,9 @@ export function resilientFromEnv(
       apiKey,
       baseUrl,
       model: process.env.KESTREL_GROQ_MODEL || DEFAULT_GROQ_MODEL,
-      getMemoryContext: options.getMemoryContext
+      getMemoryContext: options.getMemoryContext,
+      getTimezone: options.getTimezone,
+      getActiveNotificationContext: options.getActiveNotificationContext
     },
     options
   ) as ResilientLlmClient
