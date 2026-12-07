@@ -3,7 +3,10 @@ import type { AgentMemoryContext } from '../../shared/types'
 import {
   buildAssistantMemoryContextBlock,
   buildAssistantSystemPrompt,
+  DEFAULT_GROQ_MODEL,
+  GROQ_FALLBACK_MODELS,
   GroqClient,
+  modelChainFor,
   ProviderLlmClient,
   ResilientLlmClient,
   resilientForConfig
