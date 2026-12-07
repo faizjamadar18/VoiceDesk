@@ -161,9 +161,11 @@ export function DashboardApp(): JSX.Element {
   const fallbackUserName = user?.name || user?.email?.split('@')[0] || 'Faiz'
   const userName = profileFirstName || fallbackUserName
   const userEmail = user?.email || 'faiz@voicedesk.app'
-  const { isDarkMode, systemTheme } = useSystemTheme()
+  const { isDarkMode } = useSystemTheme()
   const greeting = getGreeting(new Date().getHours())
   const [activeTab, setActiveTab] = useState<TabId>('dashboard')
+  const [dashboardView, setDashboardView] = useState<DashboardView>('overview')
+  const dashboardScrollRef = useRef<HTMLDivElement>(null)
   const [agentVoiceId, setAgentVoiceId] = useState<string>(DEFAULT_AGENT_VOICE_ID)
   const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([])
   const { data: insightsData, isLoading: isInsightsLoading } = useInsightsData()
