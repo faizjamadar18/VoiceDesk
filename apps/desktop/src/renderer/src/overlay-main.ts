@@ -69,6 +69,18 @@ let tagLast: ScreenOverlayPoint | null = null
 let tagDone = false
 let prevBox: BoundingBox | null = null
 let animationFrameId: number | null = null
+let pointerDown = false
+let gestureSeq = 0
+let lastPathTime = 0
+let rejectWrap: HTMLDivElement | null = null
+let rejectFadeTimer: number | null = null
+let rejectRemoveTimer: number | null = null
+
+function pathNow(sampleTime?: number): number {
+  const candidate = sampleTime ?? performance.timeOrigin + performance.now()
+  lastPathTime = Math.max(candidate, lastPathTime + 0.001)
+  return lastPathTime
+}
 
 function applySize(width: number, height: number): void {
   const pixelRatio = window.devicePixelRatio || 1
@@ -80,6 +92,7 @@ function applySize(width: number, height: number): void {
   canvas.style.height = `${frameHeight}px`
   context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
   context.clearRect(0, 0, frameWidth, frameHeight)
+  gestureRecognizer.setMaxDiag(Math.hypot(frameWidth, frameHeight))
 }
 
 function placeTag(x: number, y: number): void {
