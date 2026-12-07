@@ -996,6 +996,11 @@ export class OverlayScreenService implements ScreenService {
       return
     }
 
+    if (this.pointerDown) {
+      this.options.overlay.point(relative)
+      return
+    }
+
     if (this.tracker.add(relative)) this.options.overlay.point(relative)
   }
 
@@ -1012,6 +1017,30 @@ export class OverlayScreenService implements ScreenService {
       this.options.overlay.hide()
     } catch (error) {
       console.error('[screen] could not hide the overlay', error)
+    }
+  }
+
+  private safeRevealOverlay(): void {
+    try {
+      this.options.overlay.reveal?.()
+    } catch (error) {
+      console.error('[screen] could not reveal the overlay', error)
+    }
+  }
+
+  private safeRejectGesture(payload: ScreenOverlayGestureReject): void {
+    try {
+      this.options.overlay.rejectGesture?.(payload)
+    } catch (error) {
+      console.error('[screen] could not reject the gesture', error)
+    }
+  }
+
+  private safeSetContentProtection(enabled: boolean): void {
+    try {
+      this.options.overlay.setContentProtection?.(enabled)
+    } catch {
+      // ignore content-protection cleanup errors
     }
   }
 }
