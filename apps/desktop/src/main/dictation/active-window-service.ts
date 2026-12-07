@@ -307,8 +307,71 @@ export class ActiveWindowService {
 
   private isOwnWindow(raw: RawActiveWindow): boolean {
     if (raw.processId != null && raw.processId === process.pid) return true
-    if (raw.appName && IGNORED_APPS.has(raw.appName.toLowerCase())) return true
+    if (raw.appName && IGNORED_APPS.has(raw.appName.trim().toLowerCase())) return true
     return false
+  }
+
+  private resolveWindowFromRaw(raw: RawActiveWindow): {
+    windowInfo: WindowInfo
+    cachedIcon: string | undefined
+    effectiveAppName: string | undefined
+  } {
+    const rawIcon = formatIconDataUrl(raw.iconBase64)
+    const hostname = getHostnameFromUrl(raw.url)
+    const effectiveAppName =
+      hostname ||
+      raw.appName ||
+      (raw.processPath ? basename(raw.processPath, '.exe') : undefined)
+
+    if (raw.appName) {
+      if (rawIcon) {
+        this.appIconCache.set(raw.appName, rawIcon)
+      } else if (!this.appIconCache.has(raw.appName)) {
+        this.appIconCache.set(raw.appName, null)
+      }
+    }
+
+    const cachedIcon =
+      (raw.appName ? this.appIconCache.get(raw.appName) : null) ??
+      rawIcon ??
+      (effectiveAppName ? this.appIconCache.get(effectiveAppName) : null) ??
+      undefined
+
+    if (effectiveAppName) {
+      if (raw.appName && effectiveAppName !== raw.appName) {
+        this.appNameAliases.set(effectiveAppName, raw.appName)
+      }
+      if (cachedIcon) {
+        this.appIconCache.set(effectiveAppName, cachedIcon)
+      }
+    }
+
+    const processId =
+      typeof raw.processId === 'number'
+        ? raw.processId
+        : typeof raw.pid === 'number'
+          ? raw.pid
+          : undefined
+    const windowClassName =
+      typeof raw.windowClassName === 'string' && raw.windowClassName.length > 0
+        ? raw.windowClassName
+        : undefined
+    const bundleId =
+      typeof raw.bundleId === 'string' && raw.bundleId.length > 0 ? raw.bundleId : null
+
+    const windowInfo: WindowInfo = {
+      appName: effectiveAppName,
+      processName:
+        raw.appName || (raw.processPath ? basename(raw.processPath) : undefined),
+      windowTitle: raw.title,
+      url: raw.url,
+      icon: cachedIcon,
+      ...(processId !== undefined ? { processId } : {}),
+      ...(windowClassName !== undefined ? { windowClassName } : {}),
+      bundleId
+    }
+
+    return { windowInfo, cachedIcon, effectiveAppName }
   }
 
   handleLine(line: string): void {
@@ -317,44 +380,20 @@ export class ActiveWindowService {
 
     try {
       const raw = JSON.parse(trimmed) as RawActiveWindow
-      const rawIcon = formatIconDataUrl(raw.iconBase64)
-
-      if (raw.appName) {
-        if (rawIcon) {
-          this.appIconCache.set(raw.appName, rawIcon)
-        } else if (!this.appIconCache.has(raw.appName)) {
-          this.appIconCache.set(raw.appName, null)
-        }
-      }
-
       if (this.isOwnWindow(raw)) {
+        const rawIcon = formatIconDataUrl(raw.iconBase64)
+        if (raw.appName && rawIcon) {
+          this.appIconCache.set(raw.appName, rawIcon)
+        }
         return
       }
 
-      const hostname = getHostnameFromUrl(raw.url)
-      const effectiveAppName =
-        hostname ||
-        raw.appName ||
-        (raw.processPath ? basename(raw.processPath, '.exe') : undefined)
-
-      const cachedIcon =
-        (raw.appName ? this.appIconCache.get(raw.appName) : null) ??
-        rawIcon ??
-        undefined
-
-      const windowInfo: WindowInfo = {
-        appName: effectiveAppName,
-        processName:
-          raw.appName || (raw.processPath ? basename(raw.processPath) : undefined),
-        windowTitle: raw.title,
-        url: raw.url,
-        icon: cachedIcon
-      }
+      const { windowInfo, cachedIcon, effectiveAppName } = this.resolveWindowFromRaw(raw)
 
       this.lastActiveWindow = windowInfo
 
       if (!cachedIcon && raw.processPath) {
-        void this.extractFileIconFallback(raw.appName, raw.processPath)
+        void this.extractFileIconFallback(raw.appName, raw.processPath, undefined, effectiveAppName)
       }
 
       for (const subscriber of this.subscribers) {
@@ -375,7 +414,8 @@ export class ActiveWindowService {
     getFileIconFn?: (
       path: string,
       options: { size: 'normal' }
-    ) => Promise<{ toDataURL: () => string }>
+    ) => Promise<{ toDataURL: () => string }>,
+    aliasAppName?: string
   ): Promise<string | null> {
     if (!processPath) return null
 
