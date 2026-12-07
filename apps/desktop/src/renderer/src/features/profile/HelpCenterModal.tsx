@@ -96,7 +96,7 @@ export function HelpCenterModal({ isOpen, onClose }: HelpCenterModalProps): JSX.
       <div
         className="relative z-[110] mx-4 flex min-h-0 w-full max-w-md flex-col overflow-hidden transition-all duration-300 ease-out"
         style={{
-          backgroundColor: isDarkMode ? 'var(--dark-modal-background)' : '#f3f3f3',
+          backgroundColor: isDarkMode ? 'var(--dark-modal-background)' : 'var(--vowen-panel)',
           border: isDarkMode ? '1px solid var(--dark-modal-border)' : '1px solid rgba(0, 0, 0, 0.08)',
           borderRadius: '20px',
           boxShadow: isDarkMode
@@ -162,7 +162,7 @@ export function HelpCenterModal({ isOpen, onClose }: HelpCenterModalProps): JSX.
                       ? 'bg-emerald-500/10 border border-emerald-500/20'
                       : 'bg-emerald-50 border border-emerald-200'
                     : isDarkMode
-                      ? 'bg-[var(--dark-modal-elevated)] hover:bg-[#222327] border border-[var(--dark-modal-control-border)] hover:border-[var(--dark-modal-control-hover-border)]'
+                      ? 'bg-[var(--dark-modal-elevated)] hover:bg-[var(--vowen-chip)] border border-[var(--dark-modal-control-border)] hover:border-[var(--dark-modal-control-hover-border)]'
                       : 'bg-white hover:bg-gray-50/80 border border-gray-100 hover:border-gray-200'
                 }`}
                 style={{ boxShadow: isDarkMode ? 'none' : '0 1px 3px rgba(0,0,0,0.04)' }}
@@ -265,7 +265,7 @@ export function HelpCenterModal({ isOpen, onClose }: HelpCenterModalProps): JSX.
               <div
                 className={`flex items-center justify-between p-4 rounded-xl transition-all duration-200 ${
                   isDarkMode
-                    ? 'bg-[var(--dark-modal-elevated)] hover:bg-[#222327] border border-[var(--dark-modal-control-border)] hover:border-[var(--dark-modal-control-hover-border)]'
+                    ? 'bg-[var(--dark-modal-elevated)] hover:bg-[var(--vowen-chip)] border border-[var(--dark-modal-control-border)] hover:border-[var(--dark-modal-control-hover-border)]'
                     : 'bg-white hover:bg-gray-50/80 border border-gray-100 hover:border-gray-200'
                 }`}
                 style={{ boxShadow: isDarkMode ? 'none' : '0 1px 3px rgba(0,0,0,0.04)' }}
@@ -311,7 +311,7 @@ export function HelpCenterModal({ isOpen, onClose }: HelpCenterModalProps): JSX.
               <div
                 className={`flex items-center justify-between p-4 rounded-xl transition-all duration-200 ${
                   isDarkMode
-                    ? 'bg-[var(--dark-modal-elevated)] hover:bg-[#222327] border border-[var(--dark-modal-control-border)] hover:border-[var(--dark-modal-control-hover-border)]'
+                    ? 'bg-[var(--dark-modal-elevated)] hover:bg-[var(--vowen-chip)] border border-[var(--dark-modal-control-border)] hover:border-[var(--dark-modal-control-hover-border)]'
                     : 'bg-white hover:bg-gray-50/80 border border-gray-100 hover:border-gray-200'
                 }`}
                 style={{ boxShadow: isDarkMode ? 'none' : '0 1px 3px rgba(0,0,0,0.04)' }}
