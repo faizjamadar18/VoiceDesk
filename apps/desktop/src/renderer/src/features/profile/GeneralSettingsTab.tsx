@@ -246,6 +246,11 @@ export function GeneralSettingsTab({
   const [triggerKeyModalMode, setTriggerKeyModalMode] = useState<ShortcutMode | null>(null)
   const [singleShortcutModal, setSingleShortcutModal] = useState<'hands-free' | null>(null)
 
+  // General options
+  const [launchAtLogin, setLaunchAtLogin] = useState(true)
+  const [startInBackground, setStartInBackground] = useState(false)
+  const [closeToTray, setCloseToTray] = useState(true)
+
   const applySettings = (next: Partial<KestrelSettings> | null | undefined): void => {
     if (!next) return
     const nextAgent = resolveHotkeyList(next.agentHotkeys, next.hotkey)
@@ -264,6 +269,57 @@ export function GeneralSettingsTab({
     }
     if (typeof next.agentDoubleTapEnabled === 'boolean') {
       setAgentDoubleTapEnabled(next.agentDoubleTapEnabled)
+    }
+    if (typeof next.launchAtLogin === 'boolean') {
+      setLaunchAtLogin(next.launchAtLogin)
+    }
+    if (typeof next.startInBackground === 'boolean') {
+      setStartInBackground(next.startInBackground)
+    }
+    if (typeof next.closeToTray === 'boolean') {
+      setCloseToTray(next.closeToTray)
+    }
+    if (typeof next.toggleSounds === 'boolean') {
+      setInteractionSounds(next.toggleSounds)
+    }
+    if (typeof next.muteWhenDictating === 'boolean') {
+      setMuteWhenDictating(next.muteWhenDictating)
+    }
+    if (typeof next.showBarAlways === 'boolean') {
+      setShowBarAlways(next.showBarAlways)
+    }
+    if (typeof next.hideSideNotchWhenMinimized === 'boolean') {
+      setHideSideNotchWhenMinimized(next.hideSideNotchWhenMinimized)
+    }
+    if (
+      typeof next.sideNotchHiddenUntil === 'number' &&
+      Number.isFinite(next.sideNotchHiddenUntil)
+    ) {
+      setSideNotchHiddenUntil(next.sideNotchHiddenUntil)
+    }
+    if (typeof next.hideTopNotch === 'boolean') {
+      setHideTopNotch(next.hideTopNotch)
+    }
+    if (typeof next.micDeviceId === 'string' && next.micDeviceId.trim().length > 0) {
+      setMicDeviceId(next.micDeviceId.trim())
+    }
+    if (typeof next.micSelected === 'string' && next.micSelected.trim().length > 0) {
+      setMicSelected(next.micSelected.trim())
+    }
+    if (
+      typeof next.preferredMicDeviceId === 'string' &&
+      next.preferredMicDeviceId.trim().length > 0
+    ) {
+      setPreferredMicDeviceId(next.preferredMicDeviceId.trim())
+    }
+    if (
+      typeof next.preferredMicSelected === 'string' &&
+      next.preferredMicSelected.trim().length > 0
+    ) {
+      setPreferredMicSelected(next.preferredMicSelected.trim())
+    }
+    if (typeof next.micExplicitlySet === 'boolean') {
+      setMicExplicitlySet(next.micExplicitlySet)
     }
   }
 
