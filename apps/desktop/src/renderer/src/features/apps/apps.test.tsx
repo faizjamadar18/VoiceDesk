@@ -450,6 +450,38 @@ describe('Apps catalog & SOON state', () => {
     await clickNode(connectBtn!)
     expect(onToggleConnect).toHaveBeenCalledWith('slack', true)
   })
+
+  it('wires Disconnect switch in AppDetailModal when app is connected', async () => {
+    const onToggleConnect = vi.fn()
+    const gmail = { ...INITIAL_APPS.find((entry) => entry.id === 'gmail')!, connected: true }
+
+    await act(async () => {
+      root.render(
+        createElement(AppDetailModal, {
+          app: gmail,
+          onClose: () => {},
+          onToggleConnect,
+          portal: false
+        })
+      )
+    })
+
+    const connectBtn = findNode(
+      container,
+      (n) => isTag(n, 'button') && hasClass(n, 'app-detail-connect-btn')
+    )
+    const disconnectSwitch = findNode(
+      container,
+      (n) => getAttr(n, 'role') === 'switch' && getAttr(n, 'aria-label') === 'Gmail: Disconnect'
+    )
+
+    expect(connectBtn).toBeNull()
+    expect(disconnectSwitch).not.toBeNull()
+    expect(getAttr(disconnectSwitch!, 'aria-checked')).toBe('true')
+
+    await clickNode(disconnectSwitch!)
+    expect(onToggleConnect).toHaveBeenCalledWith('gmail', false)
+  })
 })
 
 describe('AppsPage floating toasts', () => {
@@ -1160,5 +1192,46 @@ describe('AppsPage action permission persistence', () => {
     expect(getNodeText(findNode(toast!, (n) => hasClass(n, 'toast-message')))).toBe(
       'Could not save permission'
     )
+  })
+
+  it('rolls back existing false override on error and keeps pinned delete locked inside AppsPage modal', async () => {
+    const setIntegrationActionPermission = vi.fn(async () => {
+      throw new Error('Save failed')
+    })
+
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel = {
+      getIntegrationsStatus: vi.fn(async () => MOCK_STATUS),
+      onIntegrationsChanged: vi.fn(() => () => {}),
+      refreshIntegrations: vi.fn(async () => MOCK_STATUS),
+      getIntegrationActionPermissions: vi.fn(async () => ({
+        'gmail:send': false,
+        'googlecalendar:delete': false
+      })),
+      setIntegrationActionPermission,
+      onSettingsChanged: vi.fn(() => () => {})
+    }
+
+    const body = await renderPage()
+
+    await clickNode(findRowByAppName(container, 'Gmail'))
+    const gmailModal = findNode(body, (n) => getAttr(n, 'role') === 'dialog')!
+    expect(getNodeText(findActionPill(gmailModal, 'Send an email'))).toBe("Don't ask")
+
+    await clickNode(findActionPill(gmailModal, 'Send an email')!)
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(setIntegrationActionPermission).toHaveBeenCalledWith('gmail', 'send', true)
+    expect(getNodeText(findActionPill(gmailModal, 'Send an email'))).toBe("Don't ask")
+    await clickNode(findNode(gmailModal, (n) => hasClass(n, 'app-detail-close'))!)
+
+    await clickNode(findRowByAppName(container, 'Google Calendar'))
+    const calModal = findNode(body, (n) => getAttr(n, 'role') === 'dialog')!
+    const calDeletePill = findActionPill(calModal, 'Delete an event')!
+    expect(isDisabled(calDeletePill)).toBe(true)
+    expect(getNodeText(calDeletePill)).toBe('Ask permission')
+    await clickNode(calDeletePill)
+    expect(setIntegrationActionPermission).toHaveBeenCalledTimes(1)
   })
 })
