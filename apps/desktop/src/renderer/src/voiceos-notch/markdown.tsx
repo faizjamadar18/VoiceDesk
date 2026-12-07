@@ -590,20 +590,21 @@ function renderInline(
   INLINE_TOKEN_RE.lastIndex = 0;
   while ((match = INLINE_TOKEN_RE.exec(text)) !== null) {
     if (match.index > last) {
-      nodes.push(text.slice(last, match.index));
+      pushPlain(nodes, text.slice(last, match.index), index);
     }
     const token = match[0];
     const key = `${keyBase}-${index++}`;
     if (token.startsWith("`")) {
       nodes.push(
-        <code key={key} style={CODE_INLINE_STYLE}>
+        <code key={key} style={isPrompt ? undefined : CODE_INLINE_STYLE}>
           {token.slice(1, -1)}
         </code>
       );
     } else if (token.startsWith("**")) {
+      const inner = token.slice(2, -2);
       nodes.push(
-        <strong key={key} style={STRONG_STYLE}>
-          {token.slice(2, -2)}
+        <strong key={key} style={isPrompt ? undefined : STRONG_STYLE}>
+          {decorateShots ? decorateShotReferences(inner, key) : inner}
         </strong>
       );
     } else if (token.startsWith("[")) {
@@ -614,22 +615,26 @@ function renderInline(
         <a
           key={key}
           href={href}
-          style={LINK_STYLE}
+          tabIndex={isPrompt ? -1 : undefined}
+          style={isPrompt ? undefined : LINK_STYLE}
           onClick={(event) => event.preventDefault()}
         >
           {label}
         </a>
       );
     } else {
+      const inner = token.slice(1, -1);
       nodes.push(
-        <em key={key} style={EM_STYLE}>
-          {token.slice(1, -1)}
+        <em key={key} style={isPrompt ? undefined : EM_STYLE}>
+          {decorateShots ? decorateShotReferences(inner, key) : inner}
         </em>
       );
     }
     last = match.index + token.length;
   }
-  if (last < text.length) nodes.push(text.slice(last));
+  if (last < text.length) {
+    pushPlain(nodes, text.slice(last), index);
+  }
   return nodes;
 }
 
@@ -641,6 +646,7 @@ const OL_RE = /^\s*\d+[.)]\s+(.*)$/;
 const QUOTE_RE = /^\s*>\s?(.*)$/;
 const HR_RE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const FENCE_RE = /^\s*```(.*)$/;
+const TASK_ITEM_RE = /^\[([ xX])\](?:\s+(.*))?$/;
 
 function splitTableRow(line: string): string[] {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
