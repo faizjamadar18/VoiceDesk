@@ -707,9 +707,17 @@ export function VoiceOsMarkdown({
     const heading = HEADING_RE.exec(line);
     if (heading) {
       const level = heading[1].length;
-      const style =
-        level === 1 ? H1_STYLE : level === 2 ? H2_STYLE : H3_STYLE;
-      const content = renderInline(heading[2], nextKey());
+      const style = isPrompt
+        ? undefined
+        : level === 1
+          ? H1_STYLE
+          : level === 2
+            ? H2_STYLE
+            : H3_STYLE;
+      const content = renderInline(heading[2], nextKey(), {
+        isPrompt,
+        decorateShots: isPrompt && level <= 3
+      });
       if (level === 1) blocks.push(<h1 key={nextKey()} style={style}>{content}</h1>);
       else if (level === 2) blocks.push(<h2 key={nextKey()} style={style}>{content}</h2>);
       else if (level === 3) blocks.push(<h3 key={nextKey()} style={style}>{content}</h3>);
@@ -735,31 +743,38 @@ export function VoiceOsMarkdown({
         rows.push(splitTableRow(lines[i]));
         i++;
       }
-      blocks.push(
-        <div key={nextKey()} style={TABLE_WRAP_STYLE}>
-          <table style={TABLE_STYLE}>
-            <thead>
-              <tr>
-                {header.map((cell, ci) => (
-                  <th key={ci} style={TH_STYLE}>
-                    {renderInline(cell, `th-${ci}`)}
-                  </th>
+      const tableNode = (
+        <table key={isPrompt ? nextKey() : undefined} style={isPrompt ? undefined : TABLE_STYLE}>
+          <thead>
+            <tr>
+              {header.map((cell, ci) => (
+                <th key={ci} style={isPrompt ? undefined : TH_STYLE}>
+                  {renderInline(cell, `th-${ci}`, { isPrompt })}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, ri) => (
+              <tr key={ri}>
+                {row.map((cell, ci) => (
+                  <td key={ci} style={isPrompt ? undefined : TD_STYLE}>
+                    {renderInline(cell, `td-${ri}-${ci}`, { isPrompt })}
+                  </td>
                 ))}
               </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, ri) => (
-                <tr key={ri}>
-                  {row.map((cell, ci) => (
-                    <td key={ci} style={TD_STYLE}>
-                      {renderInline(cell, `td-${ri}-${ci}`)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </table>
+      );
+      blocks.push(
+        isPrompt ? (
+          tableNode
+        ) : (
+          <div key={nextKey()} style={TABLE_WRAP_STYLE}>
+            {tableNode}
+          </div>
+        )
       );
       continue;
     }
@@ -772,8 +787,8 @@ export function VoiceOsMarkdown({
         i++;
       }
       blocks.push(
-        <blockquote key={nextKey()} style={BLOCKQUOTE_STYLE}>
-          <VoiceOsMarkdown text={quote.join("\n")} />
+        <blockquote key={nextKey()} style={isPrompt ? undefined : BLOCKQUOTE_STYLE}>
+          <VoiceOsMarkdown text={quote.join("\n")} variant={variant} />
         </blockquote>
       );
       continue;
