@@ -1753,10 +1753,19 @@ export interface KestrelOverlayApi {
   onFinish: (callback: () => void) => () => void
   onCancel: (callback: () => void) => () => void
   onCompose: (callback: (payload: ScreenOverlayCompose) => void) => () => void
+  onSetGestures: (callback: (enabled: boolean) => void) => () => void
+  onSetPointerDown: (callback: (down: boolean) => void) => () => void
+  onCaptureGesture: (
+    callback: (payload: ScreenOverlayGestureCaptureRequest) => void
+  ) => () => void
+  onRejectGesture: (callback: (payload: ScreenOverlayGestureReject) => void) => () => void
   notifyReady: () => void
   acknowledgeFinish: () => void
   sendComposed: (image: ArrayBuffer) => void
   sendComposeError: (message: string) => void
+  sendGestureDetected: (payload: ScreenOverlayGestureDetected) => void
+  sendGestureCaptured: (payload: ScreenOverlayGestureCaptured) => void
+  sendGestureCaptureError: (seq: number, message: string) => void
 }
 
 export interface SaveSettingsResult {
@@ -1831,6 +1840,11 @@ export interface ActionResponse {
   target?: string | null
   card?: NotchCard | null
   spokenResponse?: string | null
+  draftId?: string | null
+  promptId?: string | null
+  prompt?: string | null
+  shots?: PromptShotSummary[] | null
+  availableBadges?: number[] | null
 }
 
 export interface ScreenAnswerResponse {
@@ -2119,6 +2133,219 @@ export interface LanguageModelActionResult {
 
 export type SettingsNavigationTab = 'speech-models' | 'language-models'
 
+export interface InstalledAppInfo {
+  name: string
+  icon: string
+}
+
+export interface ReminderRecurrenceRule {
+  type: 'daily' | 'weekdays' | 'weekly'
+  hour: number
+  minute: number
+  /** 0 = Sunday .. 6 = Saturday, used when `type === 'weekly'`. */
+  weekday?: number
+}
+
+export interface ReminderPayload {
+  message: string
+  recurrence: ReminderRecurrenceRule | null
+  url?: string | null
+}
+
+export type ScheduledItemKind = 'reminder' | 'action' | 'monitor' | 'reply_watch'
+
+export type ScheduledItemStatus =
+  | 'active'
+  | 'paused'
+  | 'completed'
+  | 'cancelled'
+  | 'executing'
+  | 'failed'
+  | 'missed'
+
+export type ScheduledItemRecord =
+  | {
+      id: string
+      userId: string
+      kind: 'reminder'
+      status: ScheduledItemStatus
+      title: string
+      payload: ReminderPayload
+      timezone: string
+      nextFireAtMs: number | null
+      createdAtMs: number
+      updatedAtMs: number
+    }
+  | {
+      id: string
+      userId: string
+      kind: Exclude<ScheduledItemKind, 'reminder'>
+      status: ScheduledItemStatus
+      title: string
+      payload: Record<string, unknown>
+      timezone: string
+      nextFireAtMs: number | null
+      createdAtMs: number
+      updatedAtMs: number
+    }
+
+export type ScheduledFireState =
+  | 'pending'
+  | 'executing'
+  | 'done'
+  | 'failed'
+  | 'missed'
+  | 'cancelled'
+  | 'unknown'
+
+export interface ScheduledFireRecord {
+  id: string
+  itemId: string
+  occurrenceKey: string
+  state: ScheduledFireState
+  attempts: number
+  lastError: string | null
+  createdAtMs: number
+  updatedAtMs: number
+}
+
+export type UserNotificationKind =
+  | 'reminder'
+  | 'action_result'
+  | 'monitor_email'
+  | 'reply_message'
+  | 'integration_suggestion'
+  | 'system'
+  | 'app_update'
+
+export interface NotificationAction {
+  id: string
+  label: string
+  title?: string
+}
+
+export interface NotificationEmailMeta {
+  from: string
+  subject: string
+  snippet: string
+  receivedAtMs: number
+  gmailMessageId: string
+  threadId: string | null
+  replyThreadTs?: string
+  source?: string
+  messageUrl?: string | null
+}
+
+export interface NotificationIntegrationMeta {
+  slug: string
+  name: string
+  logo?: string
+  acceptLabel?: string
+}
+
+export interface NotificationSourceAppMeta {
+  id: string
+  name: string
+  icon?: string
+}
+
+export interface NotificationMeta {
+  overdueMs?: number
+  url?: string | null
+  actionOk?: boolean
+  urgent?: boolean
+  email?: NotificationEmailMeta
+  integration?: NotificationIntegrationMeta
+  sourceApp?: NotificationSourceAppMeta
+  reminderActions?: {
+    serverId: string
+    actions: NotificationAction[]
+    data?: Record<string, unknown>
+  }
+  taskResult?: {
+    sessionId: string
+    [key: string]: unknown
+  }
+  [key: string]: unknown
+}
+
+export interface UserNotificationRecord {
+  id: string
+  userId: string
+  itemId: string | null
+  fireId: string | null
+  kind: UserNotificationKind
+  title: string
+  body: string
+  spokenText: string | null
+  meta: NotificationMeta | null
+  createdAtMs: number
+  spokenAtMs: number | null
+  presentedAtMs: number | null
+  presentAttempts: number
+  readAtMs: number | null
+}
+
+export interface NotificationPayload {
+  id: string
+  kind: UserNotificationKind
+  title: string
+  body: string
+  createdAtMs: number
+  readAtMs: number | null
+  overdueMs?: number
+  actionOk?: boolean
+  email?: NotificationEmailMeta
+  integration?: NotificationIntegrationMeta
+  canSnooze: boolean
+  sourceApp?: NotificationSourceAppMeta
+  actions?: NotificationAction[]
+  url?: string
+}
+
+export interface NotificationShowPayload {
+  notification: NotificationPayload
+  waiting: NotificationPayload[]
+  transition?: 'advance'
+  expanded?: boolean
+  nativeMaterialAttached?: boolean
+}
+
+export interface NotificationBacklogPayload {
+  waiting: NotificationPayload[]
+}
+
+export interface NotificationSpeechPayload {
+  notificationId: string
+  audioBase64: string
+  mimeType?: string
+}
+
+export type NotificationResultOutcome = 'done' | 'snooze' | 'opened' | 'dismissed'
+
+export interface NotificationResultPayload {
+  notificationId: string
+  outcome: NotificationResultOutcome
+  url?: string
+}
+
+export interface NotificationBoundsRect {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+export type ScheduledItemSummary = Pick<
+  ScheduledItemRecord,
+  'id' | 'kind' | 'title' | 'status' | 'nextFireAtMs' | 'timezone'
+>
+
+export interface SchedulingActionResult {
+  ok: boolean
+  error?: string
+}
+
 export interface KestrelApi {
   getState: () => Promise<KestrelRuntimeState>
   retryHotkey: () => Promise<KestrelRuntimeState>
@@ -2133,8 +2360,12 @@ export interface KestrelApi {
   closeWindow: () => void
   onState: (callback: (state: KestrelRuntimeState) => void) => () => void
   onSettingsChanged: (callback: (settings: KestrelSettings) => void) => () => void
+  notifyAudioDevicesChanged?: () => void
+  onForceAudioDeviceReload?: (callback: () => void) => () => void
   getSystemTheme?: () => Promise<EffectiveTheme>
   onSystemThemeChanged?: (callback: (theme: EffectiveTheme) => void) => () => void
+  getLoginItemSettings?: () => Promise<LoginItemSettingsState>
+  setLoginItemSettings?: (enabled: boolean) => Promise<void>
   getSystemPermissions?: () => Promise<SystemPermissionSnapshot>
   requestMicrophonePermission?: () => Promise<SystemPermissionRequestResult>
   requestAccessibilityPermission?: () => Promise<SystemPermissionRequestResult>
