@@ -57,22 +57,20 @@ export function ProfileDrawer({
       ref={popoverRef}
       role="menu"
       aria-label="Account options"
-      className="absolute bottom-full left-0 right-0 mb-2 z-[9999]"
+      className={`absolute z-[9999] ${
+        placement === 'below' ? 'top-full right-0 mt-2' : 'bottom-full left-0 right-0 mb-2'
+      }`}
       style={{
         // Collapsed sidebar is too narrow for a usable menu; let the popup
         // outgrow the trigger to the right in that case only.
-        minWidth: isCollapsed ? '192px' : undefined,
+        minWidth: placement === 'below' ? '220px' : isCollapsed ? '192px' : undefined,
         opacity: 1,
         transform: 'translateY(0) scale(1)',
         pointerEvents: 'auto',
         // Match the dashboard cards rather than the darker content canvas so
         // this reads as an elevated menu in both themes.
-        background: isDarkMode
-          ? 'var(--dark-dashboard-card-background)'
-          : 'linear-gradient(165deg, rgb(252, 252, 252), rgb(248, 248, 248))',
-        border: isDarkMode
-          ? '1px solid rgba(255, 255, 255, 0.08)'
-          : '1px solid rgba(255, 255, 255, 0.8)',
+        background: 'var(--vowen-card)',
+        border: '1px solid var(--vowen-line)',
         boxShadow: isDarkMode ? '0 4px 20px rgba(0, 0, 0, 0.5)' : '0 4px 20px rgba(0, 0, 0, 0.15)',
         borderRadius: '12px',
         padding: '4px',
