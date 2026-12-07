@@ -2,6 +2,10 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   KestrelOverlayApi,
   ScreenOverlayCompose,
+  ScreenOverlayGestureCaptureRequest,
+  ScreenOverlayGestureCaptured,
+  ScreenOverlayGestureDetected,
+  ScreenOverlayGestureReject,
   ScreenOverlayPoint,
   ScreenOverlayStart
 } from '../shared/types'
@@ -21,7 +25,14 @@ const OVERLAY_IPC: OverlayChannels = {
   compose: 'kestrel:screen-overlay-compose',
   composed: 'kestrel:screen-overlay-composed',
   composeError: 'kestrel:screen-overlay-compose-error',
-  ready: 'kestrel:screen-overlay-ready'
+  ready: 'kestrel:screen-overlay-ready',
+  setGestures: 'kestrel:screen-overlay-set-gestures',
+  setPointerDown: 'kestrel:screen-overlay-set-pointer-down',
+  gestureDetected: 'kestrel:screen-overlay-gesture-detected',
+  captureGesture: 'kestrel:screen-overlay-capture-gesture',
+  gestureCaptured: 'kestrel:screen-overlay-gesture-captured',
+  gestureCaptureError: 'kestrel:screen-overlay-gesture-capture-error',
+  rejectGesture: 'kestrel:screen-overlay-reject-gesture'
 }
 
 function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
@@ -44,10 +55,22 @@ const api: KestrelOverlayApi = {
   onFinish: (callback) => subscribeEvent(OVERLAY_IPC.finish, callback),
   onCancel: (callback) => subscribeEvent(OVERLAY_IPC.cancel, callback),
   onCompose: (callback) => subscribe<ScreenOverlayCompose>(OVERLAY_IPC.compose, callback),
+  onSetGestures: (callback) => subscribe<boolean>(OVERLAY_IPC.setGestures, callback),
+  onSetPointerDown: (callback) => subscribe<boolean>(OVERLAY_IPC.setPointerDown, callback),
+  onCaptureGesture: (callback) =>
+    subscribe<ScreenOverlayGestureCaptureRequest>(OVERLAY_IPC.captureGesture, callback),
+  onRejectGesture: (callback) =>
+    subscribe<ScreenOverlayGestureReject>(OVERLAY_IPC.rejectGesture, callback),
   notifyReady: () => ipcRenderer.send(OVERLAY_IPC.ready),
   acknowledgeFinish: () => ipcRenderer.send(OVERLAY_IPC.finishAck),
   sendComposed: (image) => ipcRenderer.send(OVERLAY_IPC.composed, image),
-  sendComposeError: (message) => ipcRenderer.send(OVERLAY_IPC.composeError, { message })
+  sendComposeError: (message) => ipcRenderer.send(OVERLAY_IPC.composeError, { message }),
+  sendGestureDetected: (payload: ScreenOverlayGestureDetected) =>
+    ipcRenderer.send(OVERLAY_IPC.gestureDetected, payload),
+  sendGestureCaptured: (payload: ScreenOverlayGestureCaptured) =>
+    ipcRenderer.send(OVERLAY_IPC.gestureCaptured, payload),
+  sendGestureCaptureError: (seq: number, message: string) =>
+    ipcRenderer.send(OVERLAY_IPC.gestureCaptureError, { seq, message })
 }
 
 contextBridge.exposeInMainWorld('kestrelOverlay', api)
