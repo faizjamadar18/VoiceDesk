@@ -910,4 +910,417 @@ describe('multi-shortcut wiring helpers', () => {
       applyIntegrationActionPermissionChange({}, 'gmail', 'send', 'no')
     ).toThrow(/invalid integration action permission/i)
   })
+
+  it('forwards launchAtLogin, startInBackground, closeToTray, and onboardingCompleted in buildNonProviderSettingsPatch only when supplied', () => {
+    const omitted = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS
+    })
+    expect('launchAtLogin' in omitted).toBe(false)
+    expect('startInBackground' in omitted).toBe(false)
+    expect('closeToTray' in omitted).toBe(false)
+    expect('onboardingCompleted' in omitted).toBe(false)
+
+    const patch = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      launchAtLogin: false,
+      startInBackground: true,
+      closeToTray: false,
+      onboardingCompleted: true
+    })
+    expect(patch.launchAtLogin).toBe(false)
+    expect(patch.startInBackground).toBe(true)
+    expect(patch.closeToTray).toBe(false)
+    expect(patch.onboardingCompleted).toBe(true)
+
+    const coerced = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      launchAtLogin: 'yes' as unknown as boolean,
+      startInBackground: 'yes' as unknown as boolean,
+      closeToTray: 0 as unknown as boolean,
+      onboardingCompleted: 1 as unknown as boolean
+    })
+    expect(coerced.launchAtLogin).toBe(true)
+    expect(coerced.startInBackground).toBe(false)
+    expect(coerced.closeToTray).toBe(true)
+    expect(coerced.onboardingCompleted).toBe(false)
+  })
+
+  it('forwards toggleSounds, muteWhenDictating, and mic fields in buildNonProviderSettingsPatch only when supplied', () => {
+    const omitted = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS
+    })
+    expect('toggleSounds' in omitted).toBe(false)
+    expect('muteWhenDictating' in omitted).toBe(false)
+    expect('micDeviceId' in omitted).toBe(false)
+    expect('micSelected' in omitted).toBe(false)
+    expect('preferredMicDeviceId' in omitted).toBe(false)
+    expect('preferredMicSelected' in omitted).toBe(false)
+    expect('micExplicitlySet' in omitted).toBe(false)
+
+    const patch = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      toggleSounds: false,
+      muteWhenDictating: false,
+      micDeviceId: '  usb-mic-1  ',
+      micSelected: '  Blue Yeti  ',
+      preferredMicDeviceId: '  usb-mic-2  ',
+      preferredMicSelected: '  Shure MV7  ',
+      micExplicitlySet: true
+    })
+    expect(patch.toggleSounds).toBe(false)
+    expect(patch.muteWhenDictating).toBe(false)
+    expect(patch.micDeviceId).toBe('usb-mic-1')
+    expect(patch.micSelected).toBe('Blue Yeti')
+    expect(patch.preferredMicDeviceId).toBe('usb-mic-2')
+    expect(patch.preferredMicSelected).toBe('Shure MV7')
+    expect(patch.micExplicitlySet).toBe(true)
+
+    const coerced = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      toggleSounds: 'yes' as unknown as boolean,
+      muteWhenDictating: 0 as unknown as boolean,
+      micDeviceId: '   ',
+      micSelected: 123 as unknown as string,
+      preferredMicDeviceId: '',
+      preferredMicSelected: '   ',
+      micExplicitlySet: 1 as unknown as boolean
+    })
+    expect(coerced.toggleSounds).toBe(true)
+    expect(coerced.muteWhenDictating).toBe(true)
+    expect(coerced.micDeviceId).toBe('default')
+    expect(coerced.micSelected).toBe('Auto select')
+    expect(coerced.preferredMicDeviceId).toBe('default')
+    expect(coerced.preferredMicSelected).toBe('Auto select')
+    expect(coerced.micExplicitlySet).toBe(false)
+  })
+
+  it('forwards and normalizes remindersEnabled in buildNonProviderSettingsPatch only when supplied', () => {
+    const omitted = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS
+    })
+    expect('remindersEnabled' in omitted).toBe(false)
+
+    const disabled = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      remindersEnabled: false
+    })
+    expect(disabled.remindersEnabled).toBe(false)
+
+    const enabled = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      remindersEnabled: true
+    })
+    expect(enabled.remindersEnabled).toBe(true)
+
+    const coerced = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      remindersEnabled: 'no' as unknown as boolean
+    })
+    expect(coerced.remindersEnabled).toBe(true)
+  })
+
+  it('forwards and normalizes VoiceOS visibility fields in buildNonProviderSettingsPatch only when supplied', () => {
+    const omitted = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS
+    })
+    expect('showBarAlways' in omitted).toBe(false)
+    expect('hideSideNotchWhenMinimized' in omitted).toBe(false)
+    expect('sideNotchHiddenUntil' in omitted).toBe(false)
+    expect('hideTopNotch' in omitted).toBe(false)
+
+    const enabled = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      showBarAlways: true,
+      hideSideNotchWhenMinimized: true,
+      sideNotchHiddenUntil: 1_800_000_600_000,
+      hideTopNotch: true
+    })
+    expect(enabled.showBarAlways).toBe(true)
+    expect(enabled.hideSideNotchWhenMinimized).toBe(true)
+    expect(enabled.sideNotchHiddenUntil).toBe(1_800_000_600_000)
+    expect(enabled.hideTopNotch).toBe(true)
+
+    const cleared = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      showBarAlways: false,
+      hideSideNotchWhenMinimized: false,
+      sideNotchHiddenUntil: 0,
+      hideTopNotch: false
+    })
+    expect(cleared.showBarAlways).toBe(false)
+    expect(cleared.hideSideNotchWhenMinimized).toBe(false)
+    expect(cleared.sideNotchHiddenUntil).toBe(0)
+    expect(cleared.hideTopNotch).toBe(false)
+
+    const coerced = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      showBarAlways: 'yes' as unknown as boolean,
+      hideSideNotchWhenMinimized: 1 as unknown as boolean,
+      sideNotchHiddenUntil: Number.NaN,
+      hideTopNotch: 'true' as unknown as boolean
+    })
+    expect(coerced.showBarAlways).toBe(false)
+    expect(coerced.hideSideNotchWhenMinimized).toBe(false)
+    expect(coerced.sideNotchHiddenUntil).toBe(0)
+    expect(coerced.hideTopNotch).toBe(false)
+
+    const negativeAndInf = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      sideNotchHiddenUntil: -42
+    })
+    expect(negativeAndInf.sideNotchHiddenUntil).toBe(0)
+
+    const inf = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      sideNotchHiddenUntil: Number.POSITIVE_INFINITY
+    })
+    expect(inf.sideNotchHiddenUntil).toBe(0)
+  })
+
+  it('forwards and normalizes nativeActionToggles in buildNonProviderSettingsPatch only when supplied', () => {
+    const omitted = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS
+    })
+    expect('nativeActionToggles' in omitted).toBe(false)
+
+    const patched = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      nativeActionToggles: {
+        editText: false,
+        reminders: false,
+        viewScreen: false
+      } as unknown as Record<string, boolean> as never
+    })
+    expect(patched.nativeActionToggles).toEqual({
+      insertText: false,
+      createPrompt: true,
+      editText: false,
+      openApp: true
+    })
+    expect('reminders' in (patched.nativeActionToggles as Record<string, unknown>)).toBe(false)
+  })
+})
+
+describe('native actions IPC helpers', () => {
+  it('exposes VoiceOS-compatible native action IPC channels', () => {
+    expect(IPC.nativeActionsList).toBe('native-actions:list')
+    expect(IPC.nativeActionsToggle).toBe('native-actions:toggle')
+    expect(IPC.openScreenRecordingSettings).toBe('open-screen-recording-settings')
+  })
+
+  it('lists wired native actions on win32, darwin, and unsupported platforms', async () => {
+    const winResult = await listNativeActions({
+      platform: 'win32',
+      getToggles: () => ({ insertText: false, createPrompt: true, editText: true, openApp: false }),
+      getScreenPermissionStatus: () => 'denied'
+    })
+    expect(winResult).toEqual({
+      success: true,
+      platformSupported: true,
+      actions: [
+        { id: 'insertText', enabled: false, available: true },
+        { id: 'createPrompt', enabled: true, available: true },
+        { id: 'editText', enabled: true, available: true },
+        { id: 'openApp', enabled: false, available: true }
+      ],
+      screenRecordingPermission: 'granted'
+    })
+
+    const macResult = await listNativeActions({
+      platform: 'darwin',
+      getToggles: () => ({ insertText: true, createPrompt: true, editText: true, openApp: true }),
+      getScreenPermissionStatus: () => 'denied'
+    })
+    expect(macResult).toEqual({
+      success: true,
+      platformSupported: true,
+      actions: [
+        { id: 'insertText', enabled: true, available: true },
+        { id: 'createPrompt', enabled: true, available: true },
+        { id: 'editText', enabled: true, available: true },
+        { id: 'openApp', enabled: true, available: true }
+      ],
+      screenRecordingPermission: 'denied'
+    })
+
+    const linuxResult = await listNativeActions({
+      platform: 'linux',
+      getToggles: () => ({ insertText: true, createPrompt: true, editText: true, openApp: true }),
+      getScreenPermissionStatus: () => 'denied'
+    })
+    expect(linuxResult).toEqual({
+      success: true,
+      platformSupported: false,
+      actions: [
+        { id: 'insertText', enabled: false, available: false },
+        { id: 'createPrompt', enabled: false, available: false },
+        { id: 'editText', enabled: false, available: false },
+        { id: 'openApp', enabled: false, available: false }
+      ],
+      screenRecordingPermission: 'granted'
+    })
+  })
+
+  it('rejects reminders and unknown action ids without persisting or broadcasting', async () => {
+    const saveToggles = vi.fn()
+    const broadcastSettings = vi.fn()
+
+    const remindersRes = await toggleNativeAction(
+      {
+        platform: 'win32',
+        getToggles: () => ({ insertText: true, createPrompt: true, editText: true, openApp: true }),
+        saveToggles,
+        broadcastSettings,
+        getScreenPermissionStatus: () => 'granted',
+        requestScreenPermission: vi.fn()
+      },
+      { id: 'reminders', enabled: false }
+    )
+    expect(remindersRes.success).toBe(false)
+    expect(remindersRes.error).toMatch(/reminders/i)
+    expect(saveToggles).not.toHaveBeenCalled()
+    expect(broadcastSettings).not.toHaveBeenCalled()
+
+    const unknownRes = await toggleNativeAction(
+      {
+        platform: 'win32',
+        getToggles: () => ({ insertText: true, createPrompt: true, editText: true, openApp: true }),
+        saveToggles,
+        broadcastSettings,
+        getScreenPermissionStatus: () => 'granted',
+        requestScreenPermission: vi.fn()
+      },
+      { id: 'controlPlayback', enabled: false }
+    )
+    expect(unknownRes.success).toBe(false)
+    expect(saveToggles).not.toHaveBeenCalled()
+  })
+
+  it('persists wired action toggles, broadcasts settingsChanged, and requests screen permission on darwin for insertText', async () => {
+    let stored = { insertText: false, createPrompt: true, editText: true, openApp: true }
+    const saveToggles = vi.fn((next) => {
+      stored = next
+      return { nativeActionToggles: next } as never
+    })
+    const broadcastSettings = vi.fn()
+    const requestScreenPermission = vi.fn(async () => ({
+      granted: false,
+      status: { microphone: 'granted', accessibility: 'granted', screen: 'denied' } as const
+    }))
+
+    const winEditRes = await toggleNativeAction(
+      {
+        platform: 'win32',
+        getToggles: () => stored,
+        saveToggles,
+        broadcastSettings,
+        getScreenPermissionStatus: () => 'granted',
+        requestScreenPermission
+      },
+      { id: 'editText', enabled: false }
+    )
+    expect(winEditRes).toEqual({
+      success: true,
+      actions: [
+        { id: 'insertText', enabled: false, available: true },
+        { id: 'createPrompt', enabled: true, available: true },
+        { id: 'editText', enabled: false, available: true },
+        { id: 'openApp', enabled: true, available: true }
+      ]
+    })
+    expect(saveToggles).toHaveBeenCalledWith({
+      insertText: false,
+      createPrompt: true,
+      editText: false,
+      openApp: true
+    })
+    expect(broadcastSettings).toHaveBeenCalledTimes(1)
+    expect(requestScreenPermission).not.toHaveBeenCalled()
+
+    // Enabling insertText on darwin requests screen permission when not granted
+    const macScreenRes = await toggleNativeAction(
+      {
+        platform: 'darwin',
+        getToggles: () => stored,
+        saveToggles,
+        broadcastSettings,
+        getScreenPermissionStatus: () => 'not-determined',
+        requestScreenPermission
+      },
+      { id: 'insertText', enabled: true }
+    )
+    expect(requestScreenPermission).toHaveBeenCalledTimes(1)
+    expect(macScreenRes).toEqual({
+      success: true,
+      actions: [
+        { id: 'insertText', enabled: true, available: true },
+        { id: 'createPrompt', enabled: true, available: true },
+        { id: 'editText', enabled: false, available: true },
+        { id: 'openApp', enabled: true, available: true }
+      ],
+      screenRecordingPermission: 'denied'
+    })
+  })
+
+  it('opens macOS screen recording settings only on darwin', async () => {
+    const requestScreenPermission = vi.fn(async () => ({
+      granted: true,
+      status: { microphone: 'granted', accessibility: 'granted', screen: 'granted' } as const
+    }))
+    const openExternal = vi.fn(async () => undefined)
+
+    await openScreenRecordingSettings({
+      platform: 'win32',
+      requestScreenPermission,
+      openExternal
+    })
+    expect(requestScreenPermission).not.toHaveBeenCalled()
+    expect(openExternal).not.toHaveBeenCalled()
+
+    await openScreenRecordingSettings({
+      platform: 'darwin',
+      requestScreenPermission,
+      openExternal
+    })
+    expect(requestScreenPermission).toHaveBeenCalledTimes(1)
+    expect(openExternal).toHaveBeenCalledWith(
+      'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
+    )
+  })
 })
