@@ -268,6 +268,13 @@ function setup(options: {
   dictation?: DictationSettings
   ensureSpeechReady?: () => boolean
   dictationCoordinator?: ConstructorParameters<typeof NotchController>[0]['dictationCoordinator']
+  dictationCapture?: ConstructorParameters<typeof NotchController>[0]['dictationCapture']
+  mediaDuck?: ConstructorParameters<typeof NotchController>[0]['mediaDuck']
+  restingEnabled?: boolean
+  getActionToggles?: () => NativeActionToggles
+  getTargetEditable?: () => boolean | null
+  onClearStagedPrompt?: () => void
+  onClearStagedDraft?: () => void
 } = {}) {
   const presenter = new FakePresenter()
   const transcriber = new FakeTranscriber()
