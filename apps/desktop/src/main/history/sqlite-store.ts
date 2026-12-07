@@ -4,7 +4,9 @@ import type { HistoryRecord, NewHistoryRecord } from '../../shared/types'
 import {
   countSessions,
   insertSession,
+  listAppIconsByName,
   listSessions,
+  listUsedAppNames,
   softDeleteSession,
   type SessionRecord
 } from '../db/sessions.repo'
@@ -76,6 +78,16 @@ export class SqliteHistoryStore {
   /** Soft-deletes one turn by id; true when a live row was hidden. */
   delete(id: string): boolean {
     return softDeleteSession(id, this.db)
+  }
+
+  /** Distinct non-empty app names from live sessions for the current user. */
+  listUsedApps(): string[] {
+    return listUsedAppNames(this.getUserId(), this.db)
+  }
+
+  /** Latest non-empty app icon per app name from live sessions for the current user. */
+  listAppIcons(): Record<string, string> {
+    return listAppIconsByName(this.getUserId(), this.db)
   }
 
   /** Gives history saved before login to that user; returns rows claimed. */
