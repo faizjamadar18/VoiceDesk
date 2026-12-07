@@ -10,6 +10,8 @@ export interface DeleteAccountDeps {
   userId: string
   /** The live AuthService instance; only sign-out is used here. */
   auth: Pick<AuthService, 'signOut'>
+  /** Optional cleanup hook run after backend confirms deletion and before local SQLite rows are deleted. */
+  beforeLocalDelete?: () => Promise<void> | void
   /** Test seam; production callers leave it unset. */
   db?: DatabaseSync
   apiBaseUrl?: string
@@ -44,6 +46,7 @@ export async function deleteAccount(deps: DeleteAccountDeps): Promise<DeleteAcco
   }
 
   try {
+    await deps.beforeLocalDelete?.()
     deleteLocalData(deps.userId, deps.db)
     await deps.auth.signOut()
   } catch {
