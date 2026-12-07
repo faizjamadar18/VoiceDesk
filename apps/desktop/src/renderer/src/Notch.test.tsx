@@ -127,8 +127,8 @@ function setupMockEnvironment(): void {
         roundRect: () => {}
       })
     }
-    if (!proto.focus) proto.focus = () => {}
-    if (!proto.blur) proto.blur = () => {}
+    proto.focus = vi.fn()
+    proto.blur = vi.fn()
     if (!proto.play) proto.play = () => Promise.resolve()
     if (!proto.pause) proto.pause = () => {}
     if (!proto.select) proto.select = () => {}
@@ -190,8 +190,26 @@ function setupMockEnvironment(): void {
   if (!win.Element) win.Element = globals.Element
   if (!win.HTMLElement) win.HTMLElement = globals.HTMLElement
   if (!win.Node) win.Node = globals.Node
-  if (!win.addEventListener) win.addEventListener = () => {}
-  if (!win.removeEventListener) win.removeEventListener = () => {}
+  win.addEventListener = (type: string, fn: (event: Record<string, unknown>) => void) => {
+    const bucket = windowListeners.get(type) ?? new Set()
+    bucket.add(fn)
+    windowListeners.set(type, bucket)
+  }
+  win.removeEventListener = (type: string, fn: (event: Record<string, unknown>) => void) => {
+    windowListeners.get(type)?.delete(fn)
+  }
+  const docMutable = doc as unknown as {
+    addEventListener?: (type: string, fn: (event: Record<string, unknown>) => void) => void
+    removeEventListener?: (type: string, fn: (event: Record<string, unknown>) => void) => void
+  }
+  docMutable.addEventListener = (type, fn) => {
+    const bucket = documentListeners.get(type) ?? new Set()
+    bucket.add(fn)
+    documentListeners.set(type, bucket)
+  }
+  docMutable.removeEventListener = (type, fn) => {
+    documentListeners.get(type)?.delete(fn)
+  }
   if (!win.matchMedia) {
     win.matchMedia = () => ({
       matches: false,
