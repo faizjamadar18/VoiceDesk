@@ -22,12 +22,14 @@ import {
   type Server,
   type ServerResponse
 } from 'node:http'
+import type { PromptInsertService, TurnShot } from './prompt-insert'
 import {
   AssistantHttpError,
   AssistantService,
   MAX_AUDIO_BYTES,
   isSupportedContentType
 } from './service'
+import type { AssistantTurnContext, AssistantTurnImage } from './types'
 
 export const CALLBACK_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -112,6 +114,10 @@ const UNSUPPORTED_CONTENT_TYPE =
 
 /** Longest selection the `/act` route accepts from the desktop. */
 const MAX_SELECTED_TEXT_CHARS = 100_000
+const MAX_ACT_TURN_SHOTS = 8
+const MAX_ACT_IMAGES = 16
+const BASE64_PATTERN =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
 
 export interface BindAddress {
   host: string
@@ -216,6 +222,157 @@ function boolTypeIssue(field: string, input: unknown): ValidationIssue {
 
 function invalid(issues: ValidationIssue[]): AssistantHttpError {
   return new AssistantHttpError(422, issues)
+}
+
+function badRequest(message: string): AssistantHttpError {
+  return new AssistantHttpError(400, message)
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function parseOptionalNullableString(
+  value: unknown,
+  field: string
+): string | null | undefined {
+  if (value === undefined) return undefined
+  if (value === null) return null
+  if (typeof value !== 'string') {
+    throw badRequest(`${field} must be a string or null.`)
+  }
+  return value
+}
+
+function decodeTurnShotBuffer(value: unknown, index: number): Buffer {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length % 4 !== 0 ||
+    !BASE64_PATTERN.test(value)
+  ) {
+    throw badRequest(`turnShots[${index}].dataBase64 must be valid non-empty base64.`)
+  }
+  const decoded = Buffer.from(value, 'base64')
+  if (decoded.length === 0) {
+    throw badRequest(`turnShots[${index}].dataBase64 must not decode to empty bytes.`)
+  }
+  return decoded
+}
+
+function parseTargetEditable(body: Record<string, unknown>): boolean | null | undefined {
+  if (!('targetEditable' in body) || body['targetEditable'] === undefined) {
+    return undefined
+  }
+  const value = body['targetEditable']
+  if (value !== null && typeof value !== 'boolean') {
+    throw badRequest('targetEditable must be a boolean or null.')
+  }
+  return value
+}
+
+function parseTurnShots(body: Record<string, unknown>): TurnShot[] | undefined {
+  if (!('turnShots' in body) || body['turnShots'] === undefined) {
+    return undefined
+  }
+  const raw = body['turnShots']
+  if (!Array.isArray(raw)) {
+    throw badRequest('turnShots must be an array.')
+  }
+  if (raw.length > MAX_ACT_TURN_SHOTS) {
+    throw badRequest(`turnShots must contain at most ${MAX_ACT_TURN_SHOTS} items.`)
+  }
+
+  return raw.map((entry, index) => {
+    if (!isPlainObject(entry)) {
+      throw badRequest(`turnShots[${index}] must be an object.`)
+    }
+    const badge = entry['badge']
+    if (typeof badge !== 'number' || !Number.isSafeInteger(badge) || badge < 1) {
+      throw badRequest(`turnShots[${index}].badge must be an integer >= 1.`)
+    }
+    const thumbDataUrl = entry['thumbDataUrl']
+    if (typeof thumbDataUrl !== 'string' || thumbDataUrl.trim().length === 0) {
+      throw badRequest(`turnShots[${index}].thumbDataUrl must be a non-empty string.`)
+    }
+    const capturedAtMs = entry['capturedAtMs']
+    if (
+      typeof capturedAtMs !== 'number' ||
+      !Number.isFinite(capturedAtMs) ||
+      capturedAtMs < 0
+    ) {
+      throw badRequest(`turnShots[${index}].capturedAtMs must be a non-negative number.`)
+    }
+    const appName = parseOptionalNullableString(
+      entry['appName'],
+      `turnShots[${index}].appName`
+    )
+    const windowTitle = parseOptionalNullableString(
+      entry['windowTitle'],
+      `turnShots[${index}].windowTitle`
+    )
+    const voicedRaw = entry['voicedMsAtCapture']
+    let voicedMsAtCapture: number | null | undefined
+    if (voicedRaw !== undefined) {
+      if (
+        voicedRaw !== null &&
+        (typeof voicedRaw !== 'number' || !Number.isFinite(voicedRaw) || voicedRaw < 0)
+      ) {
+        throw badRequest(
+          `turnShots[${index}].voicedMsAtCapture must be a non-negative number or null.`
+        )
+      }
+      voicedMsAtCapture = voicedRaw
+    }
+
+    return {
+      badge,
+      data: decodeTurnShotBuffer(entry['dataBase64'], index),
+      thumbDataUrl,
+      capturedAtMs,
+      ...(appName !== undefined ? { appName } : {}),
+      ...(windowTitle !== undefined ? { windowTitle } : {}),
+      ...(voicedMsAtCapture !== undefined ? { voicedMsAtCapture } : {})
+    }
+  })
+}
+
+function parseTurnImages(
+  body: Record<string, unknown>
+): AssistantTurnImage[] | undefined {
+  if (!('images' in body) || body['images'] === undefined) {
+    return undefined
+  }
+  const raw = body['images']
+  if (!Array.isArray(raw)) {
+    throw badRequest('images must be an array.')
+  }
+  if (raw.length > MAX_ACT_IMAGES) {
+    throw badRequest(`images must contain at most ${MAX_ACT_IMAGES} items.`)
+  }
+
+  return raw.map((entry, index) => {
+    if (!isPlainObject(entry)) {
+      throw badRequest(`images[${index}] must be an object.`)
+    }
+    const imageBase64 = entry['imageBase64']
+    if (typeof imageBase64 !== 'string' || imageBase64.trim().length === 0) {
+      throw badRequest(`images[${index}].imageBase64 must be a non-empty string.`)
+    }
+    const mimeType = entry['mimeType']
+    if (typeof mimeType !== 'string' || mimeType.trim().length === 0) {
+      throw badRequest(`images[${index}].mimeType must be a non-empty string.`)
+    }
+    const label = entry['label']
+    if (label !== undefined && typeof label !== 'string') {
+      throw badRequest(`images[${index}].label must be a string when provided.`)
+    }
+    return {
+      imageBase64,
+      mimeType,
+      ...(label !== undefined ? { label } : {})
+    }
+  })
 }
 
 interface FieldSpec {
