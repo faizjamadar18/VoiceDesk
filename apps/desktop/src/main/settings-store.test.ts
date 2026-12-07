@@ -1248,4 +1248,479 @@ describe('SettingsStore', () => {
       'gmail:draft': false
     })
   })
+
+  it('defaults, scopes, normalizes, and persists launchAtLogin, startInBackground, closeToTray, and onboardingCompleted', () => {
+    const { file } = setup()
+    const accountA = createStore(file, 'account-a')
+
+    expect(DEFAULT_SETTINGS.launchAtLogin).toBe(true)
+    expect(DEFAULT_SETTINGS.startInBackground).toBe(false)
+    expect(DEFAULT_SETTINGS.closeToTray).toBe(true)
+    expect(DEFAULT_SETTINGS.onboardingCompleted).toBe(false)
+
+    expect(accountA.load()).toMatchObject({
+      launchAtLogin: true,
+      startInBackground: false,
+      closeToTray: true,
+      onboardingCompleted: false
+    })
+
+    const saved = accountA.save({
+      launchAtLogin: false,
+      startInBackground: true,
+      closeToTray: false,
+      onboardingCompleted: true
+    })
+    expect(saved).toMatchObject({
+      launchAtLogin: false,
+      startInBackground: true,
+      closeToTray: false,
+      onboardingCompleted: true
+    })
+
+    // Unrelated partial save and explicit undefined properties preserve persisted values.
+    const preserved = accountA.save({
+      hotkey: 'Alt+F9',
+      launchAtLogin: undefined,
+      startInBackground: undefined,
+      closeToTray: undefined,
+      onboardingCompleted: undefined
+    })
+    expect(preserved).toMatchObject({
+      launchAtLogin: false,
+      startInBackground: true,
+      closeToTray: false,
+      onboardingCompleted: true
+    })
+
+    // launchAtLogin, startInBackground, closeToTray are device-scoped; onboardingCompleted is account-scoped.
+    const accountB = createStore(file, 'account-b')
+    expect(accountB.load()).toMatchObject({
+      launchAtLogin: false,
+      startInBackground: true,
+      closeToTray: false,
+      onboardingCompleted: false
+    })
+    expect(createStore(file, null).load()).toMatchObject({
+      launchAtLogin: false,
+      startInBackground: true,
+      closeToTray: false,
+      onboardingCompleted: false
+    })
+
+    // Corrupt values normalize cleanly to defaults.
+    const corruptSetup = setup()
+    writeFileSync(
+      corruptSetup.file,
+      JSON.stringify({
+        launchAtLogin: 'no',
+        startInBackground: 'yes',
+        closeToTray: 0,
+        onboardingCompleted: 1
+      }),
+      'utf8'
+    )
+    expect(createStore(corruptSetup.file).load()).toMatchObject({
+      launchAtLogin: true,
+      startInBackground: false,
+      closeToTray: true,
+      onboardingCompleted: false
+    })
+
+    // Legacy flat file assigns onboardingCompleted only to the first signed-in account.
+    const legacySetup = setup()
+    writeFileSync(
+      legacySetup.file,
+      JSON.stringify({
+        launchAtLogin: false,
+        startInBackground: true,
+        closeToTray: false,
+        onboardingCompleted: true
+      }),
+      'utf8'
+    )
+    expect(createStore(legacySetup.file, 'account-a').load()).toMatchObject({
+      launchAtLogin: false,
+      startInBackground: true,
+      closeToTray: false,
+      onboardingCompleted: true
+    })
+    expect(createStore(legacySetup.file, 'account-b').load()).toMatchObject({
+      launchAtLogin: false,
+      startInBackground: true,
+      closeToTray: false,
+      onboardingCompleted: false
+    })
+  })
+
+  it('defaults, device-scopes, normalizes, and preserves toggleSounds, muteWhenDictating, and mic settings', () => {
+    const { file } = setup()
+    const accountA = createStore(file, 'account-a')
+
+    expect(DEFAULT_SETTINGS.toggleSounds).toBe(true)
+    expect(DEFAULT_SETTINGS.muteWhenDictating).toBe(true)
+    expect(DEFAULT_SETTINGS.micDeviceId).toBe('default')
+    expect(DEFAULT_SETTINGS.micSelected).toBe('Auto select')
+    expect(DEFAULT_SETTINGS.preferredMicDeviceId).toBe('default')
+    expect(DEFAULT_SETTINGS.preferredMicSelected).toBe('Auto select')
+    expect(DEFAULT_SETTINGS.micExplicitlySet).toBe(false)
+
+    expect(accountA.load()).toMatchObject({
+      toggleSounds: true,
+      muteWhenDictating: true,
+      micDeviceId: 'default',
+      micSelected: 'Auto select',
+      preferredMicDeviceId: 'default',
+      preferredMicSelected: 'Auto select',
+      micExplicitlySet: false
+    })
+
+    const saved = accountA.save({
+      toggleSounds: false,
+      muteWhenDictating: false,
+      micDeviceId: '  usb-mic-1  ',
+      micSelected: '  Blue Yeti  ',
+      preferredMicDeviceId: '  usb-mic-1  ',
+      preferredMicSelected: '  Blue Yeti  ',
+      micExplicitlySet: true
+    })
+    expect(saved).toMatchObject({
+      toggleSounds: false,
+      muteWhenDictating: false,
+      micDeviceId: 'usb-mic-1',
+      micSelected: 'Blue Yeti',
+      preferredMicDeviceId: 'usb-mic-1',
+      preferredMicSelected: 'Blue Yeti',
+      micExplicitlySet: true
+    })
+
+    // Unrelated save and explicit undefined properties preserve existing values.
+    const preserved = accountA.save({
+      hotkey: 'Alt+F9',
+      toggleSounds: undefined,
+      muteWhenDictating: undefined,
+      micDeviceId: undefined,
+      micSelected: undefined,
+      preferredMicDeviceId: undefined,
+      preferredMicSelected: undefined,
+      micExplicitlySet: undefined
+    })
+    expect(preserved).toMatchObject({
+      toggleSounds: false,
+      muteWhenDictating: false,
+      micDeviceId: 'usb-mic-1',
+      micSelected: 'Blue Yeti',
+      preferredMicDeviceId: 'usb-mic-1',
+      preferredMicSelected: 'Blue Yeti',
+      micExplicitlySet: true
+    })
+
+    // Fallback to Auto select preserves preferredMicDeviceId and preferredMicSelected.
+    const fallbackSaved = accountA.save({
+      micDeviceId: 'default',
+      micSelected: 'Auto select'
+    })
+    expect(fallbackSaved).toMatchObject({
+      micDeviceId: 'default',
+      micSelected: 'Auto select',
+      preferredMicDeviceId: 'usb-mic-1',
+      preferredMicSelected: 'Blue Yeti',
+      micExplicitlySet: true
+    })
+
+    // Device-scoped: shared across accounts and signed-out state.
+    const accountB = createStore(file, 'account-b')
+    expect(accountB.load()).toMatchObject({
+      toggleSounds: false,
+      muteWhenDictating: false,
+      micDeviceId: 'default',
+      micSelected: 'Auto select',
+      preferredMicDeviceId: 'usb-mic-1',
+      preferredMicSelected: 'Blue Yeti',
+      micExplicitlySet: true
+    })
+    expect(createStore(file, null).load()).toMatchObject({
+      toggleSounds: false,
+      muteWhenDictating: false,
+      micDeviceId: 'default',
+      micSelected: 'Auto select',
+      preferredMicDeviceId: 'usb-mic-1',
+      preferredMicSelected: 'Blue Yeti',
+      micExplicitlySet: true
+    })
+
+    // Corrupt values normalize cleanly to defaults.
+    const corruptSetup = setup()
+    writeFileSync(
+      corruptSetup.file,
+      JSON.stringify({
+        toggleSounds: 'no',
+        muteWhenDictating: 0,
+        micDeviceId: '   ',
+        micSelected: 42,
+        preferredMicDeviceId: '',
+        preferredMicSelected: null,
+        micExplicitlySet: 'yes'
+      }),
+      'utf8'
+    )
+    expect(createStore(corruptSetup.file).load()).toMatchObject({
+      toggleSounds: true,
+      muteWhenDictating: true,
+      micDeviceId: 'default',
+      micSelected: 'Auto select',
+      preferredMicDeviceId: 'default',
+      preferredMicSelected: 'Auto select',
+      micExplicitlySet: false
+    })
+
+    // Legacy file with micDeviceId/micSelected but no preferred fields initializes preferred from mic.
+    const legacyMicSetup = setup()
+    writeFileSync(
+      legacyMicSetup.file,
+      JSON.stringify({
+        micDeviceId: '  built-in-mic  ',
+        micSelected: '  Built-in Mic  ',
+        onboardingCompleted: true
+      }),
+      'utf8'
+    )
+    expect(createStore(legacyMicSetup.file, 'account-a').load()).toMatchObject({
+      micDeviceId: 'built-in-mic',
+      micSelected: 'Built-in Mic',
+      preferredMicDeviceId: 'built-in-mic',
+      preferredMicSelected: 'Built-in Mic',
+      micExplicitlySet: false
+    })
+    expect(createStore(legacyMicSetup.file, 'account-b').load()).toMatchObject({
+      micDeviceId: 'built-in-mic',
+      micSelected: 'Built-in Mic',
+      preferredMicDeviceId: 'built-in-mic',
+      preferredMicSelected: 'Built-in Mic',
+      micExplicitlySet: false
+    })
+  })
+
+  it('defaults, account-scopes, normalizes, and persists remindersEnabled', () => {
+    const { file } = setup()
+    const accountA = createStore(file, 'account-a')
+
+    expect(DEFAULT_SETTINGS.remindersEnabled).toBe(true)
+    expect(accountA.load().remindersEnabled).toBe(true)
+
+    const disabled = accountA.save({ remindersEnabled: false })
+    expect(disabled.remindersEnabled).toBe(false)
+    expect(createStore(file, 'account-a').load().remindersEnabled).toBe(false)
+
+    // Unrelated save and explicit undefined preserve remindersEnabled
+    const preserved = accountA.save({ hotkey: 'Alt+F9', remindersEnabled: undefined })
+    expect(preserved.remindersEnabled).toBe(false)
+
+    // Account-scoped: other accounts and signed-out view stay on default (true)
+    expect(createStore(file, 'account-b').load().remindersEnabled).toBe(true)
+    expect(createStore(file, null).load().remindersEnabled).toBe(true)
+
+    // Non-boolean values on disk normalize to true (!== false)
+    const corruptSetup = setup()
+    writeFileSync(corruptSetup.file, JSON.stringify({ remindersEnabled: 'no' }), 'utf8')
+    expect(createStore(corruptSetup.file).load().remindersEnabled).toBe(true)
+
+    // Legacy flat file assigns remindersEnabled only to the first signed-in account
+    const legacySetup = setup()
+    writeFileSync(legacySetup.file, JSON.stringify({ remindersEnabled: false }), 'utf8')
+    expect(createStore(legacySetup.file, 'account-a').load().remindersEnabled).toBe(false)
+    expect(createStore(legacySetup.file, 'account-b').load().remindersEnabled).toBe(true)
+  })
+
+  it('defaults, device-scopes, normalizes, and persists VoiceOS visibility settings', () => {
+    const { file } = setup()
+    const accountA = createStore(file, 'account-a')
+
+    expect(DEFAULT_SETTINGS.showBarAlways).toBe(false)
+    expect(DEFAULT_SETTINGS.hideSideNotchWhenMinimized).toBe(false)
+    expect(DEFAULT_SETTINGS.sideNotchHiddenUntil).toBe(0)
+    expect(DEFAULT_SETTINGS.hideTopNotch).toBe(false)
+
+    expect(accountA.load()).toMatchObject({
+      showBarAlways: false,
+      hideSideNotchWhenMinimized: false,
+      sideNotchHiddenUntil: 0,
+      hideTopNotch: false
+    })
+
+    const hiddenUntil = 1_800_000_600_000
+    const saved = accountA.save({
+      showBarAlways: true,
+      hideSideNotchWhenMinimized: true,
+      sideNotchHiddenUntil: hiddenUntil,
+      hideTopNotch: true
+    })
+    expect(saved).toMatchObject({
+      showBarAlways: true,
+      hideSideNotchWhenMinimized: true,
+      sideNotchHiddenUntil: hiddenUntil,
+      hideTopNotch: true
+    })
+
+    // Unrelated partial save and explicit undefined properties preserve persisted values.
+    const preserved = accountA.save({
+      hotkey: 'Alt+F9',
+      showBarAlways: undefined,
+      hideSideNotchWhenMinimized: undefined,
+      sideNotchHiddenUntil: undefined,
+      hideTopNotch: undefined
+    })
+    expect(preserved).toMatchObject({
+      showBarAlways: true,
+      hideSideNotchWhenMinimized: true,
+      sideNotchHiddenUntil: hiddenUntil,
+      hideTopNotch: true
+    })
+
+    // Saving sideNotchHiddenUntil: 0 explicitly clears a temporary hide.
+    const cleared = accountA.save({ sideNotchHiddenUntil: 0 })
+    expect(cleared.sideNotchHiddenUntil).toBe(0)
+    expect(createStore(file, 'account-a').load().sideNotchHiddenUntil).toBe(0)
+
+    // Device-scoped: shared across accounts and signed-out state.
+    const nextHiddenUntil = 1_800_003_600_000
+    accountA.save({ sideNotchHiddenUntil: nextHiddenUntil })
+    expect(createStore(file, 'account-b').load()).toMatchObject({
+      showBarAlways: true,
+      hideSideNotchWhenMinimized: true,
+      sideNotchHiddenUntil: nextHiddenUntil,
+      hideTopNotch: true
+    })
+    expect(createStore(file, null).load()).toMatchObject({
+      showBarAlways: true,
+      hideSideNotchWhenMinimized: true,
+      sideNotchHiddenUntil: nextHiddenUntil,
+      hideTopNotch: true
+    })
+
+    // Corrupt / invalid values normalize cleanly to defaults.
+    const corruptSetup = setup()
+    writeFileSync(
+      corruptSetup.file,
+      JSON.stringify({
+        showBarAlways: 'yes',
+        hideSideNotchWhenMinimized: 1,
+        sideNotchHiddenUntil: -500,
+        hideTopNotch: 'true'
+      }),
+      'utf8'
+    )
+    expect(createStore(corruptSetup.file).load()).toMatchObject({
+      showBarAlways: false,
+      hideSideNotchWhenMinimized: false,
+      sideNotchHiddenUntil: 0,
+      hideTopNotch: false
+    })
+
+    const corruptStringSetup = setup()
+    writeFileSync(
+      corruptStringSetup.file,
+      JSON.stringify({ sideNotchHiddenUntil: 'not-a-number' }),
+      'utf8'
+    )
+    expect(createStore(corruptStringSetup.file).load().sideNotchHiddenUntil).toBe(0)
+
+    // Non-finite and negative values passed to save() normalize to 0.
+    const normStore = createStore(setup().file)
+    expect(normStore.save({ sideNotchHiddenUntil: Number.NaN }).sideNotchHiddenUntil).toBe(0)
+    expect(normStore.save({ sideNotchHiddenUntil: Number.POSITIVE_INFINITY }).sideNotchHiddenUntil).toBe(0)
+    expect(normStore.save({ sideNotchHiddenUntil: -12345 }).sideNotchHiddenUntil).toBe(0)
+  })
+
+  it('defaults, account-scopes, normalizes, ignores reminders, migrates viewScreen, and persists nativeActionToggles', () => {
+    const { file } = setup()
+    const accountA = createStore(file, 'account-a')
+
+    expect(DEFAULT_SETTINGS.nativeActionToggles).toEqual({
+      insertText: true,
+      createPrompt: true,
+      editText: true,
+      openApp: true
+    })
+
+    const initial = accountA.load()
+    expect(initial.nativeActionToggles).toEqual({
+      insertText: true,
+      createPrompt: true,
+      editText: true,
+      openApp: true
+    })
+
+    // Returned object is independent from DEFAULT_SETTINGS
+    initial.nativeActionToggles!.insertText = false
+    expect(DEFAULT_SETTINGS.nativeActionToggles?.insertText).toBe(true)
+
+    const saved = accountA.save({
+      nativeActionToggles: {
+        insertText: false,
+        createPrompt: true,
+        editText: false,
+        openApp: true
+      }
+    })
+    expect(saved.nativeActionToggles).toEqual({
+      insertText: false,
+      createPrompt: true,
+      editText: false,
+      openApp: true
+    })
+    expect(createStore(file, 'account-a').load().nativeActionToggles).toEqual({
+      insertText: false,
+      createPrompt: true,
+      editText: false,
+      openApp: true
+    })
+
+    // Unrelated save and explicit undefined preserve nativeActionToggles
+    const preserved = accountA.save({ hotkey: 'Alt+F9', nativeActionToggles: undefined })
+    expect(preserved.nativeActionToggles).toEqual({
+      insertText: false,
+      createPrompt: true,
+      editText: false,
+      openApp: true
+    })
+
+    // Account-scoped: other account and signed-out stay on defaults
+    expect(createStore(file, 'account-b').load().nativeActionToggles).toEqual({
+      insertText: true,
+      createPrompt: true,
+      editText: true,
+      openApp: true
+    })
+    expect(createStore(file, null).load().nativeActionToggles).toEqual({
+      insertText: true,
+      createPrompt: true,
+      editText: true,
+      openApp: true
+    })
+
+    // Partial/corrupt values normalize cleanly and strip reminders/legacy keys
+    const legacySetup = setup()
+    writeFileSync(
+      legacySetup.file,
+      JSON.stringify({
+        nativeActionToggles: {
+          openApp: false,
+          editText: 'invalid',
+          reminders: false,
+          viewScreen: false
+        }
+      }),
+      'utf8'
+    )
+    const migrated = createStore(legacySetup.file, 'account-a').load().nativeActionToggles
+    expect(migrated).toEqual({
+      insertText: false,
+      createPrompt: true,
+      editText: true,
+      openApp: false
+    })
+    expect('reminders' in (migrated as Record<string, unknown>)).toBe(false)
+    expect('viewScreen' in (migrated as Record<string, unknown>)).toBe(false)
+  })
 })
