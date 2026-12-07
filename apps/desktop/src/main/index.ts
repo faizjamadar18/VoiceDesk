@@ -791,12 +791,26 @@ function createMainWindow(options: { startHidden?: boolean } = {}): BrowserWindo
   })
 
   mainWindow = win
+  const presentStartupWindow = createStartupWindowPresenter(win, startHidden)
+  showStartupWindow = presentStartupWindow
+  throttleRendererWhenHidden(win)
 
   win.on('focus', broadcastState)
   win.on('blur', broadcastState)
+  win.once('ready-to-show', () => {
+    if (!startHidden) {
+      presentStartupWindow()
+    }
+  })
 
   win.on('close', (event) => {
-    if (!isQuitting) {
+    if (
+      shouldPreventMainWindowClose({
+        platform: process.platform,
+        isQuitting,
+        closeToTray: settings.closeToTray
+      })
+    ) {
       event.preventDefault()
       win.hide()
       broadcastState()
@@ -805,7 +819,13 @@ function createMainWindow(options: { startHidden?: boolean } = {}): BrowserWindo
 
   win.on('closed', () => {
     tabNavigator.clearPendingForWindow(win)
-    if (mainWindow === win) mainWindow = null
+    if (mainWindow === win) {
+      mainWindow = null
+      showStartupWindow = null
+    }
+    if (shouldQuitOnMainWindowClosed({ platform: process.platform }) && !isQuitting) {
+      app.quit()
+    }
   })
 
   win.webContents.setWindowOpenHandler((details) =>
@@ -813,6 +833,9 @@ function createMainWindow(options: { startHidden?: boolean } = {}): BrowserWindo
   )
   win.webContents.on('will-navigate', (event) => event.preventDefault())
   win.webContents.on('did-finish-load', () => {
+    if (!startHidden) {
+      presentStartupWindow()
+    }
     // A reload can drop an open shortcut recorder without running its cleanup.
     if (shortcutCaptureEnabled) setShortcutCapture(false)
     broadcastState()
@@ -837,8 +860,10 @@ function createTray(): void {
     const icon = nativeImage.createFromPath(resourcePath('tray.png'))
     tray = new Tray(icon)
     updateTray()
-    tray.on('click', showMainWindow)
-    tray.on('double-click', showMainWindow)
+    if (process.platform !== 'darwin') {
+      tray.on('click', openMainWindow)
+      tray.on('double-click', openMainWindow)
+    }
   } catch (error) {
     console.error('[tray] could not create tray icon', error)
   }
