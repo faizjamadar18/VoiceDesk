@@ -369,10 +369,30 @@ export class OverlayScreenService implements ScreenService {
   private readonly captureTimeoutMs: number
   private readonly composeTimeoutMs: number
   private readonly overlaySettleMs: number
+  private readonly shieldSettleMs: number
+  private readonly minShieldedFrameBytes: number
   private readonly sleep: (ms: number) => Promise<void>
+  private readonly now: () => number
+  private readonly canShieldCapture: () => boolean
+
   private active: ActiveHold | null = null
   private lockedDisplay: ScreenDisplay | null = null
   private pendingFinish: Promise<ScreenTurn> | null = null
+  private sessionId = 0
+  private finalizingSessionId: number | null = null
+  private pointerDown = false
+  private captureContextRevision = 0
+  private cachedCleanFrame: CachedCleanFrame | null = null
+  private gestureShots: GestureShot[] = []
+  private gestureRegions: RecordedGestureRegion[] = []
+  private lastGestureCaptureAtMs = 0
+  private gestureBusy = false
+  private inFlightGesture: Promise<GestureShot | null> | null = null
+  private speechStartedAtMs: number | null = null
+  private voicedMs = 0
+  private hasSpeechSamples = false
+  private lastAudioSampleAtMs = 0
+  private unsubscribeGesture: (() => void) | null = null
 
   constructor(options: OverlayScreenServiceOptions) {
     this.options = options
@@ -381,12 +401,27 @@ export class OverlayScreenService implements ScreenService {
     this.captureTimeoutMs = options.captureTimeoutMs ?? SCREEN_CAPTURE_TIMEOUT_MS
     this.composeTimeoutMs = options.composeTimeoutMs ?? OVERLAY_COMPOSE_TIMEOUT_MS
     this.overlaySettleMs = options.overlaySettleMs ?? OVERLAY_SETTLE_MS
+    this.shieldSettleMs = options.shieldSettleMs ?? SHIELD_SETTLE_MS
+    this.minShieldedFrameBytes =
+      options.minShieldedFrameBytes ?? DEFAULT_MIN_SHIELDED_FRAME_BYTES
     this.sleep =
       options.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+    this.now = options.now ?? (() => Date.now())
+    this.canShieldCapture = options.canShieldCapture ?? defaultCanShieldCapture
+
+    this.unsubscribeGesture =
+      this.options.overlay.onGestureDetected?.((gesture) => {
+        void this.handleGestureDetected(gesture)
+      }) ?? null
   }
 
   begin(): void {
     if (this.active) this.cancel()
+
+    const toggles = this.readActionToggles()
+    if (!toggles.insertText) {
+      return
+    }
 
     let display: ScreenDisplay
     try {
