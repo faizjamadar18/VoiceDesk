@@ -8,7 +8,10 @@ import type {
   NotchEmailReplyCard,
   NotchNotionCard,
   NotchPhase,
+  NotchScheduleCard,
   NotchSlackCard,
+  NotchStagedDraft,
+  NotchStagedPrompt,
   NotchWeatherCard
 } from '../../shared/types'
 
@@ -16,6 +19,7 @@ import type {
 const PAYLOAD_CARD_KINDS: ReadonlySet<string> = new Set([
   'weather',
   'email_list',
+  'schedule',
   'email_compose',
   'email_reply',
   'calendar_event',
@@ -25,7 +29,11 @@ const PAYLOAD_CARD_KINDS: ReadonlySet<string> = new Set([
 ])
 
 /** Kinds that show a result and ask for nothing. */
-const DISPLAY_CARD_KINDS: ReadonlySet<string> = new Set(['weather', 'email_list'])
+const DISPLAY_CARD_KINDS: ReadonlySet<string> = new Set([
+  'weather',
+  'email_list',
+  'schedule'
+])
 
 /** Kinds whose card is the surface for a write waiting on the user's choice. */
 const APPROVAL_CARD_KINDS: ReadonlySet<string> = new Set([
@@ -72,16 +80,29 @@ export interface NotchCardState {
   message: string | null
   /** The notch phase the state belongs to. */
   phase: NotchPhase
+  /** Staged composed prompt card, when active. */
+  stagedPrompt?: NotchStagedPrompt | null
+  /** Staged reply draft card, when active. */
+  stagedDraft?: NotchStagedDraft | null
 }
 
 /** What owns the notch body. Exactly one of these is ever current. */
-export type NotchCardSource = 'payload' | 'decision' | 'text' | 'none'
+export type NotchCardSource =
+  | 'staged_prompt'
+  | 'staged_draft'
+  | 'payload'
+  | 'decision'
+  | 'text'
+  | 'none'
 
 /** The one thing the notch body may show. */
 export interface NotchCardResolution {
   source: NotchCardSource
+  stagedPrompt: NotchStagedPrompt | null
+  stagedDraft: NotchStagedDraft | null
   weather: NotchWeatherCard | null
   emailList: NotchEmailListCard | null
+  scheduleCard: NotchScheduleCard | null
   emailCompose: NotchEmailComposeCard | null
   emailReply: NotchEmailReplyCard | null
   calendarEvent: NotchCalendarCard | null
@@ -101,8 +122,11 @@ export interface NotchCardResolution {
 function emptyResolution(): NotchCardResolution {
   return {
     source: 'none',
+    stagedPrompt: null,
+    stagedDraft: null,
     weather: null,
     emailList: null,
+    scheduleCard: null,
     emailCompose: null,
     emailReply: null,
     calendarEvent: null,
@@ -125,9 +149,11 @@ function emptyResolution(): NotchCardResolution {
  * supplied by the backend. This is the only place that decides what the body
  * shows, through a single ladder:
  *
- *   1. payload card      the backend's structured `card` event.
- *   2. pending decision  a write still waiting on the user.
- *   3. plain result text the message, when neither of the above is current.
+ *   1. staged prompt     staged create-prompt card (`stagedPrompt`).
+ *   2. staged draft      staged reply draft card (`stagedDraft`).
+ *   3. payload card      the backend's structured `card` event.
+ *   4. pending decision  a write still waiting on the user.
+ *   5. plain result text the message, when none of the above is current.
  *
  * A rung is only reached when every rung above it is empty, so a card and text
  * can never co-exist. Nothing here reads the confirmation sentence: the old
@@ -142,6 +168,27 @@ export function resolveNotchCards(state: NotchCardState): NotchCardResolution {
   // An error ends the turn: whatever was pending is cleared, and only the
   // error text is left to show.
   const isError = state.phase === 'error'
+  const canShowStaged = !isError && state.phase !== 'idle' && state.phase !== 'listening'
+
+  if (canShowStaged && state.stagedPrompt) {
+    return {
+      ...emptyResolution(),
+      source: 'staged_prompt',
+      stagedPrompt: state.stagedPrompt,
+      hasPreviewModel: true,
+      showsCard: true
+    }
+  }
+
+  if (canShowStaged && state.stagedDraft) {
+    return {
+      ...emptyResolution(),
+      source: 'staged_draft',
+      stagedDraft: state.stagedDraft,
+      hasPreviewModel: true,
+      showsCard: true
+    }
+  }
 
   if (!isError && isKnownPayloadCard(state.card)) {
     return payloadResolution(state.card as NotchCard, state.decision)
@@ -196,8 +243,11 @@ function payloadResolution(
   const kind = cardKind(card)
   return {
     source: 'payload',
+    stagedPrompt: null,
+    stagedDraft: null,
     weather: kind === 'weather' ? (card as NotchWeatherCard) : null,
     emailList: kind === 'email_list' ? (card as NotchEmailListCard) : null,
+    scheduleCard: kind === 'schedule' ? (card as NotchScheduleCard) : null,
     emailCompose: kind === 'email_compose' ? (card as NotchEmailComposeCard) : null,
     emailReply: kind === 'email_reply' ? (card as NotchEmailReplyCard) : null,
     calendarEvent: kind === 'calendar_event' ? (card as NotchCalendarCard) : null,
