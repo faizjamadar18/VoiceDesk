@@ -287,6 +287,33 @@ export function AgentPage({
           next = mapAgentMemoryToState(next, memory)
         }
 
+        if (isLiveUpdate && actionToggles !== undefined) {
+          next = {
+            ...next,
+            actions: applyWiredActionToggles(
+              next.actions,
+              actionToggles,
+              platformSupportedRef.current
+            )
+          }
+        } else if (
+          !isLiveUpdate &&
+          actionToggles !== undefined &&
+          (!hasNativeActionsList || nativeActionsFailed) &&
+          !nativeActionsHydrated &&
+          actionMutationSeqRef.current === hydrationActionSeq
+        ) {
+          nativeActionsHydrated = true
+          next = {
+            ...next,
+            actions: applyWiredActionToggles(
+              next.actions,
+              actionToggles,
+              platformSupportedRef.current
+            )
+          }
+        }
+
         return next
       })
     }
@@ -295,6 +322,29 @@ export function AgentPage({
       void Promise.resolve(kestrel.getSettings())
         .then((loaded) => applyMainSettings(loaded, false))
         .catch(() => undefined)
+    }
+
+    if (hasNativeActionsList) {
+      void refreshNativeActions({ expectedSeq: hydrationActionSeq }).then((ok) => {
+        if (disposed) return
+        if (ok) {
+          nativeActionsHydrated = true
+          return
+        }
+        nativeActionsFailed = true
+        if (
+          !nativeActionsHydrated &&
+          fallbackActionToggles &&
+          actionMutationSeqRef.current === hydrationActionSeq
+        ) {
+          nativeActionsHydrated = true
+          const toggles = fallbackActionToggles
+          setSettings((prev) => ({
+            ...prev,
+            actions: applyWiredActionToggles(prev.actions, toggles, platformSupportedRef.current)
+          }))
+        }
+      })
     }
 
     if (hasGetAgentMemory) {
@@ -328,7 +378,7 @@ export function AgentPage({
       disposed = true
       unsubscribe?.()
     }
-  }, [initialSettings])
+  }, [initialSettings, refreshNativeActions])
 
   const selectedAction = selectedActionId
     ? settings.actions.find((a) => a.id === selectedActionId) ?? null
