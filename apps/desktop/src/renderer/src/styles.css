@@ -5325,8 +5325,8 @@ html:not(.dark) .agent-title,
 
 html:not(.dark) .agent-card,
 .light .agent-card {
-  background: linear-gradient(165deg, rgb(252, 252, 252), rgb(248, 248, 248));
-  border: 1px solid #ffffff;
+  background: var(--vowen-card);
+  border: 1px solid var(--vowen-line);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
 }
 
