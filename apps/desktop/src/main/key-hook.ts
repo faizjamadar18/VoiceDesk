@@ -185,11 +185,142 @@ function safe(callback: () => void, label: string): () => void {
 }
 
 /**
- * Shared access to the native hook. Agent and dictation each register their own
- * trackers, but uiohook is a process-wide singleton: starting one hook must not
- * stop the other, and it is only stopped when the last handle is released.
+ * Shared access to the native hook. Agent, dictation, and paste-chord observer
+ * each register their own trackers, but uiohook is a process-wide singleton:
+ * starting one hook must not stop another, and it is only stopped when the
+ * last handle is released.
  */
 const nativeHook = { handles: 0, started: false }
+
+function createNativeHookHandle(
+  uIOhook: { start: () => void; stop: () => void },
+  removeListeners: () => void
+): KeyHookHandle {
+  nativeHook.handles += 1
+  if (!nativeHook.started) {
+    try {
+      uIOhook.start()
+      nativeHook.started = true
+    } catch (error) {
+      removeListeners()
+      nativeHook.handles = Math.max(0, nativeHook.handles - 1)
+      throw error
+    }
+  }
+
+  let stopped = false
+  return {
+    stop: () => {
+      if (stopped) return
+      stopped = true
+      removeListeners()
+      nativeHook.handles = Math.max(0, nativeHook.handles - 1)
+      if (nativeHook.handles === 0 && nativeHook.started) {
+        nativeHook.started = false
+        try {
+          uIOhook.stop()
+        } catch (error) {
+          console.error('[hotkey] key-hook stop failed', error)
+        }
+      }
+    }
+  }
+}
+
+function createMouseDownListener(
+  callback: ((event: { x: number; y: number }) => void) | undefined,
+  label: string
+): ((event: UiohookMouseEvent) => void) | null {
+  if (!callback) return null
+  return (event: UiohookMouseEvent): void => {
+    try {
+      callback({ x: event.x, y: event.y })
+    } catch (error) {
+      console.error(`[hotkey] ${label} handler failed`, error)
+    }
+  }
+}
+
+function createMouseUpListener(
+  callback: ((event: { x: number; y: number; button?: number }) => void) | undefined,
+  label: string
+): ((event: UiohookMouseEvent) => void) | null {
+  if (!callback) return null
+  return (event: UiohookMouseEvent): void => {
+    try {
+      const button = typeof event.button === 'number' ? event.button : undefined
+      callback({
+        x: event.x,
+        y: event.y,
+        ...(button !== undefined ? { button } : {})
+      })
+    } catch (error) {
+      console.error(`[hotkey] ${label} handler failed`, error)
+    }
+  }
+}
+
+function createPasteChordDetector(
+  keyMap: KeyCodeMap,
+  platform: NodeJS.Platform,
+  isEventSuppressed: (() => boolean) | undefined,
+  onPasteChord: (capturedAtMs: number) => void
+): {
+  onKeyDown: (event: UiohookKeyboardEvent) => void
+  onKeyUp: (event: UiohookKeyboardEvent) => void
+} {
+  const ctrlCodes = new Set(
+    MODIFIER_CODES.ctrl
+      .map((name) => keyMap[name])
+      .filter((code): code is number => typeof code === 'number')
+  )
+  const metaCodes = new Set(
+    MODIFIER_CODES.meta
+      .map((name) => keyMap[name])
+      .filter((code): code is number => typeof code === 'number')
+  )
+  const vCode = keyMap.V
+  const isVKey = (keycode: number): boolean =>
+    keycode === vCode || uiohookKeycodeToToken(keycode, keyMap) === 'v'
+
+  const ctrlDown = new Set<number>()
+  const metaDown = new Set<number>()
+  let vDown = false
+
+  return {
+    onKeyDown: (event: UiohookKeyboardEvent): void => {
+      if (ctrlCodes.has(event.keycode)) ctrlDown.add(event.keycode)
+      if (metaCodes.has(event.keycode)) metaDown.add(event.keycode)
+      if (isEventSuppressed?.()) return
+      if (!isVKey(event.keycode)) return
+
+      const isRepeat = vDown
+      vDown = true
+      if (isRepeat) return
+
+      const modifierHeld =
+        platform === 'darwin'
+          ? typeof event.metaKey === 'boolean'
+            ? event.metaKey
+            : metaDown.size > 0
+          : typeof event.ctrlKey === 'boolean'
+            ? event.ctrlKey
+            : ctrlDown.size > 0
+
+      if (!modifierHeld) return
+      try {
+        onPasteChord(Date.now())
+      } catch (error) {
+        console.error('[hotkey] paste-chord handler failed', error)
+      }
+    },
+    onKeyUp: (event: UiohookKeyboardEvent): void => {
+      ctrlDown.delete(event.keycode)
+      metaDown.delete(event.keycode)
+      if (isVKey(event.keycode)) vDown = false
+    }
+  }
+}
 
 /**
  * Starts the global low-level keyboard hook for one or more chords.
@@ -243,55 +374,22 @@ export async function startKeyHooks(
     if (event.keycode === escapeCode) escapeDown = false
     for (const tracker of trackers) tracker.keyUp(event.keycode)
   }
-  const onMouseDown = callbacks.onMouseDown
-    ? (event: UiohookMouseEvent): void => {
-        try {
-          callbacks.onMouseDown?.({ x: event.x, y: event.y })
-        } catch (error) {
-          console.error('[hotkey] mousedown handler failed', error)
-        }
-      }
-    : null
+  const onMouseDown = createMouseDownListener(callbacks.onMouseDown, 'mousedown')
+  const onMouseUp = createMouseUpListener(callbacks.onMouseUp, 'mouseup')
 
   const removeListeners = (): void => {
     uIOhook.off('keydown', onKeyDown)
     uIOhook.off('keyup', onKeyUp)
     if (onMouseDown) uIOhook.off('mousedown', onMouseDown)
+    if (onMouseUp) uIOhook.off('mouseup', onMouseUp)
   }
 
   uIOhook.on('keydown', onKeyDown)
   uIOhook.on('keyup', onKeyUp)
   if (onMouseDown) uIOhook.on('mousedown', onMouseDown)
+  if (onMouseUp) uIOhook.on('mouseup', onMouseUp)
 
-  nativeHook.handles += 1
-  if (!nativeHook.started) {
-    try {
-      uIOhook.start()
-      nativeHook.started = true
-    } catch (error) {
-      removeListeners()
-      nativeHook.handles = Math.max(0, nativeHook.handles - 1)
-      throw error
-    }
-  }
-
-  let stopped = false
-  return {
-    stop: () => {
-      if (stopped) return
-      stopped = true
-      removeListeners()
-      nativeHook.handles = Math.max(0, nativeHook.handles - 1)
-      if (nativeHook.handles === 0 && nativeHook.started) {
-        nativeHook.started = false
-        try {
-          uIOhook.stop()
-        } catch (error) {
-          console.error('[hotkey] key-hook stop failed', error)
-        }
-      }
-    }
-  }
+  return createNativeHookHandle(uIOhook, removeListeners)
 }
 
 /** Convenience wrapper for a single chord. */
@@ -305,8 +403,8 @@ export async function startKeyHook(
 
 /**
  * Starts a unified low-level hook that forwards every keydown/keyup token and
- * optional mousedown event to `VoiceOsShortcutEngine`, sharing `nativeHook`
- * refcounting with `startKeyHooks`.
+ * optional mouse / paste-chord events, sharing `nativeHook` refcounting with
+ * `startKeyHooks` and `startPasteChordObserver`.
  */
 export async function startUnifiedKeyHook(
   callbacks: UnifiedKeyHookCallbacks,
