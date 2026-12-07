@@ -1040,6 +1040,7 @@ export interface VoiceOsPromptProps {
   onStartEdit?: () => void;
   onSubmitEdit?: (text: string) => void;
   onCancelEdit?: () => void;
+  gestureShotThumbs?: Record<number, string> | null;
 }
 
 function EditPencilIcon({ size = 12 }: { size?: number }): ReactNode {
@@ -1066,7 +1067,8 @@ export function VoiceOsPrompt({
   isEditing = false,
   onStartEdit,
   onSubmitEdit,
-  onCancelEdit
+  onCancelEdit,
+  gestureShotThumbs
 }: VoiceOsPromptProps): ReactNode {
   const [draft, setDraft] = useState(text);
   const [isHovered, setIsHovered] = useState(false);
@@ -1156,6 +1158,10 @@ export function VoiceOsPrompt({
       </div>
     );
   }
+
+  const hasShotTags = splitTranscriptMarkers(text).some(
+    (part) => part.type === "shot"
+  );
 
   return (
     <div
