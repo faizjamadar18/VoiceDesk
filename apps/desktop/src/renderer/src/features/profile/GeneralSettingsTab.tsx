@@ -976,7 +976,7 @@ export function GeneralSettingsTab({
             </div>
             <ToggleSwitch
               checked={hideTopNotch}
-              onCheckedChange={setHideTopNotch}
+              onCheckedChange={(checked) => void handleBooleanSettingToggle('hideTopNotch', checked)}
               isDarkMode={isDarkMode}
               aria-label="Hide top notch"
             />
@@ -1007,6 +1007,7 @@ export function GeneralSettingsTab({
             </div>
             <div className="relative">
               <button
+                ref={micTriggerRef}
                 type="button"
                 onClick={() => setMicDropdownOpen((prev) => !prev)}
                 aria-haspopup="menu"
