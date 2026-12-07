@@ -2082,11 +2082,19 @@ function registerIpc(): void {
       return { ok: false, error: 'You are not signed in.' }
     }
     const auth = authService
-    const result = await deleteAccount({ userId, auth })
+    const result = await deleteAccount({
+      userId,
+      auth,
+      beforeLocalDelete: async () => {
+        schedulingStore?.tombstoneUserScheduling(userId)
+        await stopSchedulingForDataDeletion()
+      }
+    })
     if (result.ok) {
       sendToMain(IPC.authStateChanged, auth.getState())
       sendToMain(IPC.historyChanged)
       sidebarWindow?.send(IPC.historyChanged)
+      broadcastSchedulingUpdated()
     }
     return result
   })
@@ -2097,6 +2105,9 @@ function registerIpc(): void {
     sidebarWindow?.send(IPC.historyChanged)
     return historyStore?.list() ?? []
   })
+  ipcMain.handle(IPC.dictationUsedApps, () => historyStore?.listUsedApps() ?? [])
+  ipcMain.handle(IPC.dictationInstalledApps, () => loadInstalledApps())
+  ipcMain.handle(IPC.dictationAppIcons, () => historyStore?.listAppIcons() ?? {})
   ipcMain.on(IPC.sidebarRestoreHistory, (_event, payload: unknown) => {
     if (payload && typeof payload === 'object') {
       const { prompt, reply } = payload as { prompt?: unknown; reply?: unknown }
@@ -2110,6 +2121,9 @@ function registerIpc(): void {
   })
   ipcMain.on(IPC.sidebarSetInteractive, (_event, interactive: unknown) => {
     sidebarWindow?.setIgnoreMouseEvents(interactive !== true, { forward: true })
+  })
+  ipcMain.handle(IPC.sidebarSetFocusable, (_event, focusable: unknown) => {
+    sidebarWindow?.setKeyboardFocusable(focusable === true)
   })
   ipcMain.on(IPC.sidebarRegion, (_event, region: unknown) => {
     sidebarWindow?.setRegion(normalizeInteractiveRegion(region))
@@ -2164,6 +2178,149 @@ function registerIpc(): void {
   if (agentMemoryService) {
     registerAgentMemoryIpc(ipcMain, agentMemoryService)
   }
+  registerSchedulingIpc()
+}
+
+function registerSchedulingIpc(): void {
+  ipcMain.on(IPC.schedulingNotificationReady, (event) => {
+    if (notificationWindow?.handleReady(event.sender.id)) {
+      notificationPresenter?.handleSurfaceReady()
+    }
+  })
+  ipcMain.on(IPC.schedulingNotificationShown, (event, payload: unknown) => {
+    if (!notificationWindow?.isSender(event.sender.id)) return
+    const notificationId = plainRecord(payload)?.notificationId
+    if (typeof notificationId !== 'string' || !notificationId) return
+    void notificationPresenter?.handleCardShown(notificationId)
+  })
+  ipcMain.on(IPC.schedulingNotificationSpeechFinished, (event, payload: unknown) => {
+    if (!notificationWindow?.isSender(event.sender.id)) return
+    const notificationId = plainRecord(payload)?.notificationId
+    if (
+      typeof notificationId !== 'string' ||
+      notificationId.length === 0 ||
+      notificationId.length > 128
+    ) {
+      return
+    }
+    notificationPresenter?.handleSpeechFinished(notificationId)
+  })
+  ipcMain.on(IPC.schedulingNotificationMouseEvents, (event, payload: unknown) => {
+    if (!notificationWindow?.isSender(event.sender.id)) return
+    const record = plainRecord(payload)
+    const ignore = record?.ignore !== false
+    const bounds = normalizeNotificationBoundsRect(record?.bounds)
+    notificationWindow.setMouseEvents(ignore, bounds ?? undefined)
+  })
+  ipcMain.on(IPC.schedulingNotificationHoverRect, (event, rect: unknown) => {
+    if (!notificationWindow?.isSender(event.sender.id)) return
+    notificationWindow.setHoverRect(normalizeNotificationBoundsRect(rect))
+  })
+  ipcMain.on(IPC.schedulingNotificationExpand, (event, payload: unknown) => {
+    if (!notificationWindow?.isSender(event.sender.id)) return
+    const expanded = plainRecord(payload)?.expanded === true
+    notificationWindow.setExpandedState(expanded)
+    notificationPresenter?.handleExpand(expanded)
+  })
+  ipcMain.on(IPC.schedulingNotificationResult, (event, payload: unknown) => {
+    if (!notificationWindow?.isSender(event.sender.id)) return
+    const record = plainRecord(payload)
+    const notificationId = record?.notificationId
+    const outcome = record?.outcome
+    if (
+      typeof notificationId !== 'string' ||
+      !notificationId ||
+      (outcome !== 'done' &&
+        outcome !== 'snooze' &&
+        outcome !== 'opened' &&
+        outcome !== 'dismissed')
+    ) {
+      return
+    }
+    const clickedUrl = typeof record?.url === 'string' ? record.url : undefined
+    void notificationPresenter?.handleOutcome(notificationId, outcome, clickedUrl)
+  })
+
+  ipcMain.handle(IPC.schedulingListNotifications, () => {
+    const userId = currentUserId()
+    if (!userId || !schedulingStore) return { notifications: [], unread: 0 }
+    const notifications = schedulingStore.listNotifications(userId, 100)
+    const unread = schedulingStore.countUnreadNotifications(userId)
+    return {
+      notifications: notifications.map(toNotificationPayload),
+      unread
+    }
+  })
+  ipcMain.handle(IPC.schedulingMarkNotificationRead, (_event, id: unknown) => {
+    if (typeof id !== 'string' || !id || !schedulingStore) return false
+    const userId = currentUserId()
+    if (!userId) return false
+    schedulingStore.markNotificationRead(id, userId, Date.now())
+    if (notificationPresenter) {
+      notificationPresenter.noteAgentResolved(id)
+    } else {
+      broadcastSchedulingUpdated()
+    }
+    return true
+  })
+  ipcMain.handle(IPC.schedulingMarkAllNotificationsRead, () => {
+    const userId = currentUserId()
+    if (!userId || !schedulingStore) return false
+    schedulingStore.markAllNotificationsRead(userId, Date.now())
+    if (notificationPresenter) {
+      notificationPresenter.noteAllRead()
+    } else {
+      broadcastSchedulingUpdated()
+    }
+    return true
+  })
+  ipcMain.handle(IPC.schedulingUnreadCount, () => {
+    const userId = currentUserId()
+    if (!userId || !schedulingStore) return 0
+    return schedulingStore.countUnreadNotifications(userId)
+  })
+  ipcMain.handle(IPC.schedulingListItems, () => {
+    const userId = currentUserId()
+    if (!userId || !schedulingStore) return { items: [] }
+    const items = schedulingStore.listItemsForUser(userId, ['active', 'executing', 'paused'])
+    return {
+      items: items.map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        title: item.title,
+        status: item.status,
+        nextFireAtMs: item.nextFireAtMs,
+        timezone: item.timezone
+      }))
+    }
+  })
+
+  const runSchedulingItemAction = async (
+    toolName: 'cancel_scheduled' | 'pause_scheduled' | 'resume_scheduled',
+    id: unknown
+  ): Promise<SchedulingActionResult> => {
+    if (typeof id !== 'string' || !id) return { ok: false, error: 'Bad id' }
+    if (!schedulingStore) return { ok: false, error: 'Scheduling is not ready yet.' }
+    try {
+      await executeSchedulingTool(toolName, { id }, schedulingToolDeps())
+      broadcastSchedulingUpdated()
+      return { ok: true }
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err)
+      }
+    }
+  }
+  ipcMain.handle(IPC.schedulingCancelItem, (_event, id: unknown) =>
+    runSchedulingItemAction('cancel_scheduled', id)
+  )
+  ipcMain.handle(IPC.schedulingPauseItem, (_event, id: unknown) =>
+    runSchedulingItemAction('pause_scheduled', id)
+  )
+  ipcMain.handle(IPC.schedulingResumeItem, (_event, id: unknown) =>
+    runSchedulingItemAction('resume_scheduled', id)
+  )
 }
 
 function createShortcutEngine(): void {
