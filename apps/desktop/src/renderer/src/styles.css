@@ -1273,8 +1273,13 @@ html.dark .pill-nav-indicator {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-top: 14px;
+  padding-top: 0;
   margin-bottom: 24px;
+}
+
+/* Breathing room between the toolbar and the page content. */
+.dashboard-content-frame:has(.dashboard-toolbar) .dashboard-content-centering {
+  padding-top: 20px;
 }
 
 .greeting {
