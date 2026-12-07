@@ -1947,3 +1947,825 @@ describe('AssistantService agent memory injection & turn completion', () => {
     expect(calls.some((c) => c.slug === 'GOOGLEDRIVE_DELETE_FILE')).toBe(false)
   })
 })
+
+describe('AssistantService scheduling & reminders integration', () => {
+  const FIXED_NOW_MS = Date.UTC(2026, 6, 18, 12, 0, 0)
+
+  function createSchedulingFixture() {
+    resetReplayRecordsForTests()
+    const db = openDatabase(':memory:')
+    runMigrations(db)
+    const store = new SchedulingStore(db)
+    let remindersEnabled = true
+    let visible: VisibleNotification | null = null
+    let nowMs = FIXED_NOW_MS
+    const sweeps: string[] = []
+    const resolvedIds: string[] = []
+
+    const scheduling: SchedulingToolRuntimeDeps = {
+      store,
+      getCurrentUserId: () => 'user-1',
+      isRemindersEnabled: () => remindersEnabled,
+      requestSweep: (reason) => sweeps.push(reason),
+      getVisibleNotification: () => visible,
+      noteNotificationResolved: (id) => {
+        resolvedIds.push(id)
+        if (visible?.notification.id === id) {
+          visible = null
+        }
+      },
+      getTimezone: () => 'UTC',
+      getLanguage: () => 'en',
+      now: () => nowMs
+    }
+
+    return {
+      db,
+      store,
+      scheduling,
+      sweeps,
+      resolvedIds,
+      setRemindersEnabled: (enabled: boolean) => {
+        remindersEnabled = enabled
+      },
+      setVisible: (next: VisibleNotification | null) => {
+        visible = next
+      },
+      setNow: (ms: number) => {
+        nowMs = ms
+      }
+    }
+  }
+
+  it('validateArguments enforces finite number and boolean types alongside string and enum', () => {
+    const spec: ToolSpec = {
+      name: 'test_tool',
+      description: 'test',
+      parameters: {
+        type: 'object',
+        properties: {
+          message: { type: 'string' },
+          delay_minutes: { type: 'number' },
+          show_list: { type: 'boolean' },
+          repeat: { type: 'string', enum: ['none', 'daily'] }
+        },
+        required: ['message', 'show_list']
+      },
+      risk: 'read',
+      requiresConfirmation: false
+    }
+
+    expect(
+      validateArguments(spec, {
+        message: 'Call mom',
+        delay_minutes: 0.333,
+        show_list: true,
+        repeat: 'daily'
+      })
+    ).toBe(true)
+
+    expect(
+      validateArguments(spec, { message: 'Call mom', show_list: 'true' })
+    ).toBe(false)
+    expect(
+      validateArguments(spec, {
+        message: 'Call mom',
+        show_list: false,
+        delay_minutes: '10'
+      })
+    ).toBe(false)
+    expect(
+      validateArguments(spec, {
+        message: 'Call mom',
+        show_list: false,
+        delay_minutes: Number.NaN
+      })
+    ).toBe(false)
+    expect(
+      validateArguments(spec, {
+        message: 'Call mom',
+        show_list: false,
+        delay_minutes: Number.POSITIVE_INFINITY
+      })
+    ).toBe(false)
+  })
+
+  it('registers all 8 scheduling tools when scheduling is provided and stays graceful when omitted', async () => {
+    // Without scheduling deps: no scheduling tools exposed
+    const plainClient = new RecordingLlmClient()
+    const plainService = new AssistantService({ client: plainClient })
+    await plainService.act('hello')
+    const plainNames = plainClient.seen?.map((s) => s.name) ?? []
+    expect(plainNames).not.toContain('create_reminder')
+    expect(plainNames).not.toContain('list_scheduled')
+
+    // RulePlanner must NOT intercept reminder phrasing via regex
+    const ruleResult = await new RulePlanner().plan('remind me in 10 minutes to call mom')
+    expect(ruleResult.kind).toBe('none')
+
+    // With scheduling deps: all 8 scheduling tools are exposed with requiresConfirmation: false
+    const fixture = createSchedulingFixture()
+    try {
+      const recordingClient = new RecordingLlmClient()
+      const service = new AssistantService({
+        scheduling: fixture.scheduling,
+        client: recordingClient,
+        clock: () => new Date(FIXED_NOW_MS)
+      })
+      await service.act('hello')
+      const names = recordingClient.seen?.map((s) => s.name) ?? []
+      expect(names).toEqual(
+        expect.arrayContaining([
+          'create_reminder',
+          'update_reminder',
+          'snooze_notification',
+          'dismiss_notification',
+          'list_scheduled',
+          'cancel_scheduled',
+          'pause_scheduled',
+          'resume_scheduled'
+        ])
+      )
+      for (const spec of recordingClient.seen ?? []) {
+        if (
+          [
+            'create_reminder',
+            'update_reminder',
+            'snooze_notification',
+            'dismiss_notification',
+            'list_scheduled',
+            'cancel_scheduled',
+            'pause_scheduled',
+            'resume_scheduled'
+          ].includes(spec.name)
+        ) {
+          expect(spec.requiresConfirmation).toBe(false)
+        }
+      }
+    } finally {
+      fixture.db.close()
+    }
+  })
+
+  it('preserves structured schedule cards from list_scheduled(show_list=true) without synthesizeReadResult overwriting them, and synthesizes show_list=false lookups', async () => {
+    const fixture = createSchedulingFixture()
+    try {
+      fixture.store.insertItem(
+        {
+          userId: 'user-1',
+          kind: 'reminder',
+          title: 'Reminder: Stand up',
+          payload: { message: 'Stand up', recurrence: null, url: null },
+          timezone: 'UTC',
+          nextFireAtMs: FIXED_NOW_MS + 10 * 60_000
+        },
+        FIXED_NOW_MS
+      )
+
+      const chooseMock = vi.fn(async (prompt: string, specs: ToolSpec[]) => {
+        if (specs.length > 0 && prompt.includes('what reminders')) {
+          return {
+            calls: [{ name: 'list_scheduled', arguments: { show_list: true } }],
+            content: null
+          }
+        }
+        if (specs.length > 0 && prompt.includes('Monday')) {
+          return {
+            calls: [{ name: 'list_scheduled', arguments: { show_list: false } }],
+            content: null
+          }
+        }
+        return {
+          calls: [],
+          content: 'No Monday reminder is set; you only have Stand up today.'
+        }
+      })
+
+      const service = new AssistantService({
+        scheduling: fixture.scheduling,
+        client: { choose: chooseMock },
+        clock: () => new Date(FIXED_NOW_MS)
+      })
+
+      // 1. show_list=true preserves schedule card & summary without extra synthesis LLM call
+      const cardResponse = await service.act('what reminders do I have?')
+      expect(chooseMock).toHaveBeenCalledTimes(1)
+      expect(cardResponse.status).toBe('ok')
+      expect(cardResponse.card).toMatchObject({
+        kind: 'schedule',
+        title: 'Reminders',
+        trailing: '1'
+      })
+      expect(cardResponse.message).toBe('You have 1 scheduled reminder.')
+      expect(cardResponse.spokenResponse).toBe('You have 1 scheduled reminder.')
+
+      // 2. show_list=false has no card and is synthesized cleanly
+      const lookupResponse = await service.act('is my Monday reminder set?')
+      expect(chooseMock).toHaveBeenCalledTimes(3)
+      expect(lookupResponse.status).toBe('ok')
+      expect(lookupResponse.card).toBeNull()
+      expect(lookupResponse.message).toBe(
+        'No Monday reminder is set; you only have Stand up today.'
+      )
+    } finally {
+      fixture.db.close()
+    }
+  })
+
+  it('dynamically hides create_reminder/update_reminder when remindersEnabled is false and injects ACTIVE NOTIFICATION CARD per turn', async () => {
+    const fixture = createSchedulingFixture()
+    try {
+      const seenToolNamesPerCall: string[][] = []
+      const seenSystemPrompts: string[] = []
+      let nextMode: 'create' | 'dismiss' | 'text' = 'create'
+
+      const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body)) as {
+          messages: Array<{ role: string; content: string }>
+          tools?: Array<{ function: { name: string } }>
+        }
+        seenSystemPrompts.push(body.messages.find((m) => m.role === 'system')?.content ?? '')
+        seenToolNamesPerCall.push((body.tools ?? []).map((t) => t.function.name))
+
+        if (nextMode === 'create') {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: null,
+                    tool_calls: [
+                      {
+                        id: 'c1',
+                        type: 'function',
+                        function: {
+                          name: 'create_reminder',
+                          arguments: JSON.stringify({
+                            message: 'Call mom',
+                            delay_minutes: 15
+                          })
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        }
+        if (nextMode === 'dismiss') {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: null,
+                    tool_calls: [
+                      {
+                        id: 'c2',
+                        type: 'function',
+                        function: { name: 'dismiss_notification', arguments: '{}' }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        }
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: 'All clear.' } }] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      })
+
+      const service = new AssistantService({
+        scheduling: fixture.scheduling,
+        getLanguageModelConfig: () => ({
+          provider: 'groq',
+          apiKey: 'gsk_test',
+          model: 'qwen/qwen3.8-27b',
+          visionModel: 'qwen/qwen3.8-27b'
+        }),
+        groqFetch: fetchImpl as unknown as typeof fetch,
+        clock: () => new Date(FIXED_NOW_MS)
+      })
+
+      // 1. Enabled by default -> create_reminder executes with replay dedup across turnContext attempts
+      const created = await service.act('remind me in 15 minutes to call mom', null, {
+        turnId: 'turn-abc',
+        attempt: 0
+      })
+      expect(created.status).toBe('ok')
+      expect(created.requiresConfirmation).toBeNull()
+      expect(seenToolNamesPerCall[0]).toContain('create_reminder')
+      expect(seenToolNamesPerCall[0]).toContain('update_reminder')
+      expect(seenSystemPrompts[0]).toContain('Timezone: UTC')
+      expect(seenSystemPrompts[0]).toContain('Local time:')
+      expect(seenSystemPrompts[0]).not.toContain('ACTIVE NOTIFICATION CARD:')
+
+      const replay = await service.act('remind me in 15 minutes to call mom', null, {
+        turnId: 'turn-abc',
+        attempt: 1
+      })
+      expect(replay.status).toBe('ok')
+      expect(fixture.store.listItemsForUser('user-1')).toHaveLength(1)
+
+      // 2. Disable reminders -> create_reminder & update_reminder omitted from LLM declarations; 6 management tools remain
+      fixture.setRemindersEnabled(false)
+      const notif = fixture.store.enqueueNotification(
+        {
+          userId: 'user-1',
+          itemId: created.target ?? null,
+          fireId: null,
+          kind: 'reminder',
+          title: 'Reminder',
+          body: 'Call mom',
+          spokenText: 'Hey, just a reminder: Call mom.',
+          meta: null
+        },
+        FIXED_NOW_MS
+      )
+      fixture.setVisible({ notification: notif, visibleNow: true })
+
+      nextMode = 'dismiss'
+      const dismissed = await service.act('dismiss it')
+      expect(dismissed.status).toBe('ok')
+      expect(dismissed.message).toContain('Call mom')
+      expect(seenToolNamesPerCall[2]).not.toContain('create_reminder')
+      expect(seenToolNamesPerCall[2]).not.toContain('update_reminder')
+      expect(seenToolNamesPerCall[2]).toEqual(
+        expect.arrayContaining([
+          'snooze_notification',
+          'dismiss_notification',
+          'list_scheduled',
+          'cancel_scheduled',
+          'pause_scheduled',
+          'resume_scheduled'
+        ])
+      )
+      expect(seenSystemPrompts[2]).toContain('ACTIVE NOTIFICATION CARD:')
+      expect(seenSystemPrompts[2]).toContain('Call mom')
+
+      // 3. Re-enable reminders after notification was dismissed -> card gone, create_reminder back
+      fixture.setRemindersEnabled(true)
+      nextMode = 'text'
+      await service.act('thanks')
+      expect(seenToolNamesPerCall[3]).toContain('create_reminder')
+      expect(seenSystemPrompts[3]).not.toContain('ACTIVE NOTIFICATION CARD:')
+    } finally {
+      fixture.db.close()
+    }
+  })
+})
+
+describe('Phase 2B: Toggle gating, PromptInsert integration, OpenApp parity, and multimodal images', () => {
+  it('filters registry specs by toggles, targetEditable, and create_prompt turn gate', () => {
+    const registry = new ToolRegistry()
+    registry.register(new OpenAppTool())
+    registry.register(new EditTextTool())
+    registry.register(new DraftReplyTool())
+    registry.register(new CreatePromptTool())
+
+    // Default toggles with selection and prompt keyword -> all 4 present.
+    const allWithPrompt = registry.specsForContext({
+      transcript: 'create a prompt to fix this',
+      selectedText: 'hi',
+      targetEditable: true,
+      hasFreshStagedPrompt: false,
+      toggles: DEFAULT_NATIVE_ACTION_TOGGLES,
+      installedAppNames: ['Figma', 'Notion']
+    })
+    expect(allWithPrompt.map((s) => s.name)).toEqual([
+      'create_prompt',
+      'draft_reply',
+      'edit_text',
+      'open_app'
+    ])
+    const openSpec = allWithPrompt.find((s) => s.name === 'open_app')!
+    expect(openSpec.description).toContain('Figma')
+    expect(openSpec.description).toContain('Notion')
+
+    // Without 'prompt' word and without fresh staged prompt -> create_prompt hidden.
+    const noPromptWord = registry.specsForContext({
+      transcript: 'make it shorter',
+      selectedText: 'hi',
+      targetEditable: true,
+      hasFreshStagedPrompt: false,
+      toggles: DEFAULT_NATIVE_ACTION_TOGGLES
+    })
+    expect(noPromptWord.map((s) => s.name)).not.toContain('create_prompt')
+
+    // Japanese prompt word or fresh staged prompt -> create_prompt offered.
+    const jpPrompt = registry.specsForContext({
+      transcript: 'プロンプトを作って',
+      toggles: DEFAULT_NATIVE_ACTION_TOGGLES
+    })
+    expect(jpPrompt.map((s) => s.name)).toContain('create_prompt')
+
+    const followUp = registry.specsForContext({
+      transcript: 'make it more concise',
+      hasFreshStagedPrompt: true,
+      toggles: DEFAULT_NATIVE_ACTION_TOGGLES
+    })
+    expect(followUp.map((s) => s.name)).toContain('create_prompt')
+
+    // Non-editable target hides edit_text but keeps draft_reply.
+    const nonEditable = registry.specsForContext({
+      transcript: 'rewrite this',
+      selectedText: 'read only message',
+      targetEditable: false,
+      toggles: DEFAULT_NATIVE_ACTION_TOGGLES
+    })
+    expect(nonEditable.map((s) => s.name)).not.toContain('edit_text')
+    expect(nonEditable.map((s) => s.name)).toContain('draft_reply')
+
+    // All four native toggles OFF -> none of the 4 tools offered.
+    const allOff = registry.specsForContext({
+      transcript: 'create a prompt and open figma',
+      selectedText: 'hi',
+      targetEditable: true,
+      hasFreshStagedPrompt: true,
+      toggles: {
+        openApp: false,
+        editText: false,
+        insertText: false,
+        createPrompt: false
+      }
+    })
+    expect(allOff).toEqual([])
+  })
+
+  it('respects openApp and editText toggles in RulePlanner', async () => {
+    const openDisabled = new RulePlanner()
+    const noOpen = await openDisabled.plan('open notepad', {
+      toggles: { ...DEFAULT_NATIVE_ACTION_TOGGLES, openApp: false }
+    })
+    expect(noOpen.kind).toBe('none')
+
+    const editDisabled = new RulePlanner()
+    const noEdit = await editDisabled.plan('rewrite this', {
+      selectedText: 'hello world',
+      toggles: { ...DEFAULT_NATIVE_ACTION_TOGGLES, editText: false }
+    })
+    expect(noEdit.kind).toBe('none')
+    if (noEdit.kind === 'none') {
+      expect(noEdit.message).not.toContain('Connect an AI model')
+      expect(noEdit.message).not.toContain('AI model')
+    }
+  })
+
+  it('throws exact guard errors from tools directly and surfaces error responses in AssistantService.act', async () => {
+    const baseCtx = {
+      executor: new WindowsActionExecutor({ launch: vi.fn(async () => {}) }, vi.fn(async () => {})),
+      history: new FakeHistory() as unknown as SqliteHistoryStore,
+      now: () => new Date(),
+      promptInsert: new PromptInsertService()
+    }
+
+    await expect(
+      new OpenAppTool().run(
+        { app: 'Notepad' },
+        { ...baseCtx, toggles: { ...DEFAULT_NATIVE_ACTION_TOGGLES, openApp: false } }
+      )
+    ).rejects.toThrow('Open app is turned off in Agent settings.')
+
+    expect(() =>
+      new EditTextTool().run(
+        { new_text: 'Updated' },
+        {
+          ...baseCtx,
+          selectedText: 'Original',
+          toggles: { ...DEFAULT_NATIVE_ACTION_TOGGLES, editText: false }
+        }
+      )
+    ).toThrow('Edit selected text is turned off in Agent settings.')
+
+    expect(() =>
+      new EditTextTool().run(
+        { new_text: 'Updated' },
+        {
+          ...baseCtx,
+          selectedText: 'Original',
+          targetEditable: false,
+          toggles: DEFAULT_NATIVE_ACTION_TOGGLES
+        }
+      )
+    ).toThrow(/editable text field/i)
+
+    expect(() =>
+      new DraftReplyTool().run(
+        { text: 'Draft reply' },
+        { ...baseCtx, toggles: { ...DEFAULT_NATIVE_ACTION_TOGGLES, insertText: false } }
+      )
+    ).toThrow('Point and ask about your screen is turned off in Agent settings.')
+
+    expect(() =>
+      new CreatePromptTool().run(
+        { prompt: 'Do something' },
+        { ...baseCtx, toggles: { ...DEFAULT_NATIVE_ACTION_TOGGLES, createPrompt: false } }
+      )
+    ).toThrow('Create prompt is turned off in Agent settings.')
+
+    // Also verify service.act handles forced disabled tool calls cleanly without 502.
+    const registry = new ToolRegistry()
+    registry.register(new OpenAppTool())
+    registry.register(new EditTextTool())
+    registry.register(new DraftReplyTool())
+    registry.register(new CreatePromptTool())
+
+    let forcedCall: { name: string; arguments: Record<string, unknown> } = {
+      name: 'open_app',
+      arguments: { app: 'Notepad' }
+    }
+    const forcedPlanner: Planner = {
+      plan: async () => ({ kind: 'tool', call: forcedCall })
+    }
+    let toggles: NativeActionToggles = {
+      ...DEFAULT_NATIVE_ACTION_TOGGLES,
+      openApp: false,
+      editText: false,
+      insertText: false,
+      createPrompt: false
+    }
+    const service = new AssistantService({
+      registry,
+      planner: forcedPlanner,
+      executor: baseCtx.executor,
+      getNativeActionToggles: () => toggles
+    })
+
+    const resOpen = await service.act('open notepad')
+    expect(resOpen.status).toBe('error')
+    expect(resOpen.message).toBe('Open app is turned off in Agent settings.')
+
+    forcedCall = { name: 'edit_text', arguments: { new_text: 'Updated' } }
+    const resEdit = await service.act('rewrite', 'Original')
+    expect(resEdit.status).toBe('error')
+    expect(resEdit.message).toBe('Edit selected text is turned off in Agent settings.')
+
+    toggles = { ...DEFAULT_NATIVE_ACTION_TOGGLES }
+    const resNonEditable = await service.act('rewrite', 'Original', {
+      targetEditable: false
+    })
+    expect(resNonEditable.status).toBe('error')
+    expect(resNonEditable.message).toMatch(/editable text field/i)
+
+    toggles = { ...DEFAULT_NATIVE_ACTION_TOGGLES, insertText: false }
+    forcedCall = { name: 'draft_reply', arguments: { text: 'Hello' } }
+    const resDraft = await service.act('draft a reply')
+    expect(resDraft.status).toBe('error')
+    expect(resDraft.message).toBe('Point and ask about your screen is turned off in Agent settings.')
+
+    toggles = { ...DEFAULT_NATIVE_ACTION_TOGGLES, createPrompt: false }
+    forcedCall = { name: 'create_prompt', arguments: { prompt: 'Test' } }
+    const resPrompt = await service.act('create a prompt')
+    expect(resPrompt.status).toBe('error')
+    expect(resPrompt.message).toBe('Create prompt is turned off in Agent settings.')
+  })
+
+  it('gates LOOK_AT_SCREEN_SPEC and askScreen on toggles.insertText', async () => {
+    const registry = new ToolRegistry()
+    const recordedSpecs: ToolSpec[][] = []
+    let nextReply: LlmReply = { calls: [], content: 'Done.' }
+    const recordingClient: LlmClient = {
+      async choose(_t, specs) {
+        recordedSpecs.push(specs)
+        return nextReply
+      }
+    }
+
+    let toggles: NativeActionToggles = { ...DEFAULT_NATIVE_ACTION_TOGGLES }
+    const visionAnswer = vi.fn(async () => 'Screen answer')
+    const service = new AssistantService({
+      registry,
+      planner: new GroqPlanner(registry, recordingClient),
+      visionClient: { answer: visionAnswer },
+      getNativeActionToggles: () => toggles
+    })
+
+    await service.act('hello')
+    expect(recordedSpecs[0].some((s) => s.name === 'look_at_screen')).toBe(true)
+
+    toggles = { ...DEFAULT_NATIVE_ACTION_TOGGLES, insertText: false }
+    await service.act('look at my screen')
+    expect(recordedSpecs[1].some((s) => s.name === 'look_at_screen')).toBe(false)
+
+    // Even if an uncooperative model forces look_at_screen when disabled, block it.
+    nextReply = { calls: [{ name: 'look_at_screen', arguments: { question: 'what is here?' } }], content: null }
+    const lookBlocked = await service.act('what is on screen')
+    expect(lookBlocked.status).toBe('error')
+    expect(lookBlocked.message).toBe('Point and ask about your screen is turned off in Agent settings.')
+
+    // askScreen must reject immediately before calling visionClient.
+    await expect(
+      service.askScreen({
+        question: 'what is on screen?',
+        imageBase64: PNG_BASE64,
+        marked: false
+      })
+    ).rejects.toThrow('Point and ask about your screen is turned off in Agent settings.')
+    expect(visionAnswer).not.toHaveBeenCalled()
+  })
+
+  it('executes draft_reply and create_prompt cleanly with silent TTS and structured payloads', async () => {
+    const registry = new ToolRegistry()
+    registry.register(new DraftReplyTool())
+    registry.register(new CreatePromptTool())
+    const promptInsert = new PromptInsertService()
+
+    const replies: LlmReply[] = []
+    const clientCalls: Array<{ specs: string[]; imagesCount: number }> = []
+    const client: LlmClient = {
+      async choose(_t, specs, _h, _sel, _notif, images) {
+        clientCalls.push({
+          specs: specs.map((s) => s.name),
+          imagesCount: images?.length ?? 0
+        })
+        return replies.shift() ?? { calls: [], content: 'Should not synthesize.' }
+      }
+    }
+
+    const service = new AssistantService({
+      registry,
+      planner: new GroqPlanner(registry, client),
+      promptInsert
+    })
+
+    // 1. draft_reply stages text without TTS synthesis
+    replies.push({
+      calls: [{ name: 'draft_reply', arguments: { text: '  Sounds great, thank you!  ' } }],
+      content: null
+    })
+    const draftRes = await service.act('reply politely', 'Can you review this?')
+    expect(draftRes.status).toBe('ok')
+    expect(draftRes.action).toBe('draft_reply')
+    expect(draftRes.text).toBe('Sounds great, thank you!')
+    expect(draftRes.draftId).toBeTruthy()
+    expect(draftRes.spokenResponse).toBeNull()
+    expect(clientCalls).toHaveLength(1)
+    expect(promptInsert.getStagedDraft()?.text).toBe('Sounds great, thank you!')
+
+    // 2. create_prompt stages prompt with turnShots and preserves selection on wording revision
+    const shot1: TurnShot = {
+      badge: 1,
+      appName: 'VS Code',
+      windowTitle: 'App.tsx',
+      data: Buffer.from('jpg-1'),
+      thumbDataUrl: 'data:image/jpeg;base64,MQ==',
+      capturedAtMs: 100
+    }
+    const shot2: TurnShot = {
+      badge: 2,
+      appName: 'Browser',
+      windowTitle: 'Preview',
+      data: Buffer.from('jpg-2'),
+      thumbDataUrl: 'data:image/jpeg;base64,Mg==',
+      capturedAtMs: 200
+    }
+    replies.push({
+      calls: [
+        {
+          name: 'create_prompt',
+          arguments: { prompt: 'Compare [img 2]', screenshot_badges: [2] }
+        }
+      ],
+      content: null
+    })
+    const promptRes = await service.act('write a prompt for screenshot 2', null, {
+      turnShots: [shot1, shot2],
+      images: [{ imageBase64: PNG_BASE64, mimeType: 'image/png', label: 'Screenshot 1' }]
+    })
+    expect(promptRes.status).toBe('ok')
+    expect(promptRes.action).toBe('create_prompt')
+    expect(promptRes.prompt).toBe('Compare [img 2]')
+    expect(promptRes.promptId).toBeTruthy()
+    expect(promptRes.shots?.map((s) => s.badge)).toEqual([2])
+    expect(promptRes.availableBadges).toEqual([1, 2])
+    expect(promptRes.spokenResponse).toBeNull()
+    expect(clientCalls).toHaveLength(2)
+    expect(clientCalls[1].specs).toContain('create_prompt')
+    expect(clientCalls[1].imagesCount).toBe(1)
+
+    // 3. Follow-up revision without "prompt" keyword or turnShots keeps create_prompt available and reuses badge [2]
+    replies.push({
+      calls: [
+        {
+          name: 'create_prompt',
+          arguments: { prompt: 'Compare the layout in [img 2] carefully.' }
+        }
+      ],
+      content: null
+    })
+    const revisedRes = await service.act('make that clearer')
+    expect(clientCalls[2].specs).toContain('create_prompt')
+    expect(revisedRes.status).toBe('ok')
+    expect(revisedRes.prompt).toBe('Compare the layout in [img 2] carefully.')
+    expect(revisedRes.shots?.map((s) => s.badge)).toEqual([2])
+  })
+
+  it('supports VoiceOS open_app utterance variants, direct URLs, fallback URLs, miss hints, and sync cached app names', async () => {
+    expect(planAction('switch to Slack')).toMatchObject({ action: 'open_app', target: 'slack' })
+    expect(planAction('bring up Notion')).toMatchObject({ action: 'open_app', target: 'notion' })
+    expect(planAction('open the Figma app')).toMatchObject({ action: 'open_app', target: 'figma' })
+    expect(planAction('open https://Linear.app/Work')).toMatchObject({
+      action: 'open_app',
+      target: 'https://Linear.app/Work'
+    })
+
+    const openedUrls: string[] = []
+    const launchedApps: string[] = []
+    const executor = new WindowsActionExecutor(
+      {
+        async launch(app: string): Promise<void> {
+          if (app.toLowerCase() === 'linear') {
+            throw Object.assign(new Error(`${app} is not installed.`), {
+              name: 'AppNotInstalledError'
+            })
+          }
+          launchedApps.push(app)
+        }
+      },
+      async (url: string) => {
+        openedUrls.push(url)
+      }
+    )
+
+    // Direct http(s) URL skips catalog and opens URL.
+    await executor.openApp('https://Linear.app/Work')
+    expect(openedUrls).toEqual(['https://Linear.app/Work'])
+    expect(launchedApps).toEqual([])
+
+    // Fallback url opens when app is missing.
+    await executor.openApp('Linear', { url: 'https://linear.app' })
+    expect(openedUrls).toEqual(['https://Linear.app/Work', 'https://linear.app'])
+
+    // Missing app without fallback URL throws VoiceOS structured miss hint.
+    await expect(executor.openApp('Linear')).rejects.toThrow(
+      /not installed.*no website was provided/i
+    )
+
+    // Sync cached app names on WindowsAppCatalog returns [] before refresh and names once cached.
+    const catalog = new WindowsAppCatalog()
+    expect(catalog.getCachedAppNames()).toEqual([])
+    const internal = catalog as unknown as {
+      entries: Array<{ name: string; command: string; aliases: string[] }> | null
+      entriesAt: number
+    }
+    internal.entries = [
+      { name: 'Figma', command: 'C:\\Figma.exe', aliases: ['figma'] }
+    ]
+    internal.entriesAt = Date.now()
+    const cachedNames = catalog.getCachedAppNames()
+    expect(cachedNames).toContain('Figma')
+  })
+
+  it('forwards multimodal images through AssistantService.act and ProviderLlmClient only when insertText is enabled', async () => {
+    const fetchBodies: Array<Record<string, unknown>> = []
+    const openAiFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+      fetchBodies.push(body)
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { role: 'assistant', content: 'I see the image.' } }]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    })
+
+    let toggles: NativeActionToggles = { ...DEFAULT_NATIVE_ACTION_TOGGLES }
+    const activeConfig: ActiveLanguageModelConfig = {
+      provider: 'openai',
+      apiKey: 'sk-test-123',
+      model: 'gpt-4o',
+      visionModel: 'gpt-4o'
+    }
+
+    const service = new AssistantService({
+      registry: new ToolRegistry(),
+      getLanguageModelConfig: () => activeConfig,
+      providerFetch: openAiFetch as unknown as typeof fetch,
+      getNativeActionToggles: () => toggles
+    })
+
+    const resOn = await service.act('what is in this shot?', null, {
+      images: [{ imageBase64: PNG_BASE64, mimeType: 'image/png', label: 'Screenshot 1' }]
+    })
+    expect(resOn.status).toBe('ok')
+    expect(openAiFetch).toHaveBeenCalledTimes(1)
+    const serializedOn = JSON.stringify(fetchBodies[0])
+    expect(serializedOn).toContain(`data:image/png;base64,${PNG_BASE64}`)
+
+    // With insertText disabled, images must NOT be forwarded.
+    toggles = { ...DEFAULT_NATIVE_ACTION_TOGGLES, insertText: false }
+    const resOff = await service.act('what is in this shot?', null, {
+      images: [{ imageBase64: PNG_BASE64, mimeType: 'image/png', label: 'Screenshot 1' }]
+    })
+    expect(resOff.status).toBe('ok')
+    expect(openAiFetch).toHaveBeenCalledTimes(2)
+    const serializedOff = JSON.stringify(fetchBodies[1])
+    expect(serializedOff).not.toContain(PNG_BASE64)
+  })
+})
