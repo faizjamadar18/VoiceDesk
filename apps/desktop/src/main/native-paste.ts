@@ -1,14 +1,69 @@
+import * as electronNamespace from 'electron'
 import type { ClipboardDriver, KeyDispatcher, PasteService } from './dictation/paste'
 
 type NutModule = typeof import('@nut-tree-fork/nut-js')
 
 export const DEFAULT_RESTORE_DELAY_MS = 500
+export const DEFAULT_BLUR_DELAY_MS = 100
+
+interface ElectronRuntimeModule {
+  BrowserWindow?: {
+    getFocusedWindow?: () =>
+      | { isDestroyed?: () => boolean; blur?: () => void }
+      | null
+      | undefined
+  }
+  clipboard?: ElectronClipboardApi & {
+    writeImage?: (image: unknown) => void
+  }
+  ClipboardItem?: ClipboardItemConstructor
+  nativeImage?: {
+    createFromBuffer?: (buf: Buffer) => { isEmpty?: () => boolean } | null | undefined
+  }
+}
+
+function getElectronModule(): ElectronRuntimeModule | undefined {
+  const ns = electronNamespace as unknown as ElectronRuntimeModule & {
+    default?: ElectronRuntimeModule
+  }
+  if (ns && (ns.BrowserWindow || ns.clipboard || ns.nativeImage)) {
+    return ns
+  }
+  if (ns?.default && typeof ns.default === 'object') {
+    return ns.default
+  }
+  return undefined
+}
 
 export interface NativePasteServiceOptions {
   clipboard?: ClipboardDriver
   dispatcher?: KeyDispatcher
   restoreDelayMs?: number
+  blurDelayMs?: number
   platform?: NodeJS.Platform
+}
+
+/**
+ * If an Electron window owned by this app currently holds focus, blur it and
+ * wait `delayMs` so OS focus returns to the target app before synthetic paste.
+ */
+export async function blurFocusedAppWindow(
+  delayMs = DEFAULT_BLUR_DELAY_MS
+): Promise<boolean> {
+  try {
+    const electron = getElectronModule()
+    const focused = electron?.BrowserWindow?.getFocusedWindow?.()
+    if (focused && !focused.isDestroyed?.()) {
+      focused.blur?.()
+      if (delayMs > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, delayMs))
+      }
+      return true
+    }
+  } catch {
+    // Non-Electron runtime or partial test mock; ignore cleanly.
+  }
+  return false
 }
 
 /** The subset of an Electron `ClipboardItem` this module reads. */
@@ -91,6 +146,7 @@ export class NativePasteService implements PasteService {
   private clipboardDriver: ClipboardDriver | null = null
   private keyDispatcher: KeyDispatcher | null = null
   private readonly restoreDelayMs: number
+  private readonly blurDelayMs: number
   private readonly platform: NodeJS.Platform
   private operationId = 0
   private pendingTimer: NodeJS.Timeout | null = null
@@ -99,6 +155,7 @@ export class NativePasteService implements PasteService {
     this.clipboardDriver = options.clipboard ?? null
     this.keyDispatcher = options.dispatcher ?? null
     this.restoreDelayMs = options.restoreDelayMs ?? DEFAULT_RESTORE_DELAY_MS
+    this.blurDelayMs = options.blurDelayMs ?? DEFAULT_BLUR_DELAY_MS
     this.platform = options.platform ?? process.platform
   }
 
