@@ -11,6 +11,9 @@ import {
   DEFAULT_AGENT_MEMORY_SETTINGS,
   DEFAULT_DICTATION_HOTKEY,
   DEFAULT_HANDS_FREE_HOTKEY,
+  DEFAULT_MIC_DEVICE_ID,
+  DEFAULT_MIC_SELECTED_LABEL,
+  DEFAULT_NATIVE_ACTION_TOGGLES,
   MAX_SHORTCUTS_PER_MODE,
   findTriggerContainingChord,
   getDefaultLanguageModel,
@@ -20,6 +23,9 @@ import {
   normalizeAgentMemorySettings,
   normalizeAppearanceTheme,
   normalizeIntegrationActionPermissions,
+  normalizeNativeActionToggles,
+  normalizeNonEmptyString,
+  normalizeSideNotchHiddenUntil,
   shortcutKey,
   type AgentMemorySettings,
   type AppearanceTheme,
@@ -66,14 +72,31 @@ export const DEFAULT_SETTINGS: KestrelSettings = {
   agentDoubleTapEnabled: true,
   asrMode: 'nemo',
   appearanceTheme: 'system',
+  launchAtLogin: true,
+  startInBackground: false,
+  closeToTray: true,
+  onboardingCompleted: false,
+  toggleSounds: true,
+  muteWhenDictating: true,
+  micDeviceId: DEFAULT_MIC_DEVICE_ID,
+  micSelected: DEFAULT_MIC_SELECTED_LABEL,
+  preferredMicDeviceId: DEFAULT_MIC_DEVICE_ID,
+  preferredMicSelected: DEFAULT_MIC_SELECTED_LABEL,
+  micExplicitlySet: false,
   agentVoiceId: DEFAULT_AGENT_VOICE_ID,
   agentVoiceSpeed: DEFAULT_AGENT_VOICE_SPEED,
   agentVoiceEnabled: true,
+  remindersEnabled: true,
+  showBarAlways: false,
+  hideSideNotchWhenMinimized: false,
+  sideNotchHiddenUntil: 0,
+  hideTopNotch: false,
   dictation: DEFAULT_DICTATION_SETTINGS,
   speech: DEFAULT_SPEECH_SETTINGS,
   languageModel: DEFAULT_LANGUAGE_MODEL_SETTINGS,
   agentMemory: DEFAULT_AGENT_MEMORY_SETTINGS,
-  integrationActionPermissions: {}
+  integrationActionPermissions: {},
+  nativeActionToggles: { ...DEFAULT_NATIVE_ACTION_TOGGLES }
 }
 
 /**
@@ -163,19 +186,36 @@ const DEVICE_SETTING_KEYS = [
   'dictationDoubleTapEnabled',
   'agentDoubleTapEnabled',
   'asrMode',
-  'appearanceTheme'
+  'appearanceTheme',
+  'launchAtLogin',
+  'startInBackground',
+  'closeToTray',
+  'toggleSounds',
+  'muteWhenDictating',
+  'micDeviceId',
+  'micSelected',
+  'preferredMicDeviceId',
+  'preferredMicSelected',
+  'micExplicitlySet',
+  'showBarAlways',
+  'hideSideNotchWhenMinimized',
+  'sideNotchHiddenUntil',
+  'hideTopNotch'
 ] as const
 
 /** Settings that belong to one signed-in account. */
 const ACCOUNT_SETTING_KEYS = [
+  'onboardingCompleted',
   'agentVoiceId',
   'agentVoiceSpeed',
   'agentVoiceEnabled',
+  'remindersEnabled',
   'dictation',
   'speech',
   'languageModel',
   'agentMemory',
-  'integrationActionPermissions'
+  'integrationActionPermissions',
+  'nativeActionToggles'
 ] as const
 
 function pickSettings(
@@ -436,6 +476,29 @@ export class SettingsStore {
 
     // Keep the legacy singular fields in step with their list form.
     const effectivePatch: Partial<KestrelSettings> = { ...patch }
+    for (const key of [
+      'launchAtLogin',
+      'startInBackground',
+      'closeToTray',
+      'onboardingCompleted',
+      'toggleSounds',
+      'muteWhenDictating',
+      'micDeviceId',
+      'micSelected',
+      'preferredMicDeviceId',
+      'preferredMicSelected',
+      'micExplicitlySet',
+      'remindersEnabled',
+      'nativeActionToggles',
+      'showBarAlways',
+      'hideSideNotchWhenMinimized',
+      'sideNotchHiddenUntil',
+      'hideTopNotch'
+    ] as const) {
+      if (effectivePatch[key] === undefined) {
+        delete effectivePatch[key]
+      }
+    }
     if (patch.hotkey !== undefined && patch.agentHotkeys === undefined) {
       effectivePatch.agentHotkeys = [patch.hotkey]
     }
@@ -556,11 +619,27 @@ export class SettingsStore {
 
     const asrMode: AsrMode = raw.asrMode === 'fake' ? 'fake' : DEFAULT_SETTINGS.asrMode
     const appearanceTheme = normalizeAppearanceTheme(raw.appearanceTheme)
+    const launchAtLogin = raw.launchAtLogin !== false
+    const startInBackground = raw.startInBackground === true
+    const closeToTray = raw.closeToTray !== false
+    const onboardingCompleted = raw.onboardingCompleted === true
+    const toggleSounds = raw.toggleSounds !== false
+    const muteWhenDictating = raw.muteWhenDictating !== false
+    const micDeviceId = normalizeNonEmptyString(raw.micDeviceId, DEFAULT_MIC_DEVICE_ID)
+    const micSelected = normalizeNonEmptyString(raw.micSelected, DEFAULT_MIC_SELECTED_LABEL)
+    const preferredMicDeviceId = normalizeNonEmptyString(raw.preferredMicDeviceId, micDeviceId)
+    const preferredMicSelected = normalizeNonEmptyString(raw.preferredMicSelected, micSelected)
+    const micExplicitlySet = raw.micExplicitlySet === true
     const agentVoiceId = getAgentVoiceOptionById(
       typeof raw.agentVoiceId === 'string' ? raw.agentVoiceId : undefined
     ).id
     const agentVoiceSpeed = normalizeAgentVoiceSpeed(raw.agentVoiceSpeed)
     const agentVoiceEnabled = raw.agentVoiceEnabled !== false
+    const remindersEnabled = raw.remindersEnabled !== false
+    const showBarAlways = raw.showBarAlways === true
+    const hideSideNotchWhenMinimized = raw.hideSideNotchWhenMinimized === true
+    const sideNotchHiddenUntil = normalizeSideNotchHiddenUntil(raw.sideNotchHiddenUntil)
+    const hideTopNotch = raw.hideTopNotch === true
     return {
       hotkey,
       agentHotkeys,
@@ -571,16 +650,33 @@ export class SettingsStore {
       agentDoubleTapEnabled,
       asrMode,
       appearanceTheme,
+      launchAtLogin,
+      startInBackground,
+      closeToTray,
+      onboardingCompleted,
+      toggleSounds,
+      muteWhenDictating,
+      micDeviceId,
+      micSelected,
+      preferredMicDeviceId,
+      preferredMicSelected,
+      micExplicitlySet,
       agentVoiceId,
       agentVoiceSpeed,
       agentVoiceEnabled,
+      remindersEnabled,
+      showBarAlways,
+      hideSideNotchWhenMinimized,
+      sideNotchHiddenUntil,
+      hideTopNotch,
       dictation: normalizeDictationSettings(raw.dictation),
       speech: normalizeSpeechSettings(raw.speech),
       languageModel: normalizeLanguageModelSettings(raw.languageModel),
       agentMemory: normalizeAgentMemorySettings(raw.agentMemory),
       integrationActionPermissions: normalizeIntegrationActionPermissions(
         raw.integrationActionPermissions
-      )
+      ),
+      nativeActionToggles: normalizeNativeActionToggles(raw.nativeActionToggles)
     }
   }
 }
