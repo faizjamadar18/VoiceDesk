@@ -45,7 +45,7 @@ export function ToggleSwitch({
         // Theme-aware background colors
         checkedBg,
         uncheckedBg,
-        disabled && 'cursor-not-allowed opacity-50',
+        disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
         className
       )}
     >
@@ -57,6 +57,7 @@ export function ToggleSwitch({
         checked={isChecked}
         disabled={disabled}
         onChange={(event) => {
+          if (disabled) return
           setInternalChecked(event.target.checked)
           onCheckedChange?.(event.target.checked)
         }}
