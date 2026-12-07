@@ -1,51 +1,291 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import Link from "next/link";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 
-const NAV_HTML = `<nav data-scrolled="false" class="nav-root fixed left-0 right-0 z-50" style="top:0;--nav-collapsed-width:54rem;--nav-notch-clip:polygon(0.000px 0.000px, calc(100% - 0.000px) 0.000px, calc(100% - 1.929px) 0.117px, calc(100% - 3.829px) 0.465px, calc(100% - 5.674px) 1.040px, calc(100% - 7.436px) 1.833px, calc(100% - 9.089px) 2.832px, calc(100% - 10.610px) 4.024px, calc(100% - 11.976px) 5.390px, calc(100% - 13.168px) 6.911px, calc(100% - 14.167px) 8.564px, calc(100% - 14.960px) 10.326px, calc(100% - 15.535px) 12.171px, calc(100% - 15.883px) 14.071px, calc(100% - 16.000px) 16.000px, calc(100% - 16.000px) calc(100% - 35.000px), calc(100% - 16.255px) calc(100% - 30.781px), calc(100% - 17.017px) calc(100% - 26.624px), calc(100% - 18.274px) calc(100% - 22.589px), calc(100% - 20.009px) calc(100% - 18.735px), calc(100% - 22.196px) calc(100% - 15.118px), calc(100% - 24.802px) calc(100% - 11.791px), calc(100% - 27.791px) calc(100% - 8.802px), calc(100% - 31.118px) calc(100% - 6.196px), calc(100% - 34.735px) calc(100% - 4.009px), calc(100% - 38.589px) calc(100% - 2.274px), calc(100% - 42.624px) calc(100% - 1.017px), calc(100% - 46.781px) calc(100% - 0.255px), calc(100% - 51.000px) calc(100% - 0.000px), 51.000px calc(100% - 0.000px), 46.781px calc(100% - 0.255px), 42.624px calc(100% - 1.017px), 38.589px calc(100% - 2.274px), 34.735px calc(100% - 4.009px), 31.118px calc(100% - 6.196px), 27.791px calc(100% - 8.802px), 24.802px calc(100% - 11.791px), 22.196px calc(100% - 15.118px), 20.009px calc(100% - 18.735px), 18.274px calc(100% - 22.589px), 17.017px calc(100% - 26.624px), 16.255px calc(100% - 30.781px), 16.000px calc(100% - 35.000px), 16.000px 16.000px, 15.883px 14.071px, 15.535px 12.171px, 14.960px 10.326px, 14.167px 8.564px, 13.168px 6.911px, 11.976px 5.390px, 10.610px 4.024px, 9.089px 2.832px, 7.436px 1.833px, 5.674px 1.040px, 3.829px 0.465px, 1.929px 0.117px);--nav-notch-overhang:16px;--nav-notch-radius:35px;--nav-lens-blur:3px"><div class="nav-bar relative max-w-7xl mx-auto px-4 md:px-6 pb-4"><div class="nav-shell"><svg class="nav-notch-shadow" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"><defs><filter id="nav-notch-shadow-blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="8.5"></feGaussianBlur></filter><mask id="nav-notch-shadow-mask" maskUnits="userSpaceOnUse"><rect data-field="true" fill="#fff"></rect><polygon data-cut="true" fill="#000"></polygon></mask></defs><g mask="url(#nav-notch-shadow-mask)"><polygon data-shape="true" fill="rgba(0, 58, 116, 0.16)" filter="url(#nav-notch-shadow-blur)" transform="translate(0 3)"></polygon></g></svg><div class="glass-filter"></div><div class="glass-overlay"></div><div class="nav-notch-sheen"></div><svg class="nav-notch-rim" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"><defs><linearGradient id="nav-notch-bevel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1a33" stop-opacity="0.13"></stop><stop offset="0.30" stop-color="#0b1a33" stop-opacity="0.03"></stop><stop offset="0.72" stop-color="#ffffff" stop-opacity="0.07"></stop><stop offset="1" stop-color="#ffffff" stop-opacity="0.40"></stop></linearGradient><linearGradient id="nav-notch-rim-gradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fa9c8" stop-opacity="0.10"></stop><stop offset="0.45" stop-color="#6e8cb2" stop-opacity="0.138"></stop><stop offset="0.78" stop-color="#4a6a9c" stop-opacity="0.213"></stop><stop offset="1" stop-color="#3d5c8c" stop-opacity="0.27"></stop></linearGradient><filter id="nav-notch-bevel-soften" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="1.6"></feGaussianBlur></filter></defs><polyline data-outline="true" fill="none" stroke="url(#nav-notch-bevel)" stroke-width="9" stroke-linejoin="round" filter="url(#nav-notch-bevel-soften)"></polyline><polyline data-outline="true" fill="none" stroke="url(#nav-notch-rim-gradient)" stroke-width="1.25" stroke-linejoin="round"></polyline></svg><svg style="position:absolute;width:0;height:0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs><filter id="lg-dist" x="-50%" y="-50%" width="200%" height="200%" filterUnits="objectBoundingBox" primitiveUnits="userSpaceOnUse" color-interpolation-filters="linearRGB"><feTurbulence type="fractalNoise" baseFrequency="0.008 0.008" numOctaves="2" seed="92" stitchTiles="stitch" result="noise"></feTurbulence><feGaussianBlur in="noise" stdDeviation="2" result="blurred"></feGaussianBlur><feDisplacementMap in="SourceGraphic" in2="blurred" scale="70" xChannelSelector="R" yChannelSelector="G" result="displacement"></feDisplacementMap></filter></defs></svg><svg style="position:absolute;width:0;height:0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs><filter id="nav-liquid-glass" x="0%" y="0%" width="100%" height="100%" filterUnits="objectBoundingBox" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-  <feImage href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22864%22%20height%3D%2276%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%220%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22rgb(0%2C0%2C0)%22%2F%3E%3Cstop%20offset%3D%220.011%22%20stop-color%3D%22rgb(64%2C64%2C64)%22%2F%3E%3Cstop%20offset%3D%220.022%22%20stop-color%3D%22rgb(104%2C104%2C104)%22%2F%3E%3Cstop%20offset%3D%220.033%22%20stop-color%3D%22rgb(123%2C123%2C123)%22%2F%3E%3Cstop%20offset%3D%220.044%22%20stop-color%3D%22rgb(128%2C128%2C128)%22%2F%3E%3Cstop%20offset%3D%220.956%22%20stop-color%3D%22rgb(128%2C128%2C128)%22%2F%3E%3Cstop%20offset%3D%220.967%22%20stop-color%3D%22rgb(133%2C133%2C133)%22%2F%3E%3Cstop%20offset%3D%220.978%22%20stop-color%3D%22rgb(152%2C152%2C152)%22%2F%3E%3Cstop%20offset%3D%220.989%22%20stop-color%3D%22rgb(192%2C192%2C192)%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22rgb(255%2C255%2C255)%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%22864%22%20height%3D%2276%22%20fill%3D%22url(%23g)%22%2F%3E%3C%2Fsvg%3E" x="0%" y="0%" width="100%" height="100%" preserveAspectRatio="none" result="rampX"/>
-  <feImage href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22864%22%20height%3D%2276%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22rgb(128%2C128%2C128)%22%2F%3E%3Cstop%20offset%3D%220.1%22%20stop-color%3D%22rgb(128%2C128%2C128)%22%2F%3E%3Cstop%20offset%3D%220.325%22%20stop-color%3D%22rgb(133%2C133%2C133)%22%2F%3E%3Cstop%20offset%3D%220.55%22%20stop-color%3D%22rgb(152%2C152%2C152)%22%2F%3E%3Cstop%20offset%3D%220.775%22%20stop-color%3D%22rgb(192%2C192%2C192)%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22rgb(255%2C255%2C255)%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%22864%22%20height%3D%2276%22%20fill%3D%22url(%23g)%22%2F%3E%3C%2Fsvg%3E" x="0%" y="0%" width="100%" height="100%" preserveAspectRatio="none" result="rampY"/>
-  <feColorMatrix in="rampX" type="matrix" result="mapX" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1"/>
-  <feColorMatrix in="rampY" type="matrix" result="mapY" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1"/>
-  <feComposite in="mapX" in2="mapY" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="map"/>
-  <feDisplacementMap in="SourceGraphic" in2="map" scale="49" xChannelSelector="R" yChannelSelector="G" result="lensR"/>
-  <feDisplacementMap in="SourceGraphic" in2="map" scale="48" xChannelSelector="R" yChannelSelector="G" result="lensG"/>
-  <feDisplacementMap in="SourceGraphic" in2="map" scale="47" xChannelSelector="R" yChannelSelector="G" result="lensB"/>
-  <feColorMatrix in="lensR" type="matrix" result="onlyR" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/>
-  <feColorMatrix in="lensG" type="matrix" result="onlyG" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0"/>
-  <feColorMatrix in="lensB" type="matrix" result="onlyB" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0"/>
-  <feBlend in="onlyR" in2="onlyG" mode="lighten" result="lensRG"/>
-  <feBlend in="lensRG" in2="onlyB" mode="lighten" result="lensed"/>
-  <feImage href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22864%22%20height%3D%2276%22%3E%3Cpolygon%20points%3D%220.00%2C0.00%20864.00%2C0.00%20862.07%2C0.12%20860.17%2C0.46%20858.33%2C1.04%20856.56%2C1.83%20854.91%2C2.83%20853.39%2C4.02%20852.02%2C5.39%20850.83%2C6.91%20849.83%2C8.56%20849.04%2C10.33%20848.46%2C12.17%20848.12%2C14.07%20848.00%2C16.00%20848.00%2C41.00%20847.74%2C45.22%20846.98%2C49.38%20845.73%2C53.41%20843.99%2C57.27%20841.80%2C60.88%20839.20%2C64.21%20836.21%2C67.20%20832.88%2C69.80%20829.27%2C71.99%20825.41%2C73.73%20821.38%2C74.98%20817.22%2C75.74%20813.00%2C76.00%2051.00%2C76.00%2046.78%2C75.74%2042.62%2C74.98%2038.59%2C73.73%2034.73%2C71.99%2031.12%2C69.80%2027.79%2C67.20%2024.80%2C64.21%2022.20%2C60.88%2020.01%2C57.27%2018.27%2C53.41%2017.02%2C49.38%2016.26%2C45.22%2016.00%2C41.00%2016.00%2C16.00%2015.88%2C14.07%2015.54%2C12.17%2014.96%2C10.33%2014.17%2C8.56%2013.17%2C6.91%2011.98%2C5.39%2010.61%2C4.02%209.09%2C2.83%207.44%2C1.83%205.67%2C1.04%203.83%2C0.46%201.93%2C0.12%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E" x="0" y="0" width="864" height="76" result="notch"/>
-  <feComposite in="lensed" in2="notch" operator="in"/>
-</filter></defs></svg><div class="glass-content"><div class="flex items-center justify-between w-full gap-6 md:gap-8 lg:gap-9"><div class="flex items-center shrink-0"><a aria-label="VoiceDesk" class="flex items-center cursor-pointer relative" href="/"><span aria-hidden="true" class="text-[26px] leading-none font-semibold tracking-tight text-gray-900 opacity-100">VoiceDesk</span><img alt="VoiceDesk logo" aria-hidden="true" width="240" height="80" decoding="async" data-nimg="1" class="h-[14px] md:h-[16px] w-auto opacity-0 absolute" style="color:transparent" srcSet="/voiceOsLogo.png 1x, /voiceOsLogo.png 2x" src="/voiceOsLogo.png"/></a></div><div class="flex items-center shrink-0"><a href="mailto:faizjamadar18@gmail.com?subject=VoiceDesk%20early%20access" class="group nav-download-cta py-2 px-4 md:px-[18px] text-[15px] leading-[22px] rounded-full ml-1 lg:ml-2 font-medium whitespace-nowrap flex items-center gap-1.5 shrink-0">Get early access<svg class="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"></path><path d="M7 7h10v10"></path></svg></a></div></div></div></div></div></nav>`;
+const NAV_LINKS = [
+  { label: "Apps", href: "#productivity-graph" },
+  { label: "Agent", href: "#voice-to-action" },
+  { label: "Dictation", href: "#dictation" },
+  { label: "Private", href: "#private" },
+];
+
+const GITHUB_REPO_URL = "https://github.com/faizjamadar18/VoiceDesk";
+const DOWNLOAD_URL =
+  "https://github.com/faizjamadar18/VoiceDesk/releases";
+
+const GitHubMark = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path
+      fill="currentColor"
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"
+    />
+  </svg>
+);
+
+const WindowsMark = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="currentColor">
+    <path d="M3 5.45v6.38l7.5.07V5.45zm0 13.1l7.5 1.05v-6.45L3 13.1zm8.4 1.18L21 21V12.55H11.4zm0-15.48v6.38H21V3z" />
+  </svg>
+);
 
 /**
- * Renders the liquid-glass top navigation bar and wires its scroll state.
+ * Hydrilla-style collapsing glass navigation.
+ *
+ * The bar stays wide at the top of the page, then contracts into a rounded
+ * pill after 50px of scroll. Nav links and the secondary action collapse to
+ * zero width over 500ms so the remaining logo + CTA travel inward together.
  */
 export default function Navbar() {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [scrolled, setScrolled] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  const [holdWidth, setHoldWidth] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const frameRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const navRoot = document.querySelector<HTMLElement>(".nav-root");
-    if (!navRoot) return;
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduceMotion(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
 
-    // Scroll listener
-    const handleScroll = () => {
-      if (window.scrollY > 20) {
-        navRoot.setAttribute("data-scrolled", "true");
-      } else {
-        navRoot.setAttribute("data-scrolled", "false");
-      }
+  useEffect(() => {
+    let frame = 0;
+
+    const apply = () => setScrolled(window.scrollY > 50);
+    const onScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        apply();
+      });
     };
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    handleScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    window.addEventListener("load", apply);
+    apply();
 
     return () => {
-      window.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      window.removeEventListener("load", apply);
+      if (frame) window.cancelAnimationFrame(frame);
     };
   }, []);
 
-  return <div ref={containerRef} className="contents" dangerouslySetInnerHTML={{ __html: NAV_HTML }} />;
+  // Keep the expanded width for one collapse-duration after scrolling back up,
+  // so the links have room to fade in instead of being squeezed immediately.
+  useEffect(() => {
+    if (scrolled) {
+      const timer = window.setTimeout(() => setHoldWidth(true), 0);
+      return () => window.clearTimeout(timer);
+    }
+
+    const timer = window.setTimeout(
+      () => setHoldWidth(false),
+      reduceMotion ? 0 : 520
+    );
+    return () => window.clearTimeout(timer);
+  }, [scrolled, reduceMotion]);
+
+  useEffect(() => {
+    if (scrolled || holdWidth) return;
+    const element = frameRef.current;
+    if (!element) return;
+
+    const measure = () => setMeasuredWidth(element.getBoundingClientRect().width);
+    measure();
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [scrolled, holdWidth]);
+
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => {
+      if (query.matches) setMobileOpen(false);
+    };
+    query.addEventListener("change", closeOnDesktop);
+    return () => query.removeEventListener("change", closeOnDesktop);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    const onPointerDown = (event: MouseEvent) => {
+      if (!frameRef.current?.contains(event.target as Node)) {
+        setMobileOpen(false);
+      }
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+      document.body.style.overflow = "";
+    };
+  }, [mobileOpen]);
+
+  const expandedHoldStyle =
+    !scrolled && holdWidth && measuredWidth > 0
+      ? { minWidth: `min(${Math.round(measuredWidth)}px, 100%)` }
+      : undefined;
+
+  // On the landing page, the logo acts as a smooth "back to hero" control
+  // instead of a normal route navigation that would do nothing.
+  const handleBrandClick = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    if (window.location.pathname !== "/") return;
+    event.preventDefault();
+    setMobileOpen(false);
+    window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+  };
+
+  return (
+    <header className="vd-nav" data-scrolled={scrolled} data-site-navbar="true">
+      <div className="vd-nav__frame" ref={frameRef} style={expandedHoldStyle}>
+        <div className="vd-nav__bar">
+          <div className="vd-nav__row">
+            <Link
+              className="vd-nav__brand"
+              href="/"
+              aria-label="VoiceDesk"
+              onClick={handleBrandClick}
+            >
+              <span className="vd-nav__brand-inner">
+                {/* Official mark taken from the footer lockup. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  className="vd-nav__mark"
+                  src="/voicedesk-footer-mark.svg"
+                  width="167"
+                  height="120"
+                  alt=""
+                  aria-hidden="true"
+                />
+              </span>
+            </Link>
+
+            <nav
+              className="vd-nav__links"
+              aria-hidden={scrolled}
+              aria-label="Primary"
+            >
+              <div className="vd-nav__links-inner">
+                {NAV_LINKS.map((link) => (
+                  <a
+                    key={link.label}
+                    className="vd-nav__link"
+                    href={link.href}
+                    tabIndex={scrolled ? -1 : 0}
+                  >
+                    {link.label}
+                  </a>
+                ))}
+              </div>
+            </nav>
+
+            <div className="vd-nav__actions">
+              <a
+                className="vd-nav__btn vd-nav__btn--github"
+                href={GITHUB_REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Star VoiceDesk on GitHub"
+              >
+                <GitHubMark />
+                <span>Star</span>
+              </a>
+
+              <a
+                className="vd-nav__btn vd-nav__btn--download"
+                href={DOWNLOAD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Download VoiceDesk"
+              >
+                <WindowsMark />
+                <span>Download</span>
+              </a>
+
+              <button
+                type="button"
+                className="vd-nav__menu-btn"
+                aria-label={mobileOpen ? "Close menu" : "Open menu"}
+                aria-expanded={mobileOpen}
+                aria-controls="vd-mobile-menu"
+                onClick={() => setMobileOpen((open) => !open)}
+              >
+                <span className="vd-nav__hamburger" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div
+          id="vd-mobile-menu"
+          className="vd-nav__mobile"
+          data-open={mobileOpen}
+          aria-hidden={!mobileOpen}
+        >
+          <nav className="vd-nav__mobile-links" aria-label="Mobile">
+            {NAV_LINKS.map((link) => (
+              <a
+                key={link.label}
+                className="vd-nav__mobile-link"
+                href={link.href}
+                tabIndex={mobileOpen ? 0 : -1}
+                onClick={() => setMobileOpen(false)}
+              >
+                {link.label}
+              </a>
+            ))}
+            <a
+              className="vd-nav__mobile-cta vd-nav__mobile-cta--github"
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Star VoiceDesk on GitHub"
+              tabIndex={mobileOpen ? 0 : -1}
+            >
+              <GitHubMark />
+              <span>Star</span>
+            </a>
+            <a
+              className="vd-nav__mobile-cta vd-nav__mobile-cta--download"
+              href={DOWNLOAD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Download VoiceDesk"
+              tabIndex={mobileOpen ? 0 : -1}
+            >
+              <WindowsMark />
+              <span>Download</span>
+            </a>
+          </nav>
+        </div>
+      </div>
+    </header>
+  );
 }
