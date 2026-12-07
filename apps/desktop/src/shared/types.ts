@@ -1578,6 +1578,25 @@ export interface NotchDecision {
   busy: boolean
 }
 
+export interface PromptShotSummary {
+  badge: number
+  thumb: string
+  appName?: string | null
+  windowTitle?: string | null
+}
+
+export interface NotchStagedDraft {
+  draftId: string
+  text: string
+  status: 'editing' | 'updating'
+}
+
+export interface NotchStagedPrompt {
+  promptId: string
+  text: string
+  shots: PromptShotSummary[]
+}
+
 export interface NotchStatePayload {
   phase: NotchPhase
   status?: string | null
@@ -1596,6 +1615,9 @@ export interface NotchStatePayload {
    * notch pins it as a chip; the agent receives it as edit context.
    */
   selectedText?: string[] | null
+  gestureShotThumbs?: Record<number, string> | null
+  stagedDraft?: NotchStagedDraft | null
+  stagedPrompt?: NotchStagedPrompt | null
   handsFree?: boolean
   skipSound?: boolean
   remainingSeconds?: number | null
@@ -1652,11 +1674,76 @@ export interface ScreenOverlayStart {
   height: number
   cursor?: ScreenOverlayPoint
   tagText?: string
+  gestures?: boolean
 }
 
 export interface ScreenOverlayCompose {
   image: Uint8Array | string
   mimeType?: 'image/jpeg' | 'image/png'
+}
+
+export interface ScreenOverlayGestureDetected {
+  seq: number
+  kind: 'circle' | 'scribble'
+  centerX: number
+  centerY: number
+  minX: number
+  minY: number
+  width: number
+  height: number
+  capturedAtMs: number
+}
+
+export interface ScreenOverlayGestureCaptureRequest {
+  seq: number
+  badge: number
+  image: Uint8Array | string
+  mimeType?: 'image/jpeg' | 'image/png'
+  rect: { x: number; y: number; width: number; height: number }
+  scale: number
+  afterCaptureAtMs: number
+}
+
+export interface ScreenOverlayGestureCaptured {
+  seq: number
+  full: ArrayBuffer | Uint8Array
+  thumbDataUrl: string
+  capturedAtMs: number
+}
+
+export interface ScreenOverlayGestureReject {
+  seq: number
+  count: number
+  max: number
+}
+
+export interface ScreenFrame {
+  imageBase64: string
+  mimeType: 'image/jpeg' | 'image/png'
+}
+
+export interface GestureShot {
+  badge: number
+  appName: string | null
+  windowTitle: string | null
+  data: Uint8Array
+  thumbDataUrl: string
+  voicedMsAtCapture: number | null
+  capturedAtMs: number
+}
+
+export interface GestureSpeechSummary {
+  startedAtMs: number
+  endedAtMs: number
+  totalVoicedMs: number
+}
+
+export interface ScreenTurn {
+  marked: boolean
+  frame: ScreenFrame | null
+  error: string | null
+  gestureShots?: GestureShot[]
+  speech?: GestureSpeechSummary | null
 }
 
 /** The narrow surface exposed to the dedicated overlay preload. */
