@@ -97,6 +97,23 @@
 
   let phase = "landed";
   let frontIndex = 0;
+  let running = false;
+
+  // The deck is driven by chained timers. Tracking them lets the embedder
+  // pause the loop off screen and restart it cleanly from WhatsApp on entry.
+  const timers = new Set();
+  const later = (fn, delay) => {
+    const id = setTimeout(() => {
+      timers.delete(id);
+      fn();
+    }, delay);
+    timers.add(id);
+    return id;
+  };
+  const clearTimers = () => {
+    timers.forEach((id) => clearTimeout(id));
+    timers.clear();
+  };
 
   const setPhase = (next) => {
     phase = next;
