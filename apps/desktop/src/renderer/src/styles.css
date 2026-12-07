@@ -4743,26 +4743,24 @@ html:not(.dark) .sidebar-account[aria-expanded="true"] .account-chevron,
 
 html:not(.dark) .dashboard-main-pane,
 .light .dashboard-main-pane {
-  background-color: rgba(243, 247, 254, 0.15);
+  background-color: var(--vowen-page);
 }
 
 html:not(.dark) .dashboard-content-frame,
 .light .dashboard-content-frame {
-  background: var(--content-background-gradient);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow: none;
+  background-color: var(--vowen-panel);
 }
 
 html:not(.dark) .dashboard-bottom-fade,
 .light .dashboard-bottom-fade {
   background: linear-gradient(
     to top,
-    #f5f5f5 0%,
-    #f5f5f5 5%,
-    rgba(245, 245, 245, 0.98) 15%,
-    rgba(245, 245, 245, 0.85) 35%,
-    rgba(245, 245, 245, 0.5) 60%,
-    rgba(245, 245, 245, 0.2) 80%,
+    var(--vowen-panel) 0%,
+    var(--vowen-panel) 5%,
+    color-mix(in srgb, var(--vowen-panel) 98%, transparent) 15%,
+    color-mix(in srgb, var(--vowen-panel) 85%, transparent) 35%,
+    color-mix(in srgb, var(--vowen-panel) 50%, transparent) 60%,
+    color-mix(in srgb, var(--vowen-panel) 20%, transparent) 80%,
     transparent 100%
   );
 }
