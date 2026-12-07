@@ -97,6 +97,8 @@ const api: KestrelApi = {
   getState: () => ipcRenderer.invoke(IPC.getState) as Promise<KestrelRuntimeState>,
   retryHotkey: () => ipcRenderer.invoke(IPC.retryHotkey) as Promise<KestrelRuntimeState>,
   getSettings: () => ipcRenderer.invoke(IPC.getSettings) as Promise<KestrelSettings>,
+  getSettingsSync: () =>
+    ipcRenderer.sendSync(IPC.getSettingsSync) as KestrelSettings | null,
   saveSettings: (settings) =>
     ipcRenderer.invoke(IPC.saveSettings, settings) as Promise<SaveSettingsResult>,
   setShortcutCapture: (enabled) => ipcRenderer.send(IPC.shortcutCapture, enabled),
