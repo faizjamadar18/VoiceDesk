@@ -173,6 +173,7 @@
 
   const renderWords = (app) => {
     if (!captionText) return [];
+    caption.removeAttribute("data-empty");
     const words = CAPTIONS[app].spoken.split(/\s+/);
     captionText.innerHTML = words
       .map((word) => {
