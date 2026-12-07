@@ -431,8 +431,11 @@ export class OverlayScreenService implements ScreenService {
       return
     }
 
+    this.sessionId += 1
+    const sessionId = this.sessionId
     this.lockedDisplay = display
     this.tracker.reset()
+    this.resetGestureAndSpeechState(this.now())
 
     let initialCursor: ScreenOverlayPoint | undefined
     try {
@@ -446,19 +449,110 @@ export class OverlayScreenService implements ScreenService {
     }
 
     try {
-      this.options.overlay.show(display.bounds, initialCursor)
+      this.options.overlay.show(display.bounds, initialCursor, {
+        gestures: toggles.createPrompt
+      })
     } catch (error) {
       console.error('[screen] could not show the overlay', error)
       this.lockedDisplay = null
+      this.resetGestureAndSpeechState(null)
       return
     }
 
     const timer = setInterval(() => {
       const active = this.active
-      if (active) this.sampleCursor(active.display)
+      if (active && active.id === sessionId) {
+        this.sampleCursor(active.display)
+      }
     }, this.pollIntervalMs)
-    this.active = { display, timer }
+    this.active = {
+      id: sessionId,
+      display,
+      timer,
+      createPromptEnabled: toggles.createPrompt
+    }
     this.sampleCursor(display)
+  }
+
+  setPointerDown(down: boolean): void {
+    this.pointerDown = Boolean(down)
+    this.options.overlay.setPointerDown?.(this.pointerDown)
+  }
+
+  notifyWindowContextChanged(): void {
+    this.captureContextRevision += 1
+    if (this.cachedCleanFrame) {
+      this.cachedCleanFrame.stale = true
+    }
+  }
+
+  recordAudioRms(rms: number, durationMs?: number): void {
+    if (!this.active || this.speechStartedAtMs === null) return
+    if (!Number.isFinite(rms)) return
+
+    const nowMs = this.now()
+    const chunkMs =
+      typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0
+        ? durationMs
+        : Math.max(0, Math.min(200, nowMs - this.lastAudioSampleAtMs))
+
+    this.lastAudioSampleAtMs = nowMs
+    this.hasSpeechSamples = true
+    if (rms >= SPEECH_RMS_THRESHOLD) {
+      this.voicedMs += chunkMs
+    }
+  }
+
+  async handleGestureDetected(
+    gesture: ScreenOverlayGestureDetected
+  ): Promise<GestureShot | null> {
+    const active = this.active
+    if (!active || this.finalizingSessionId === active.id) return null
+    if (!active.createPromptEnabled || !this.readActionToggles().createPrompt) {
+      return null
+    }
+    if (this.pointerDown) return null
+
+    const displayId = active.display.id
+    const contextRevision = this.captureContextRevision
+    const region: ScreenRect = {
+      x: gesture.minX,
+      y: gesture.minY,
+      width: gesture.width,
+      height: gesture.height
+    }
+    for (const prior of this.gestureRegions) {
+      if (
+        prior.displayId === displayId &&
+        prior.contextRevision === contextRevision &&
+        gestureRegionsOverlap(prior.region, region)
+      ) {
+        return null
+      }
+    }
+
+    if (this.gestureShots.length >= MAX_GESTURE_SHOTS) {
+      this.safeRejectGesture({
+        seq: gesture.seq,
+        count: this.gestureShots.length,
+        max: MAX_GESTURE_SHOTS
+      })
+      return null
+    }
+
+    if (this.gestureBusy) return null
+    this.gestureBusy = true
+
+    const run = this.captureGestureShot(active, gesture, region, contextRevision).finally(
+      () => {
+        this.gestureBusy = false
+        if (this.inFlightGesture === run) {
+          this.inFlightGesture = null
+        }
+      }
+    )
+    this.inFlightGesture = run
+    return run
   }
 
   async finish(): Promise<ScreenTurn> {
