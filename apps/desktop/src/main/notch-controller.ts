@@ -267,14 +267,45 @@ export class NotchController {
   private submissionGeneration = 0
   private acting = false
   private disposed = false
+  private restingEnabled = false
   /** Text pinned for this turn, one chip per captured selection. */
   private selectedText: string[] = []
   /** True when a capture landed while the hold was still arming. */
   private selectionFromPress = false
+  /** Latest editability probe for the target window prior to/outside a session. */
+  private pendingTargetEditable: boolean | null | undefined = undefined
+  /** Thumbnails keyed by gesture marker index for the current turn. */
+  private gestureShotThumbs: Record<number, string> | null = null
+  /** Active staged draft card (preserved when parked via outside-click dismiss). */
+  private stagedDraft: NotchStagedDraft | null = null
+  /** Active staged prompt card (preserved when parked via outside-click dismiss). */
+  private stagedPrompt: NotchStagedPrompt | null = null
   private lastState: NotchStatePayload | null = null
 
   constructor(options: NotchControllerOptions) {
     this.options = options
+    this.restingEnabled = Boolean(options.restingEnabled)
+    if (this.restingEnabled) {
+      this.options.presenter.setRestingEnabled?.(true)
+    }
+  }
+
+  isVisible(): boolean {
+    return this.visible
+  }
+
+  setRestingEnabled(enabled: boolean): void {
+    if (this.disposed) return
+    const next = Boolean(enabled)
+    this.restingEnabled = next
+    this.options.presenter.setRestingEnabled?.(next)
+    if (!this.options.presenter.setRestingEnabled && !this.visible && !this.hasNotchActiveWork()) {
+      if (next) {
+        this.options.presenter.collapseToIdle?.()
+      } else {
+        this.options.presenter.hide()
+      }
+    }
   }
 
   get active(): boolean {
@@ -366,6 +397,86 @@ export class NotchController {
     this.republish()
   }
 
+  /** Attach whether the target external control can accept text insertion. */
+  attachTargetEditable(editable: boolean | null): void {
+    if (this.disposed) return
+    if (this.session !== null) {
+      this.session.targetEditable = editable
+      return
+    }
+    this.pendingTargetEditable = editable
+  }
+
+  hasStagedCard(): boolean {
+    return this.stagedDraft !== null || this.stagedPrompt !== null
+  }
+
+  dismissStagedDraft(draftId?: string): boolean {
+    if (this.stagedDraft === null) return false
+    if (draftId !== undefined && this.stagedDraft.draftId !== draftId) return false
+    this.stagedDraft = null
+    this.options.onClearStagedDraft?.()
+    this.syncAfterStagedCardDismiss()
+    return true
+  }
+
+  dismissStagedPrompt(promptId?: string): boolean {
+    if (this.stagedPrompt === null) return false
+    if (promptId !== undefined && this.stagedPrompt.promptId !== promptId) return false
+    this.stagedPrompt = null
+    this.options.onClearStagedPrompt?.()
+    this.syncAfterStagedCardDismiss()
+    return true
+  }
+
+  clearStagedState(): void {
+    this.gestureShotThumbs = null
+    const hadDraft = this.stagedDraft !== null
+    const hadPrompt = this.stagedPrompt !== null
+    this.stagedDraft = null
+    this.stagedPrompt = null
+    if (hadDraft) this.options.onClearStagedDraft?.()
+    if (hadPrompt) this.options.onClearStagedPrompt?.()
+    if (hadDraft || hadPrompt) {
+      this.syncAfterStagedCardDismiss()
+    }
+  }
+
+  private currentActionToggles(): NativeActionToggles {
+    return normalizeNativeActionToggles(this.options.getActionToggles?.())
+  }
+
+  private resolveTurnTargetEditable(session?: ActiveSession | null): boolean | null | undefined {
+    if (session && session.targetEditable !== undefined) {
+      return session.targetEditable
+    }
+    if (this.pendingTargetEditable !== undefined) {
+      return this.pendingTargetEditable
+    }
+    return this.options.getTargetEditable?.()
+  }
+
+  private revertUpdatingStagedDraft(): void {
+    if (this.stagedDraft?.status === 'updating') {
+      this.stagedDraft = { ...this.stagedDraft, status: 'editing' }
+    }
+  }
+
+  private syncAfterStagedCardDismiss(): void {
+    if (this.disposed || this.session !== null || this.acting) return
+    this.republish()
+    if (
+      this.visible &&
+      !this.hasStagedCard() &&
+      !this.lastState?.message &&
+      !this.lastState?.card &&
+      !this.lastState?.results &&
+      !this.lastState?.decision
+    ) {
+      this.hidePresenter()
+    }
+  }
+
   private isDictationActive(): boolean {
     const state = this.options.dictationCoordinator?.getState?.()
     if (state !== undefined && state !== 'idle') return true
@@ -414,10 +525,16 @@ export class NotchController {
     this.clearFileResults()
     this.decision = null
     this.acting = false
+    this.gestureShotThumbs = null
+    if (this.stagedDraft?.status === 'editing') {
+      this.stagedDraft = { ...this.stagedDraft, status: 'updating' }
+    }
     // A fresh turn never inherits the previous turn's chip, but a selection
     // captured during this press must survive into the listening state.
     if (!this.selectionFromPress) this.selectedText = []
     this.selectionFromPress = false
+    const pendingEditable = this.pendingTargetEditable
+    this.pendingTargetEditable = undefined
     const handsFree = Boolean(options?.handsFree)
     const session: ActiveSession = {
       id: this.nextSessionId++,
@@ -429,7 +546,8 @@ export class NotchController {
       finalizing: false,
       endTimer: null,
       turnError: null,
-      screenTurn: null
+      screenTurn: null,
+      ...(pendingEditable !== undefined ? { targetEditable: pendingEditable } : {})
     }
     this.session = session
 
