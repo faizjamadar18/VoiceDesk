@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  getDefaultLanguageModel,
   GROQ_LANGUAGE_MODELS,
   IPC,
+  modelAcceptsImages,
   OPENROUTER_FALLBACK_MODELS,
   type LanguageModelStatus
 } from '../shared/types'
@@ -12,6 +14,8 @@ import { DEFAULT_GROQ_MODEL } from './assistant/groq'
 import {
   clearOpenRouterModelsCache,
   clearProviderLatches,
+  completeProviderVision,
+  ProviderVisionUnsupportedError,
   type FetchLike
 } from './language-providers'
 import {
@@ -401,7 +405,7 @@ describe('LanguageModelService', () => {
       reuseSavedGroqKey: true
     })
     expect(reused.ok).toBe(true)
-    expect(reused.status.model).toBe('openai/gpt-oss-20b')
+    expect(reused.status.model).toBe('qwen/qwen3.8-27b')
     expect(keyStore.getKey('language:groq')).toBe('gsk_speech_reused_4321')
 
     const modelUpdated = await service.testAndConnect({
@@ -531,6 +535,71 @@ describe('LanguageModelService', () => {
     const fallback = await failService.fetchOpenRouterModels()
     expect(fallback.ok).toBe(false)
     expect(fallback.models).toEqual([...OPENROUTER_FALLBACK_MODELS])
+  })
+
+  it('defaults Groq to Qwen 3.8 27B (vision-capable) and labels GPT-OSS models as Text only', () => {
+    expect(DEFAULT_GROQ_MODEL).toBe('qwen/qwen3.8-27b')
+    expect(getDefaultLanguageModel('groq')).toBe('qwen/qwen3.8-27b')
+
+    expect(GROQ_LANGUAGE_MODELS.map((m) => ({ id: m.id, label: m.label }))).toEqual([
+      { id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8 27B (Recommended)' },
+      { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B (Text only)' },
+      { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B (Text only)' }
+    ])
+
+    expect(modelAcceptsImages('groq', 'qwen/qwen3.8-27b')).toBe(true)
+    expect(modelAcceptsImages('groq', 'meta-models/muse-spark-open')).toBe(true)
+    expect(modelAcceptsImages('groq', 'meta-llama/llama-4-scout-17b-16e-instruct')).toBe(true)
+
+    expect(modelAcceptsImages('groq', 'openai/gpt-oss-20b')).toBe(false)
+    expect(modelAcceptsImages('groq', 'openai/gpt-oss-120b')).toBe(false)
+    expect(modelAcceptsImages('groq', 'llama-3.3-70b-versatile')).toBe(false)
+    expect(modelAcceptsImages('groq', 'llama-3.1-8b-instant')).toBe(false)
+  })
+
+  it('allows completeProviderVision for Groq qwen/qwen3.8-27b and rejects GPT-OSS models before fetch', async () => {
+    const seenBodies: Array<Record<string, unknown>> = []
+    const fetchImpl: FetchLike = async (_url, init) => {
+      seenBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+      return jsonResponse({ choices: [{ message: { content: 'Screen answer.' } }] })
+    }
+
+    const answer = await completeProviderVision(
+      {
+        provider: 'groq',
+        apiKey: 'gsk_test',
+        model: 'qwen/qwen3.8-27b'
+      },
+      {
+        systemPrompt: 'Describe the screen',
+        userPrompt: 'What is visible?',
+        images: [{ base64: 'AAAA', mimeType: 'image/png' }]
+      },
+      fetchImpl
+    )
+    expect(answer).toBe('Screen answer.')
+    expect(seenBodies).toHaveLength(1)
+    expect(seenBodies[0].model).toBe('qwen/qwen3.8-27b')
+    expect(seenBodies[0].reasoning_effort).toBe('none')
+
+    for (const textOnlyModel of ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']) {
+      await expect(
+        completeProviderVision(
+          {
+            provider: 'groq',
+            apiKey: 'gsk_test',
+            model: textOnlyModel
+          },
+          {
+            systemPrompt: 'Describe the screen',
+            userPrompt: 'What is visible?',
+            images: [{ base64: 'AAAA', mimeType: 'image/png' }]
+          },
+          fetchImpl
+        )
+      ).rejects.toBeInstanceOf(ProviderVisionUnsupportedError)
+    }
+    expect(seenBodies).toHaveLength(1)
   })
 })
 
