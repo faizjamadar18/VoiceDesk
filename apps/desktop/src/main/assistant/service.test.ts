@@ -34,12 +34,24 @@ import { createSlackTools } from './composio/slack'
 import type { ComposioStatus } from './composio/types'
 import { GroqPlanner, RulePlanner } from './planner'
 import { ToolRegistry } from './registry'
+import { WindowsActionExecutor, planAction } from './actions'
+import { WindowsAppCatalog } from './app-catalog'
+import { PromptInsertService, type TurnShot } from './prompt-insert'
 import {
   AssistantService,
   emptyIntegrationsStatus,
-  extractContactEvidence
+  extractContactEvidence,
+  validateArguments
 } from './service'
-import { EditTextTool } from './tools'
+import { CreatePromptTool, DraftReplyTool, EditTextTool, OpenAppTool } from './tools'
+import { openDatabase } from '../db/connection'
+import { runMigrations } from '../db/migrations'
+import { SchedulingStore } from '../scheduling/scheduling-store'
+import { resetReplayRecordsForTests } from '../scheduling/timezone'
+import type {
+  SchedulingToolRuntimeDeps,
+  VisibleNotification
+} from '../scheduling/scheduling-tools'
 import type {
   ChatTurn,
   LlmClient,
