@@ -655,7 +655,14 @@ function splitTableRow(line: string): string[] {
 
 const TABLE_SEP_RE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 
-export function VoiceOsMarkdown({ text }: { text: string }): ReactNode {
+export function VoiceOsMarkdown({
+  text,
+  variant = "default"
+}: {
+  text: string;
+  variant?: "default" | "prompt";
+}): ReactNode {
+  const isPrompt = variant === "prompt";
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
@@ -682,7 +689,7 @@ export function VoiceOsMarkdown({ text }: { text: string }): ReactNode {
       }
       i++; // consume closing fence
       blocks.push(
-        <pre key={nextKey()} style={CODE_BLOCK_STYLE}>
+        <pre key={nextKey()} style={isPrompt ? undefined : CODE_BLOCK_STYLE}>
           <code>{body.join("\n")}</code>
         </pre>
       );
@@ -691,7 +698,7 @@ export function VoiceOsMarkdown({ text }: { text: string }): ReactNode {
 
     // Horizontal rule.
     if (HR_RE.test(line)) {
-      blocks.push(<hr key={nextKey()} style={HR_STYLE} />);
+      blocks.push(<hr key={nextKey()} style={isPrompt ? undefined : HR_STYLE} />);
       i++;
       continue;
     }
