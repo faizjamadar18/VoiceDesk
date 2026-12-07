@@ -977,7 +977,26 @@ describe('AssistantService dynamic BYOK language model config', () => {
       { auth: 'Bearer gsk_dynamic_1', model: 'openai/gpt-oss-120b' }
     ])
 
-    // Switching to a vision-capable Groq model enables Screen Q&A with that model.
+    // Switching to qwen/qwen3.8-27b (Groq default) enables Screen Q&A without throwing ProviderVisionUnsupportedError.
+    activeConfig = {
+      provider: 'groq',
+      apiKey: 'gsk_dynamic_1',
+      model: 'qwen/qwen3.8-27b',
+      visionModel: 'qwen/qwen3.8-27b'
+    }
+    const qwenScreen = await service.askScreen({
+      question: 'what error?',
+      imageBase64: PNG_BASE64,
+      marked: false
+    })
+    expect(qwenScreen.answer).toBe('Dynamic answer.')
+    expect(qwenScreen.model).toBe('qwen/qwen3.8-27b')
+    expect(seenRequests[1]).toEqual({
+      auth: 'Bearer gsk_dynamic_1',
+      model: 'qwen/qwen3.8-27b'
+    })
+
+    // Switching to another vision-capable Groq model enables Screen Q&A with that model.
     activeConfig = {
       provider: 'groq',
       apiKey: 'gsk_dynamic_1',
