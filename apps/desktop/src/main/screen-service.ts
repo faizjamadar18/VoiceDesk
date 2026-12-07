@@ -37,14 +37,61 @@ export interface ScreenService {
   cancel(): void
 }
 
+export interface ScreenOverlayShowOptions {
+  tagText?: string
+  gestures?: boolean
+}
+
 /** The pure seam over the Electron overlay window. */
 export interface ScreenOverlayController {
-  show(bounds: ScreenRect, initialCursor?: ScreenOverlayPoint): void
+  show(
+    bounds: ScreenRect,
+    initialCursor?: ScreenOverlayPoint,
+    options?: ScreenOverlayShowOptions
+  ): void
   hide(): void
+  reveal?(): void
+  setGestures?(enabled: boolean): void
+  setPointerDown?(down: boolean): void
+  onGestureDetected?(
+    callback: (gesture: ScreenOverlayGestureDetected) => void
+  ): () => void
+  captureGesture?(
+    request: ScreenOverlayGestureCaptureRequest
+  ): Promise<ScreenOverlayGestureCaptured>
+  rejectGesture?(payload: ScreenOverlayGestureReject): void
+  setContentProtection?(enabled: boolean): boolean
   point(point: ScreenOverlayPoint): void
   finish(): Promise<void>
   compose(image: Uint8Array): Promise<Uint8Array>
   cancel(): void
+}
+
+export interface ScreenActionToggles {
+  insertText: boolean
+  createPrompt: boolean
+}
+
+export interface ScreenWindowAtPointResult {
+  found: boolean
+  reason?: string
+  pid?: number
+  windowId?: number
+  appName?: string
+  title?: string
+  bounds?: ScreenRect
+}
+
+export interface ScreenCropResult {
+  imageBytes: Uint8Array
+  scale: number
+  mimeType?: 'image/jpeg' | 'image/png'
+  rect?: ScreenRect
+}
+
+export interface ComputedGestureCropRect {
+  cropRect: ScreenRect
+  targetSize: { width: number; height: number }
 }
 
 export interface OverlayScreenServiceOptions {
@@ -54,11 +101,23 @@ export interface OverlayScreenServiceOptions {
   displayUnderCursor: () => ScreenDisplay
   /** Captures the full display in its physical pixel size. */
   captureDisplay: (display: ScreenDisplay) => Promise<Uint8Array>
+  getActionToggles?: () => ScreenActionToggles
+  windowAtPoint?: (x: number, y: number) => Promise<ScreenWindowAtPointResult>
+  cropDisplayImage?: (
+    image: Uint8Array,
+    display: ScreenDisplay,
+    rect: ScreenRect,
+    maxLongEdgePx: number
+  ) => Promise<ScreenCropResult>
+  canShieldCapture?: () => boolean
+  minShieldedFrameBytes?: number
+  now?: () => number
   pollIntervalMs?: number
   overlayFinishTimeoutMs?: number
   captureTimeoutMs?: number
   composeTimeoutMs?: number
   overlaySettleMs?: number
+  shieldSettleMs?: number
   sleep?: (ms: number) => Promise<void>
 }
 
