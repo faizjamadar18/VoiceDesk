@@ -1431,9 +1431,7 @@ export class NotchController {
   }
 
   private async finishMarkedScreen(
-    session: ActiveSession,
-    transcript: string,
-    displayTranscript: string,
+    ctx: ActionTurnContext,
     screenTurn: ScreenTurn | null
   ): Promise<void> {
     const frame = screenTurn?.frame
@@ -1441,26 +1439,22 @@ export class NotchController {
       const detail = screenTurn?.error
         ? `Couldn't read your screen: ${screenTurn.error}`
         : "Couldn't read your screen. Try again."
-      await this.fail(session, detail, displayTranscript || null)
+      await ctx.fail(detail)
       return
     }
 
-    const question = transcript.trim() || DEFAULT_SCREEN_QUESTION
-    await this.askScreen(session, displayTranscript.trim() || DEFAULT_SCREEN_QUESTION, {
+    const question = ctx.rawTranscript.trim() || DEFAULT_SCREEN_QUESTION
+    await this.askScreen(ctx, {
       question,
       imageBase64: frame.imageBase64,
       marked: true
     })
   }
 
-  private async captureAndAskScreen(
-    session: ActiveSession,
-    transcript: string,
-    displayTranscript: string
-  ): Promise<void> {
+  private async captureAndAskScreen(ctx: ActionTurnContext): Promise<void> {
     const screen = this.options.screen
     if (!screen) {
-      await this.fail(session, 'Screen reading is not available.', displayTranscript)
+      await ctx.fail('Screen reading is not available.')
       return
     }
 
@@ -1468,59 +1462,53 @@ export class NotchController {
     try {
       frame = await screen.capture()
     } catch (error) {
-      await this.fail(
-        session,
-        `Couldn't read your screen: ${errorMessage(error)}`,
-        displayTranscript
-      )
+      await ctx.fail(`Couldn't read your screen: ${errorMessage(error)}`)
       return
     }
-    if (this.session !== session) return
+    if (!ctx.isCurrent()) return
 
-    const question = transcript.trim() || DEFAULT_SCREEN_QUESTION
-    await this.askScreen(session, displayTranscript.trim() || DEFAULT_SCREEN_QUESTION, {
+    const question = ctx.rawTranscript.trim() || DEFAULT_SCREEN_QUESTION
+    await this.askScreen(ctx, {
       question,
       imageBase64: frame.imageBase64,
       marked: false
     })
   }
 
-  private async askScreen(
-    session: ActiveSession,
-    displayTranscript: string | null,
-    input: ScreenAskInput
-  ): Promise<void> {
-    if (this.session !== session) return
+  private async askScreen(ctx: ActionTurnContext, input: ScreenAskInput): Promise<void> {
+    if (!ctx.isCurrent()) return
+    const promptForDisplay = ctx.displayTranscript.trim() || DEFAULT_SCREEN_QUESTION
     this.acting = true
-    this.emit('acting', displayTranscript, 'Reading your screen…')
+    this.emit('acting', promptForDisplay, 'Reading your screen…')
 
     try {
       const response = await this.options.actionClient.askScreen(input)
-      if (this.session !== session) return
+      if (!ctx.isCurrent()) return
 
       const answer = typeof response.answer === 'string' ? response.answer.trim() : ''
       if (!answer) {
-        await this.fail(
-          session,
-          'The screen answer came back empty. Try again.',
-          displayTranscript
-        )
+        await ctx.fail('The screen answer came back empty. Try again.')
         return
       }
 
-      this.session = null
-      this.lastTranscript = displayTranscript ?? ''
+      this.clearStagedCardsBeforeResult()
+      ctx.completeSession()
+      this.lastTranscript = promptForDisplay
       this.decision = null
-      this.emit('result', displayTranscript, answer, 'ok', { spoken: answer })
+      this.emit('result', promptForDisplay, answer, 'ok', { spoken: answer })
       console.log(`[notch] result phase=result screen=true chars=${answer.length}`)
       this.options.onTurnComplete?.()
+      this.options.mediaDuck?.onAgentTurnSettled()
       this.scheduleHide(
         this.options.screenResultVisibleMs ?? DEFAULT_SCREEN_RESULT_VISIBLE_MS
       )
     } catch (error) {
-      await this.fail(session, errorMessage(error), displayTranscript)
+      if (!ctx.isCurrent()) return
+      await ctx.fail(errorMessage(error))
     } finally {
-      this.acting = false
+      if (ctx.isCurrent() || this.session === null) {
+        this.acting = false
+      }
     }
   }
 
@@ -1598,7 +1586,8 @@ export class NotchController {
     session: ActiveSession,
     message: string,
     transcript: string | null = null,
-    spoken: string | null = null
+    spoken: string | null = null,
+    settleMediaDuck = true
   ): Promise<void> {
     if (this.session !== session) return
     this.session = null
