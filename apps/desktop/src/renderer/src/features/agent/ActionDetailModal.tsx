@@ -6,6 +6,7 @@ import { useSystemTheme } from '../../context/ThemeContext'
 import { AppleSwitch } from './AppleSwitch'
 import { getActionMeta } from './action-detail-catalog'
 import { NativeActionScene, NotchAnswerText } from './ActionScenes'
+import { ScreenPermissionNotice } from './ScreenPermissionNotice'
 import {
   AppLaunchIcon,
   ClockIcon,
@@ -20,6 +21,8 @@ export interface ActionDetailModalProps {
   action: AgentActionItem | null
   onClose: () => void
   onToggleAction?: (actionId: AgentActionId, enabled: boolean) => void
+  screenPermissionNeeded?: boolean
+  onOpenScreenRecordingSettings?: () => void
   isDarkMode?: boolean
 }
 
@@ -151,7 +154,7 @@ function InfoStrip({
   const secondary = storeSecondary(isDarkMode)
   return (
     <div
-      className="scrollbar-transparent-track flex overflow-x-auto"
+      className="flex overflow-x-hidden"
       style={{
         borderTop: `1px solid ${storeHairline(isDarkMode)}`,
         borderBottom: `1px solid ${storeHairline(isDarkMode)}`
@@ -297,6 +300,8 @@ export function ActionDetailModal({
   action,
   onClose,
   onToggleAction,
+  screenPermissionNeeded = false,
+  onOpenScreenRecordingSettings,
   isDarkMode: propIsDarkMode
 }: ActionDetailModalProps): JSX.Element | null {
   const { isDarkMode: contextIsDarkMode } = useSystemTheme()
@@ -408,7 +413,7 @@ export function ActionDetailModal({
         </button>
 
         {/* Scrollable Body */}
-        <div className="scrollbar-transparent-track flex-1 overflow-y-auto px-9 pb-10 pt-8">
+        <div className="scrollbar-voiceos flex-1 overflow-x-hidden overflow-y-auto px-9 pb-10 pt-8">
           <div className="space-y-7">
             {/* Header row */}
             <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
@@ -443,6 +448,14 @@ export function ActionDetailModal({
                     />
                   </div>
                 </div>
+
+                {action.id === 'insertText' && action.enabled && screenPermissionNeeded && (
+                  <ScreenPermissionNotice
+                    isDarkMode={isDarkMode}
+                    layout="modal"
+                    onOpenSystemSettings={onOpenScreenRecordingSettings}
+                  />
+                )}
               </div>
             </div>
 
@@ -452,7 +465,7 @@ export function ActionDetailModal({
             {/* Notch Preview Carousel */}
             <section>
               <SectionHeader title="Preview" isDarkMode={isDarkMode} />
-              <div className="scrollbar-transparent-track -ml-9 -mr-10 mt-3 flex gap-4 overflow-x-auto py-2 pl-9 pr-9">
+              <div className="scrollbar-hide-x -ml-9 -mr-10 mt-3 flex gap-4 overflow-x-auto py-2 pl-9 pr-9">
                 {/* Tile 1: Hero preview scene */}
                 <div className="shrink-0" style={{ width: PREVIEW_TILE_WIDTH }}>
                   <PreviewFrame caption={copy.heroCaption} isDarkMode={isDarkMode}>
