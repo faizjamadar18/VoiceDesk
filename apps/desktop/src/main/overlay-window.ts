@@ -2,10 +2,18 @@ import { BrowserWindow, ipcMain, type IpcMainEvent } from 'electron'
 import { join } from 'node:path'
 import {
   SCREEN_OVERLAY_IPC,
+  type ScreenOverlayGestureCaptureRequest,
+  type ScreenOverlayGestureCaptured,
+  type ScreenOverlayGestureDetected,
+  type ScreenOverlayGestureReject,
   type ScreenOverlayPoint,
   type ScreenOverlayStart
 } from '../shared/types'
-import type { ScreenOverlayController, ScreenRect } from './screen-service'
+import type {
+  ScreenOverlayController,
+  ScreenOverlayShowOptions,
+  ScreenRect
+} from './screen-service'
 
 interface FinishWaiter {
   resolve: () => void
@@ -14,6 +22,11 @@ interface FinishWaiter {
 
 interface ComposeWaiter {
   resolve: (image: Uint8Array) => void
+  reject: (error: Error) => void
+}
+
+interface GestureCaptureWaiter {
+  resolve: (captured: ScreenOverlayGestureCaptured) => void
   reject: (error: Error) => void
 }
 
@@ -91,8 +104,13 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
   private disposed = false
   private pendingStart: ScreenOverlayStart | null = null
   private pendingPoints: ScreenOverlayPoint[] = []
+  private pendingPointerDown: boolean | null = null
   private finishWaiter: FinishWaiter | null = null
   private composeWaiter: ComposeWaiter | null = null
+  private readonly gestureListeners = new Set<
+    (gesture: ScreenOverlayGestureDetected) => void
+  >()
+  private readonly gestureCaptureWaiters = new Map<number, GestureCaptureWaiter>()
 
   private readonly handleReady = (): void => {
     if (this.disposed) return
@@ -105,6 +123,9 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
       this.send(SCREEN_OVERLAY_IPC.point, point)
     }
     this.pendingPoints = []
+    if (this.pendingPointerDown !== null) {
+      this.send(SCREEN_OVERLAY_IPC.setPointerDown, this.pendingPointerDown)
+    }
   }
 
   /**
@@ -139,12 +160,70 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     )
   }
 
+  private readonly handleGestureDetected = (
+    _event: IpcMainEvent,
+    payload: unknown
+  ): void => {
+    if (this.disposed || this.win.isDestroyed()) return
+    if (!payload || typeof payload !== 'object') return
+    const gesture = payload as ScreenOverlayGestureDetected
+    if (!Number.isFinite(gesture.seq)) return
+    for (const listener of [...this.gestureListeners]) {
+      try {
+        listener(gesture)
+      } catch (error) {
+        console.error('[overlay] gesture listener failed', error)
+      }
+    }
+  }
+
+  private readonly handleGestureCaptured = (
+    _event: IpcMainEvent,
+    payload: unknown
+  ): void => {
+    if (!payload || typeof payload !== 'object') return
+    const candidate = payload as ScreenOverlayGestureCaptured
+    const waiter = this.gestureCaptureWaiters.get(candidate.seq)
+    if (!waiter) return
+    this.gestureCaptureWaiters.delete(candidate.seq)
+
+    const bytes = toBytes(candidate.full)
+    if (!bytes || bytes.length === 0) {
+      waiter.reject(new Error('The overlay returned an empty gesture screenshot.'))
+      return
+    }
+    waiter.resolve({
+      seq: candidate.seq,
+      full: bytes,
+      thumbDataUrl:
+        typeof candidate.thumbDataUrl === 'string' ? candidate.thumbDataUrl : '',
+      capturedAtMs:
+        typeof candidate.capturedAtMs === 'number' ? candidate.capturedAtMs : Date.now()
+    })
+  }
+
+  private readonly handleGestureCaptureError = (
+    _event: IpcMainEvent,
+    payload: unknown
+  ): void => {
+    if (!payload || typeof payload !== 'object') return
+    const seq = (payload as { seq?: unknown }).seq
+    if (typeof seq !== 'number') return
+    const waiter = this.gestureCaptureWaiters.get(seq)
+    if (!waiter) return
+    this.gestureCaptureWaiters.delete(seq)
+    waiter.reject(
+      new Error(errorText(payload, 'The overlay could not composite the gesture crop.'))
+    )
+  }
+
   private readonly handleLoadStart = (): void => {
     this.ready = false
     this.pendingStart = null
     this.pendingPoints = []
     this.rejectFinish(new Error('The screen overlay reloaded.'))
     this.rejectCompose(new Error('The screen overlay reloaded.'))
+    this.rejectAllGestureCaptures(new Error('The screen overlay reloaded.'))
   }
 
   private readonly handleGone = (): void => {
