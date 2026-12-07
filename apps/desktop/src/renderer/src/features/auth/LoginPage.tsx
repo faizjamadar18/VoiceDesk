@@ -344,20 +344,9 @@ export function LoginPage(): JSX.Element {
       {/* Draggable Titlebar Strip */}
       <div className="login-drag-strip" aria-hidden="true" />
 
-      {/* Stoplight Window Controls (Top-Right) */}
-      <div className="login-stoplights">
-        {STOPLIGHTS.map(({ action, ariaLabel, color }) => (
-          <button
-            key={action}
-            type="button"
-            className="login-stoplight-btn"
-            style={{ backgroundColor: color }}
-            onClick={() => runWindowAction(action)}
-            aria-label={ariaLabel}
-          >
-            <StoplightGlyph action={action} />
-          </button>
-        ))}
+      {/* Window Controls (Top-Right) */}
+      <div className="login-window-controls">
+        <WindowControls />
       </div>
 
       {/* Two-Column Center Container */}
