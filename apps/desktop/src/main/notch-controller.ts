@@ -558,6 +558,7 @@ export class NotchController {
       this.options.presenter.startSession(session.id)
     }
     this.emit('listening', null, null, undefined, { handsFree })
+    this.options.mediaDuck?.onRecordingStart({ mode: 'agent' })
     this.beginScreen()
 
     const transcriber = this.options.getTranscriber()
@@ -628,6 +629,16 @@ export class NotchController {
     if (session.totalSamples + samples.length > limit) return
 
     session.totalSamples += samples.length
+    if (samples.length > 0 && sampleRate > 0) {
+      let sumSquares = 0
+      for (let i = 0; i < samples.length; i += 1) {
+        const sample = samples[i]!
+        sumSquares += sample * sample
+      }
+      const rms = Math.sqrt(sumSquares / samples.length)
+      const durationMs = (samples.length / sampleRate) * 1000
+      this.options.screen?.recordAudioRms?.(rms, durationMs)
+    }
     try {
       session.turn?.push(samples, session.sampleRate)
     } catch (error) {
@@ -648,6 +659,7 @@ export class NotchController {
     this.emit('processing', null, 'Transcribing...', undefined, {
       handsFree: session.handsFree
     })
+    this.options.mediaDuck?.onRecordingStop({ mode: 'agent' })
     this.finishScreen(session)
     console.log(`[notch] stop samples=${session.totalSamples} rate=${session.sampleRate}`)
 
@@ -668,6 +680,7 @@ export class NotchController {
   }
 
   audioError(message: string): void {
+    this.options.mediaDuck?.onRecordingCancel()
     const session = this.session
     if (!session) {
       this.clearEscapeHideTimer()
