@@ -44,38 +44,23 @@ export default function HeroDictationDemo() {
       </p>
       <div className="mx-auto w-full max-w-[1100px] px-4 md:px-0">
         <div className="relative mx-auto w-full overflow-hidden" style={{ height: IFRAME_HEIGHT }}>
-          {showIframe ? (
-            <iframe
-              key={entryId}
-              src="/voicedesk-demo/index.html"
-              title="Voice dictation demo"
-              scrolling="no"
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                height: IFRAME_HEIGHT,
-                border: 0,
-                background: "transparent",
-              }}
-            />
-          ) : null}
-          {inView && reducedMotion && !showIframe ? (
-            <button
-              type="button"
-              onClick={() => setManualEntry(entryId)}
-              className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 text-sm font-medium text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-2"
-              aria-label="Play the dictation demo"
-            >
-              <span className="grid h-16 w-16 place-items-center rounded-full bg-gray-900 text-white shadow-lg">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M8 5.5v13l11-6.5z" />
-                </svg>
-              </span>
-              <span>Play the dictation demo</span>
-            </button>
-          ) : null}
+          <iframe
+            ref={iframeRef}
+            src="/voicedesk-demo/index.html"
+            title="Voice dictation demo"
+            loading="lazy"
+            scrolling="no"
+            onLoad={() => send(inView ? "restart" : "pause")}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: IFRAME_HEIGHT,
+              border: 0,
+              background: "transparent",
+            }}
+          />
         </div>
       </div>
     </section>
