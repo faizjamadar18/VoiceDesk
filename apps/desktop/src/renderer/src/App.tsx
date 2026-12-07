@@ -578,37 +578,46 @@ export function DashboardApp(): JSX.Element {
       </aside>
 
       <main
-        className="dashboard-main-pane transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1.0)]"
+        className="dashboard-main-pane"
         style={{
-          backgroundColor:
-            systemTheme === 'light' ? 'rgba(243, 247, 254, 0.15)' : 'rgba(36, 36, 36, 0.15)'
+          backgroundColor: 'var(--vowen-page)'
         }}
       >
         <div
           className="dashboard-content-frame"
           style={{
-            background: 'var(--content-background-gradient)',
-            border: systemTheme === 'light' ? '1px solid rgba(255, 255, 255, 0.8)' : 'none',
-            boxShadow: systemTheme === 'dark' ? '0 0 0 1px var(--dark-modal-border)' : 'none'
+            backgroundColor: 'var(--vowen-panel)',
+            border: 'none',
+            boxShadow: '0 0 0 1px var(--vowen-line)'
           }}
         >
-          <div className="dashboard-scroll-area">
-            <div
-              className="dashboard-window-drag transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1.0)]"
-              style={{
-                left: isSidebarCollapsed ? `${COLLAPSED_SIDEBAR_WIDTH}px` : `${EXPANDED_SIDEBAR_WIDTH}px`
+          {activeTab === 'dashboard' && (
+            <DashboardToolbar
+              view={dashboardView}
+              onViewChange={setDashboardView}
+              onOpenSpeechModels={() => setActiveTab('speech-models')}
+              onOpenLanguageModels={() => setActiveTab('language-models')}
+              onOpenSettings={() => {
+                setSettingsDefaultTab('general')
+                setIsSettingsOpen(true)
               }}
+              onOpenHelpCenter={() => setIsHelpCenterOpen(true)}
+              userName={userName}
             />
+          )}
+          <div className="dashboard-scroll-area" ref={dashboardScrollRef}>
             <div
               className="dashboard-bottom-fade transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1.0)]"
               style={{
-                left: isSidebarCollapsed ? `${COLLAPSED_SIDEBAR_WIDTH}px` : `${EXPANDED_SIDEBAR_WIDTH}px`
+                left: isSidebarCollapsed
+                  ? `calc(${COLLAPSED_SIDEBAR_WIDTH}px + 8px)`
+                  : `calc(${EXPANDED_SIDEBAR_WIDTH}px + 8px)`
               }}
             />
 
             <div className="dashboard-content-centering">
               <div className="dashboard-content @container w-full min-w-0">
-                {activeTab === 'dashboard' && (
+                {activeTab === 'dashboard' && dashboardView === 'overview' && (
                   <div className="dashboard-home-view @container w-full min-w-0">
                     <div className="dashboard-home-header relative z-[80] flex flex-wrap items-center justify-between gap-4 mb-6">
                       <div className="greeting flex min-w-0 flex-1 items-center gap-4">
