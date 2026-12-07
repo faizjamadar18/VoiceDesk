@@ -5669,7 +5669,7 @@ html:not(.dark) .app-description,
 
 html:not(.dark) .profile-drawer-menu,
 .light .profile-drawer-menu {
-  background: linear-gradient(165deg, rgb(252, 252, 252), rgb(248, 248, 248));
+  background: var(--vowen-card);
   border: 1px solid rgba(0, 0, 0, 0.08);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.15);
 }
