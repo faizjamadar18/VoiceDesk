@@ -1724,7 +1724,7 @@ html.dark .pill-nav-indicator {
 }
 
 .history-filter select option {
-  background: #222327;
+  background: var(--vowen-card);
   color: #e5e7eb;
 }
 
