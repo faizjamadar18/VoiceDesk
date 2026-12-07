@@ -5,6 +5,7 @@ import {
   type HandsFreeHintPayload,
   type NotchInteractiveRegion,
   type PillMode,
+  type PillPointerPayload,
   type PillStatePayload,
   type PillTargetApp,
   type SpaceHandsFreeHintPayload,
@@ -18,7 +19,7 @@ export const PILL_WIDTH = 380
 export const PILL_HEIGHT = 240
 export const SUCCESS_AUTO_HIDE_MS = 1200
 export const ERROR_AUTO_HIDE_MS = 1500
-const PILL_INTERACTION_POLL_MS = 80
+const PILL_INTERACTION_POLL_MS = 50
 
 // Renderer console levels that are pure dev noise in the happy path; these are
 // not forwarded. Anything unrecognised is forwarded so diagnostics are safe.
@@ -109,6 +110,7 @@ export interface PillWindowPresenter {
   reposition(targetDisplay?: Electron.Display): void
   handleReady(): void
   dispose(): void
+  getWindow?(): BrowserWindow | null
   setRegion?(region: NotchInteractiveRegion | null): void
   sendHandsFreeHint?(payload: HandsFreeHintPayload): void
   sendSpaceHandsFreeHint?(payload: SpaceHandsFreeHintPayload): void
@@ -125,6 +127,7 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
   private interactive = false
   private interactiveRegion: NotchInteractiveRegion | null = null
   private interactionTimer: NodeJS.Timeout | null = null
+  private lastPointerPayload: PillPointerPayload | null = null
   private readonly onDisplayMetricsChanged: () => void
 
   constructor(win: BrowserWindow) {
@@ -135,8 +138,13 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
     screen.on?.('display-added', this.onDisplayMetricsChanged)
     screen.on?.('display-removed', this.onDisplayMetricsChanged)
 
+    win.on?.('ready-to-show', () => {
+      this.ensureShownInactive()
+    })
+
     win.webContents.on('did-start-loading', () => {
       this.ready = false
+      this.lastPointerPayload = null
       this.clearInteraction()
     })
     win.webContents.on('did-fail-load', (...args: unknown[]) => {
@@ -152,6 +160,7 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
     })
     win.webContents.on('render-process-gone', (...args: unknown[]) => {
       this.ready = false
+      this.lastPointerPayload = null
       this.clearInteraction()
       const details = args[1] as { reason?: unknown } | undefined
       console.error(`[pill] render-process-gone reason=${String(details?.reason ?? 'unknown')}`)
@@ -181,9 +190,16 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
 
   handleReady(): void {
     this.ready = true
-    if (this.lastState) {
-      this.send(IPC.pillState, this.lastState)
+    this.ensureShownInactive()
+    this.send(IPC.pillState, this.lastState ?? { mode: 'idle' })
+    if (this.shouldEnablePointer() && this.win.isVisible()) {
+      this.startInteractionPolling()
+      this.syncPointer()
     }
+  }
+
+  getWindow(): BrowserWindow | null {
+    return this.disposed || this.win.isDestroyed() ? null : this.win
   }
 
   show(): void {
@@ -191,27 +207,27 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
     this.reposition(getActiveDisplay())
     this.clearInteraction()
     this.send(IPC.pillShow)
-    this.win.showInactive()
-    if (typeof this.win.moveTop === 'function') {
-      this.win.moveTop()
+    if (!this.win.isVisible()) {
+      this.win.showInactive()
     }
-    if (typeof this.win.setAlwaysOnTop === 'function') {
-      this.win.setAlwaysOnTop(true, 'screen-saver')
-    }
+    this.raiseTopmost()
   }
 
   reposition(targetDisplay?: Electron.Display): void {
     if (this.disposed || this.win.isDestroyed()) return
     const display = targetDisplay ?? getActiveDisplay()
     const bounds = computePillPosition(display)
-    this.win.setBounds(bounds)
-    if (this.win.isVisible()) {
-      if (typeof this.win.moveTop === 'function') {
-        this.win.moveTop()
-      }
-      if (typeof this.win.setAlwaysOnTop === 'function') {
-        this.win.setAlwaysOnTop(true, 'screen-saver')
-      }
+    const current = this.win.getBounds()
+    const boundsChanged =
+      current.x !== bounds.x ||
+      current.y !== bounds.y ||
+      current.width !== bounds.width ||
+      current.height !== bounds.height
+    if (boundsChanged) {
+      this.win.setBounds(bounds)
+    }
+    if (this.win.isVisible() && boundsChanged) {
+      this.raiseTopmost()
     }
   }
 
