@@ -27,42 +27,13 @@
   pointer-events: auto;
 }
 
-/* Stoplight Window Controls (top-right) */
-.login-stoplights {
+/* Window Controls (top-right) */
+.login-window-controls {
   position: absolute;
-  top: 14px;
-  right: 18px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
+  top: 17px;
+  right: 16px;
   z-index: 40;
   -webkit-app-region: no-drag;
-}
-
-.login-stoplight-btn {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  transition: opacity 0.15s ease;
-}
-
-.login-stoplight-btn:hover {
-  opacity: 0.85;
-}
-
-.login-stoplight-btn svg {
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-
-.login-stoplights:hover .login-stoplight-btn svg {
-  opacity: 1;
 }
 
 /* Two-column layout container */
