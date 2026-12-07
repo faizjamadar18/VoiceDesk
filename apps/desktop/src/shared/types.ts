@@ -2520,7 +2520,53 @@ export interface KestrelApi {
   updateAgentProfile: (input: AgentProfileUpdateInput) => Promise<AgentMemorySettings>
   saveAgentMemory: (preferencesMd: string) => Promise<AgentMemorySettings>
   undoAgentMemory: () => Promise<AgentMemorySettings>
+  getUsedApps: () => Promise<string[]>
+  getInstalledApps: () => Promise<InstalledAppInfo[]>
+  getAppIcons: () => Promise<Record<string, string>>
   onNavigateTab?: (callback: (tab: SettingsNavigationTab) => void) => () => void
+  onSchedulingNotificationShow?: (callback: (payload: NotificationShowPayload) => void) => () => void
+  onSchedulingNotificationHide?: (
+    callback: (options?: { preserveSpeechFor?: string }) => void
+  ) => () => void
+  onSchedulingNotificationSpeech?: (
+    callback: (payload: NotificationSpeechPayload) => void
+  ) => () => void
+  onSchedulingNotificationSpeechStop?: (callback: () => void) => () => void
+  onSchedulingNotificationBacklog?: (
+    callback: (payload: NotificationBacklogPayload) => void
+  ) => () => void
+  notifySchedulingNotificationReady?: () => void
+  notifySchedulingNotificationShown?: (notificationId: string) => void
+  notifySchedulingNotificationSpeechFinished?: (notificationId: string) => void
+  setSchedulingNotificationMouseEvents?: (
+    ignore: boolean,
+    bounds?: NotificationBoundsRect
+  ) => void
+  setSchedulingNotificationHoverRect?: (rect: NotificationBoundsRect) => void
+  sendSchedulingNotificationResult?: (payload: NotificationResultPayload) => void
+  setSchedulingNotificationExpanded?: (expanded: boolean) => void
+  listScheduledItems?: () => Promise<{ items: ScheduledItemSummary[] }>
+  cancelScheduledItem?: (id: string) => Promise<SchedulingActionResult>
+  pauseScheduledItem?: (id: string) => Promise<SchedulingActionResult>
+  resumeScheduledItem?: (id: string) => Promise<SchedulingActionResult>
+  listNotifications?: () => Promise<{ notifications: NotificationPayload[]; unread: number }>
+  markNotificationRead?: (id: string) => Promise<boolean>
+  markAllNotificationsRead?: () => Promise<boolean>
+  getUnreadNotificationCount?: () => Promise<number>
+  onSchedulingNotificationsUpdated?: (callback: () => void) => () => void
+  nativeActions?: {
+    list: () => Promise<NativeActionsListResult>
+    toggle: (
+      id: WiredNativeActionId,
+      enabled: boolean,
+      options?: NativeActionsToggleOptions
+    ) => Promise<NativeActionsToggleResult>
+  }
+  openScreenRecordingSettings?: () => Promise<void>
+  copyNotchDraft?: (draftId: string, text: string) => void
+  dismissNotchDraft?: (draftId: string) => void
+  copyNotchPrompt?: (promptId: string, text: string) => void
+  dismissNotchPrompt?: (promptId: string) => void
 }
 
 /** One app's usage in the Insights top-apps list. */
