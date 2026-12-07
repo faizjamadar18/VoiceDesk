@@ -1,6 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   DEFAULT_DICTATION_HOTKEY,
+  DEFAULT_MIC_DEVICE_ID,
+  DEFAULT_MIC_SELECTED_LABEL,
   type HandsFreeHintPayload,
   type KestrelSettings,
   type NotchInteractiveRegion,
@@ -8,6 +10,7 @@ import {
   type SpaceHandsFreeHintPayload
 } from '../../../shared/types'
 import { KeyboardKey } from '../features/profile/KeyTile'
+import { openMicrophoneStream } from '../features/profile/microphone'
 import { acceleratorToDisplayKeys, sortDisplayKeys } from '../features/profile/shortcut-keys'
 import {
   INITIAL_SOUND_GATE,
@@ -22,6 +25,9 @@ import { DictationProgressRing } from './DictationProgressRing'
 import { PillContentBlurSwap } from './PillContentBlurSwap'
 import { AgcNormalizer } from './audio-waveform'
 
+const IDLE_PILL_WIDTH = 36
+const IDLE_PILL_HEIGHT = 8
+const HOVERED_PILL_WIDTH = 50
 const DICTATION_BAR_WIDTH = 80
 const DICTATION_BAR_NO_ICON_WIDTH = 60
 const DICTATION_HANDS_FREE_WIDTH = 102
@@ -119,6 +125,45 @@ function measureInteractiveRegion(elements: Array<HTMLElement | null>): NotchInt
     width: Math.round(maxRight - minLeft),
     height: Math.round(maxBottom - minTop)
   }
+}
+
+/** Expand a measured bottom-centered pill region to at least the hovered target footprint during CSS transitions. */
+function expandCenteredBottomRegion(
+  region: NotchInteractiveRegion,
+  minWidth: number,
+  minHeight: number
+): NotchInteractiveRegion {
+  const width = Math.max(region.width, minWidth)
+  const height = Math.max(region.height, minHeight)
+  const centerX = region.left + region.width / 2
+  const bottomY = region.top + region.height
+  return {
+    left: Math.round(centerX - width / 2),
+    top: Math.round(bottomY - height),
+    width: Math.round(width),
+    height: Math.round(height)
+  }
+}
+
+/** Filled microphone glyph matching VoiceOS's hovered resting pill icon. */
+function FilledMicIcon(): React.JSX.Element {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      className="w-4 h-4"
+      width="16"
+      height="16"
+      strokeWidth="2"
+      aria-hidden="true"
+    >
+      <rect x="8" y="2" width="8" height="12" rx="4" fill="rgba(255, 255, 255, 0.9)" />
+      <path
+        d="M12 18C15.3137 18 18 15.3137 18 12H20C20 16.0796 17.0318 19.446 13 19.9381V22H11V19.9381C6.96821 19.446 4 16.0796 4 12H6C6 15.3137 8.68629 18 12 18Z"
+        fill="rgba(255, 255, 255, 0.9)"
+      />
+    </svg>
+  )
 }
 
 interface PillControlButtonProps {
@@ -250,6 +295,7 @@ interface PillPopupProps {
   isVisible: boolean
   timerDuration?: number
   showTimerBar?: boolean
+  interactive?: boolean
   onClose?: () => void
   children: React.ReactNode
 }
@@ -258,6 +304,7 @@ function PillPopup({
   isVisible,
   timerDuration = 5_000,
   showTimerBar = false,
+  interactive = true,
   onClose,
   children
 }: PillPopupProps): React.JSX.Element | null {
@@ -276,7 +323,7 @@ function PillPopup({
         background: 'linear-gradient(180deg, rgba(20,20,24,0.98) 0%, rgba(16,16,20,0.98) 100%)',
         border: '0.8px solid rgba(255, 255, 255, 0.09)',
         borderRadius: '10px',
-        pointerEvents: 'auto',
+        pointerEvents: interactive ? 'auto' : 'none',
         boxShadow: '0 6px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.03)',
         overflow: 'hidden',
         maxWidth: '90vw'
