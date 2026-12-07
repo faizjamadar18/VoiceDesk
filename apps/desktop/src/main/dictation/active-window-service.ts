@@ -651,15 +651,7 @@ export class ActiveWindowService {
             try {
               const raw = JSON.parse(stdout.trim()) as RawActiveWindow
               if (!this.isOwnWindow(raw)) {
-                const icon = formatIconDataUrl(raw.iconBase64)
-                const hostname = getHostnameFromUrl(raw.url)
-                const windowInfo: WindowInfo = {
-                  appName: hostname || raw.appName,
-                  processName: raw.appName,
-                  windowTitle: raw.title,
-                  url: raw.url,
-                  icon: icon ?? undefined
-                }
+                const { windowInfo } = this.resolveWindowFromRaw(raw)
                 this.lastActiveWindow = windowInfo
                 resolveResult(windowInfo)
                 return
@@ -686,4 +678,16 @@ export function getActiveWindowService(): ActiveWindowService {
 
 export function setActiveWindowService(service: ActiveWindowService | null): void {
   activeWindowServiceInstance = service
+}
+
+export function listWindows(timeoutMs?: number): Promise<RawActiveWindow[]> {
+  return getActiveWindowService().listWindows(timeoutMs)
+}
+
+export function windowAtPoint(
+  xDip: number,
+  yDip: number,
+  excludePid?: number
+): Promise<WindowAtPointResult> {
+  return getActiveWindowService().windowAtPoint(xDip, yDip, excludePid)
 }
