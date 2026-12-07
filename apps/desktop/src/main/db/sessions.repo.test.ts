@@ -6,8 +6,10 @@ import {
   countSessions,
   getSession,
   insertSession,
+  listAppIconsByName,
   listSessions,
   listSessionsForInsights,
+  listUsedAppNames,
   softDeleteSession,
   updateSession,
   type NewSessionRecord
