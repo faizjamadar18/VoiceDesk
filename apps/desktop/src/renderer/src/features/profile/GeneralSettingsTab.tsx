@@ -328,6 +328,9 @@ export function GeneralSettingsTab({
     if ('handsFreeHotkeyError' in next) {
       setHandsFreeHotkeyError(next.handsFreeHotkeyError ?? null)
     }
+    if (typeof next.platform === 'string') {
+      setRuntimePlatform(next.platform)
+    }
   }
 
   // Reflect the shortcuts and registration state the main process actually holds.
@@ -362,23 +365,101 @@ export function GeneralSettingsTab({
     applyRuntimeState(result.state)
   }
 
-  const handleDoubleTapToggle = async (
-    key: 'dictationDoubleTapEnabled' | 'agentDoubleTapEnabled',
-    enabled: boolean
+  const persistSettingsPatch = async (
+    patch: Partial<KestrelSettings>,
+    rollback: () => void
   ): Promise<void> => {
-    const previous = key === 'dictationDoubleTapEnabled' ? dictationDoubleTapEnabled : agentDoubleTapEnabled
-    const setter =
-      key === 'dictationDoubleTapEnabled' ? setDictationDoubleTapEnabled : setAgentDoubleTapEnabled
-    setter(enabled)
     const save = window.kestrel?.saveSettings
     if (!save) return
     try {
-      const result = await save({ [key]: enabled })
-      applySettings(result.settings)
-      applyRuntimeState(result.state)
+      const result = await save(patch)
+      applySettings(result?.settings)
+      applyRuntimeState(result?.state)
     } catch {
-      setter(previous)
+      rollback()
     }
+  }
+
+  type BooleanGeneralSettingKey =
+    | 'dictationDoubleTapEnabled'
+    | 'agentDoubleTapEnabled'
+    | 'launchAtLogin'
+    | 'startInBackground'
+    | 'closeToTray'
+    | 'toggleSounds'
+    | 'muteWhenDictating'
+    | 'hideTopNotch'
+
+  const handleBooleanSettingToggle = async (
+    key: BooleanGeneralSettingKey,
+    enabled: boolean
+  ): Promise<void> => {
+    const stateMap: Record<
+      BooleanGeneralSettingKey,
+      { previous: boolean; setter: (value: boolean) => void }
+    > = {
+      dictationDoubleTapEnabled: {
+        previous: dictationDoubleTapEnabled,
+        setter: setDictationDoubleTapEnabled
+      },
+      agentDoubleTapEnabled: {
+        previous: agentDoubleTapEnabled,
+        setter: setAgentDoubleTapEnabled
+      },
+      launchAtLogin: {
+        previous: launchAtLogin,
+        setter: setLaunchAtLogin
+      },
+      startInBackground: {
+        previous: startInBackground,
+        setter: setStartInBackground
+      },
+      closeToTray: {
+        previous: closeToTray,
+        setter: setCloseToTray
+      },
+      toggleSounds: {
+        previous: interactionSounds,
+        setter: setInteractionSounds
+      },
+      muteWhenDictating: {
+        previous: muteWhenDictating,
+        setter: setMuteWhenDictating
+      },
+      hideTopNotch: {
+        previous: hideTopNotch,
+        setter: setHideTopNotch
+      }
+    }
+    const { previous, setter } = stateMap[key]
+    setter(enabled)
+    await persistSettingsPatch({ [key]: enabled }, () => setter(previous))
+  }
+
+  const handleHideDictationPillToggle = async (hide: boolean): Promise<void> => {
+    const previousShowBarAlways = showBarAlways
+    const nextShowBarAlways = !hide
+    setShowBarAlways(nextShowBarAlways)
+    await persistSettingsPatch({ showBarAlways: nextShowBarAlways }, () =>
+      setShowBarAlways(previousShowBarAlways)
+    )
+  }
+
+  const handleHideSideNotchToggle = async (enabled: boolean): Promise<void> => {
+    const previousPermanent = hideSideNotchWhenMinimized
+    const previousUntil = sideNotchHiddenUntil
+    setHideSideNotchWhenMinimized(enabled)
+    setSideNotchHiddenUntil(0)
+    await persistSettingsPatch(
+      {
+        hideSideNotchWhenMinimized: enabled,
+        sideNotchHiddenUntil: 0
+      },
+      () => {
+        setHideSideNotchWhenMinimized(previousPermanent)
+        setSideNotchHiddenUntil(previousUntil)
+      }
+    )
   }
 
   const handleSaveHandsFreeKeys = async (
