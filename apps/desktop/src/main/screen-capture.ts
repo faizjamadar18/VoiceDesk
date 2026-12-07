@@ -124,13 +124,120 @@ export async function captureDisplay(display: ScreenDisplay): Promise<Uint8Array
 
 export async function canCaptureScreen(): Promise<boolean> {
   try {
-    const sources = await desktopCapturer.getSources({
+    const sources = await requireDesktopCapturerApi().getSources({
       types: ['screen'],
       thumbnailSize: { width: 32, height: 32 }
     })
     return sources.some((source) => !source.thumbnail.isEmpty())
   } catch {
     return false
+  }
+}
+
+/**
+ * Crop a display-relative DIP rectangle out of a captured display bitmap,
+ * clamping to physical image bounds and downscaling proportionally if its
+ * longest edge exceeds `maxLongEdgePx`.
+ */
+export async function cropDisplayImage(
+  image: Uint8Array,
+  display: ScreenDisplay,
+  rect: ScreenRect,
+  maxLongEdgePx: number
+): Promise<ScreenCropResult> {
+  if (
+    !Number.isFinite(display.bounds.width) ||
+    !Number.isFinite(display.bounds.height) ||
+    display.bounds.width <= 0 ||
+    display.bounds.height <= 0
+  ) {
+    throw new Error('Display bounds must have positive dimensions for screen crop.')
+  }
+  if (
+    ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) ||
+    rect.width <= 0 ||
+    rect.height <= 0
+  ) {
+    throw new Error('Screen crop rectangle must have positive dimensions.')
+  }
+
+  const createFromBuffer = getElectronModule()?.nativeImage?.createFromBuffer
+  if (typeof createFromBuffer !== 'function') {
+    throw new Error('Electron nativeImage is unavailable for screen crop.')
+  }
+
+  const nativeImg = createFromBuffer(Buffer.from(image))
+  if (!nativeImg || nativeImg.isEmpty()) {
+    throw new Error('Could not decode display image for screen crop.')
+  }
+
+  const size = nativeImg.getSize()
+  if (size.width <= 0 || size.height <= 0) {
+    throw new Error('Display image had invalid dimensions for screen crop.')
+  }
+
+  const scaleX = size.width / display.bounds.width
+  const scaleY = size.height / display.bounds.height
+
+  const dipLeft = Math.max(0, Math.min(display.bounds.width, rect.x))
+  const dipTop = Math.max(0, Math.min(display.bounds.height, rect.y))
+  const dipRight = Math.max(dipLeft, Math.min(display.bounds.width, rect.x + rect.width))
+  const dipBottom = Math.max(dipTop, Math.min(display.bounds.height, rect.y + rect.height))
+  const clampedRect: ScreenRect = {
+    x: dipLeft,
+    y: dipTop,
+    width: dipRight - dipLeft,
+    height: dipBottom - dipTop
+  }
+  if (clampedRect.width <= 0 || clampedRect.height <= 0) {
+    throw new Error('Screen crop area was empty after clamping.')
+  }
+
+  const pxX = Math.max(0, Math.min(size.width, Math.round(rect.x * scaleX)))
+  const pxY = Math.max(0, Math.min(size.height, Math.round(rect.y * scaleY)))
+  const pxRight = Math.max(
+    pxX,
+    Math.min(size.width, Math.round((rect.x + rect.width) * scaleX))
+  )
+  const pxBottom = Math.max(
+    pxY,
+    Math.min(size.height, Math.round((rect.y + rect.height) * scaleY))
+  )
+  const pxWidth = pxRight - pxX
+  const pxHeight = pxBottom - pxY
+  if (pxWidth < 1 || pxHeight < 1) {
+    throw new Error('Screen crop area was empty after clamping.')
+  }
+
+  const cropped = nativeImg.crop({ x: pxX, y: pxY, width: pxWidth, height: pxHeight })
+  const croppedSize =
+    typeof cropped.getSize === 'function'
+      ? cropped.getSize()
+      : { width: pxWidth, height: pxHeight }
+  const cropW = croppedSize.width
+  const cropH = croppedSize.height
+  if (cropW < 1 || cropH < 1) {
+    throw new Error('Cropped screen image was empty.')
+  }
+  const longEdge = Math.max(cropW, cropH)
+
+  let outWidth = cropW
+  let outHeight = cropH
+  let finalImg: { toJPEG(quality: number): Buffer } = cropped
+
+  if (Number.isFinite(maxLongEdgePx) && maxLongEdgePx > 0 && longEdge > maxLongEdgePx) {
+    const downScale = maxLongEdgePx / longEdge
+    outWidth = Math.max(1, Math.round(cropW * downScale))
+    outHeight = Math.max(1, Math.round(cropH * downScale))
+    finalImg = cropped.resize({ width: outWidth, height: outHeight, quality: 'good' })
+  }
+
+  const jpeg = finalImg.toJPEG(92)
+  return {
+    imageBytes: new Uint8Array(jpeg),
+    scale: outWidth / clampedRect.width,
+    mimeType: SCREEN_CAPTURE_MIME_TYPE,
+    rect: clampedRect
   }
 }
 
