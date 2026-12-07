@@ -2403,3 +2403,639 @@ describe('NotchController VoiceOS hands-free & composer transitions', () => {
     expect(context.controller.hasActiveWork()).toBe(false)
   })
 })
+
+describe('NotchController mediaDuck lifecycle', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function createMockMediaDuck() {
+    const events: string[] = []
+    return {
+      events,
+      mediaDuck: {
+        onRecordingStart: vi.fn((opts: { mode: string }) => events.push(`start:${opts.mode}`)),
+        onRecordingStop: vi.fn((opts: { mode: string }) => events.push(`stop:${opts.mode}`)),
+        onRecordingCancel: vi.fn(() => events.push('cancel')),
+        onTypedAgentTurnStart: vi.fn(() => events.push('typed-start')),
+        onAgentSpeakingChanged: vi.fn((speaking: boolean) => events.push(`speaking:${speaking}`)),
+        onAgentTurnSettled: vi.fn(() => events.push('settled'))
+      }
+    }
+  }
+
+  it('tracks voice start, stop, speech, and finalize success/error', async () => {
+    const { mediaDuck, events } = createMockMediaDuck()
+    const context = setup({ mediaDuck })
+
+    context.controller.start()
+    context.controller.pushAudio(speech(1), 16_000)
+    context.controller.stop()
+    context.controller.audioEnded()
+    await vi.advanceTimersByTimeAsync(0)
+
+    context.controller.setSpeechActive(true)
+    context.controller.setSpeechActive(false)
+
+    expect(events).toEqual([
+      'start:agent',
+      'stop:agent',
+      'settled',
+      'speaking:true',
+      'speaking:false'
+    ])
+
+    events.length = 0
+    context.actionClient.response = {
+      status: 'error',
+      action: 'open_app',
+      message: 'Failed',
+      dryRun: false
+    }
+    context.controller.start()
+    context.controller.pushAudio(speech(1), 16_000)
+    context.controller.stop()
+    context.controller.audioEnded()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(events).toEqual(['start:agent', 'stop:agent', 'settled'])
+    context.controller.dispose()
+  })
+
+  it('cancels duck on cancel(), audioError(), openTextComposerFromTap(), and settles typed submitText()', async () => {
+    const { mediaDuck, events } = createMockMediaDuck()
+    const context = setup({ mediaDuck })
+
+    context.controller.start()
+    context.controller.cancel()
+    expect(events).toEqual(['start:agent', 'cancel'])
+
+    events.length = 0
+    context.controller.start()
+    context.controller.audioError('mic died')
+    expect(events).toEqual(['start:agent', 'cancel'])
+
+    events.length = 0
+    context.controller.start()
+    context.controller.openTextComposerFromTap()
+    expect(events).toEqual(['start:agent', 'cancel'])
+
+    events.length = 0
+    await context.controller.submitText('open calendar')
+    expect(events).toEqual(['typed-start', 'settled'])
+
+    events.length = 0
+    context.actionClient.act = async () => {
+      throw new Error('network error')
+    }
+    await context.controller.submitText('retry')
+    expect(events).toEqual(['typed-start', 'settled'])
+
+    context.controller.dispose()
+  })
+})
+
+describe('NotchController resting idle lifecycle', () => {
+  it('collapses to resting idle instead of hiding when restingEnabled is true and force-hides on dispose or disable', () => {
+    const context = setup({ restingEnabled: true })
+
+    expect(context.presenter.restingStates).toEqual([true])
+    expect(context.controller.isVisible()).toBe(false)
+
+    // Opening composer from resting tap marks controller visible and focusable
+    context.controller.openTextComposerFromTap()
+    expect(context.controller.isVisible()).toBe(true)
+    expect(context.presenter.shown).toBe(1)
+    expect(context.presenter.focusableStates.at(-1)).toBe(true)
+
+    // Dismissing collapses to idle instead of hiding the BrowserWindow
+    context.controller.dismissResults()
+    expect(context.controller.isVisible()).toBe(false)
+    expect(context.presenter.collapsed).toBe(1)
+    expect(context.presenter.hidden).toBe(0)
+    expect(context.presenter.focusableStates.at(-1)).toBe(false)
+
+    // Disabling resting mode while idle hides the window
+    context.controller.setRestingEnabled(false)
+    expect(context.presenter.restingStates).toEqual([true, false])
+    expect(context.presenter.hidden).toBe(1)
+
+    // Re-enabling resting mode then disposing still force-hides on teardown
+    context.controller.setRestingEnabled(true)
+    context.controller.openTextComposerFromTap()
+    context.controller.dispose()
+    expect(context.presenter.hidden).toBe(2)
+  })
+})
+
+describe('NotchController Phase 3A-2 staged cards, gestures, toggles, and targetEditable', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('always includes gestureShotThumbs, stagedDraft, and stagedPrompt on emitted payloads and preserves explicit spoken: null', async () => {
+    const context = setup()
+    context.controller.start()
+
+    const listening = context.presenter.payloads.at(-1)
+    expect(listening).toMatchObject({
+      phase: 'listening',
+      gestureShotThumbs: null,
+      stagedDraft: null,
+      stagedPrompt: null
+    })
+    expect('gestureShotThumbs' in (listening ?? {})).toBe(true)
+    expect('stagedDraft' in (listening ?? {})).toBe(true)
+    expect('stagedPrompt' in (listening ?? {})).toBe(true)
+
+    context.actionClient.response = {
+      status: 'ok',
+      action: 'answer',
+      message: 'Silent answer',
+      spokenResponse: null
+    }
+    context.controller.pushAudio(speech(1), 16_000)
+    context.controller.stop()
+    context.controller.audioEnded()
+    await vi.advanceTimersByTimeAsync(0)
+
+    const result = context.presenter.payloads.at(-1)
+    expect(result?.spoken).toBeNull()
+    context.controller.dispose()
+  })
+
+  it('forwards RMS and chunk durationMs from pushAudio to screen.recordAudioRms only when agent session is active', () => {
+    const screen = new FakeScreenService()
+    let isCapturing = false
+    const context = setup({
+      screen,
+      dictationCapture: {
+        get isCapturing() {
+          return isCapturing
+        },
+        push: vi.fn()
+      } as unknown as NonNullable<
+        ConstructorParameters<typeof NotchController>[0]['dictationCapture']
+      >
+    })
+
+    // Inactive session -> ignored
+    context.controller.pushAudio(new Float32Array(1_600).fill(0.2), 16_000)
+    expect(screen.recordAudioRmsCalls).toEqual([])
+
+    // Dictation mode -> short-circuits without calling screen.recordAudioRms
+    context.controller.start()
+    isCapturing = true
+    context.controller.pushAudio(new Float32Array(1_600).fill(0.2), 16_000)
+    expect(screen.recordAudioRmsCalls).toEqual([])
+
+    // Normal agent mode -> computes normalized Float32 RMS and durationMs
+    isCapturing = false
+    context.controller.pushAudio(new Float32Array(1_600).fill(0.25), 16_000)
+    expect(screen.recordAudioRmsCalls).toHaveLength(1)
+    expect(screen.recordAudioRmsCalls[0].rms).toBeCloseTo(0.25, 6)
+    expect(screen.recordAudioRmsCalls[0].durationMs).toBeCloseTo(100, 6)
+
+    context.controller.dispose()
+  })
+
+  it('inserts gesture markers, populates gestureShotThumbs, migrates markers across polish, sends turnShots + images, and clears thumbs on next start', async () => {
+    const screen = new FakeScreenService()
+    const shotBytes = new Uint8Array([0xff, 0xd8, 0xff, 0x01])
+    screen.turn = {
+      marked: true,
+      frame: SCREEN_FRAME,
+      error: null,
+      gestureShots: [
+        {
+          badge: 1,
+          appName: 'VS Code',
+          windowTitle: 'App.tsx',
+          data: shotBytes,
+          thumbDataUrl: 'data:image/jpeg;base64,thumb1',
+          voicedMsAtCapture: 500,
+          capturedAtMs: 1_500
+        }
+      ],
+      speech: {
+        startedAtMs: 1_000,
+        endedAtMs: 2_000,
+        totalVoicedMs: 1_000
+      }
+    }
+
+    const context = setup({
+      screen,
+      getTargetEditable: () => false,
+      polishLlm: {
+        async polish({ text }) {
+          // Simulates LLM polish stripping markers or polishing plain transcript
+          return text.replace('create prompt', 'Create a prompt')
+        }
+      }
+    })
+    context.transcriber.finalText = 'create prompt for this layout bug'
+    context.actionClient.response = {
+      status: 'ok',
+      action: 'create_prompt',
+      message: 'Prompt staged.',
+      promptId: 'prompt-1',
+      prompt: 'Fix the layout bug in [img 1]',
+      shots: [
+        {
+          badge: 1,
+          thumb: 'data:image/jpeg;base64,thumb1',
+          appName: 'VS Code',
+          windowTitle: 'App.tsx'
+        }
+      ],
+      spokenResponse: null
+    }
+
+    await completeTurn(context)
+
+    expect(context.actionClient.screenInputs).toEqual([])
+    expect(context.actionClient.transcripts).toHaveLength(1)
+    expect(context.actionClient.transcripts[0]).toContain('[img 1]')
+    expect(context.actionClient.actOptions[0]).toMatchObject({
+      selectedText: null,
+      targetEditable: false,
+      turnShots: [
+        {
+          badge: 1,
+          appName: 'VS Code',
+          windowTitle: 'App.tsx',
+          dataBase64: Buffer.from(shotBytes).toString('base64'),
+          thumbDataUrl: 'data:image/jpeg;base64,thumb1',
+          voicedMsAtCapture: 500,
+          capturedAtMs: 1_500
+        }
+      ],
+      images: [
+        { imageBase64: SCREEN_FRAME.imageBase64, mimeType: SCREEN_FRAME.mimeType },
+        {
+          imageBase64: Buffer.from(shotBytes).toString('base64'),
+          mimeType: 'image/jpeg',
+          label: 'gesture-screenshot-1.jpg'
+        }
+      ]
+    })
+
+    const acting = context.presenter.payloads.find((p) => p.phase === 'acting')
+    expect(acting?.transcript).toContain('[img 1]')
+    expect(acting?.gestureShotThumbs).toEqual({ 1: 'data:image/jpeg;base64,thumb1' })
+
+    const result = context.presenter.payloads.at(-1)
+    expect(result?.phase).toBe('result')
+    expect(result?.message).toBeNull()
+    expect(result?.spoken).toBeNull()
+    expect(result?.skipSound).toBe(true)
+    expect(result?.stagedPrompt).toEqual({
+      promptId: 'prompt-1',
+      text: 'Fix the layout bug in [img 1]',
+      shots: [
+        {
+          badge: 1,
+          thumb: 'data:image/jpeg;base64,thumb1',
+          appName: 'VS Code',
+          windowTitle: 'App.tsx'
+        }
+      ]
+    })
+    expect(result?.stagedDraft).toBeNull()
+    expect(context.paste.pasted).toEqual([])
+
+    // Staged prompt does NOT auto-hide after 2s or 120s
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(context.presenter.hidden).toBe(0)
+
+    // Starting next turn clears gestureShotThumbs
+    context.controller.start()
+    expect(context.presenter.payloads.at(-1)?.gestureShotThumbs).toBeNull()
+    context.controller.dispose()
+  })
+
+  it('latches targetEditable via attachTargetEditable and forwards to actionClient.act', async () => {
+    const context = setup()
+    context.controller.attachTargetEditable(false)
+    await runTurn(context, {
+      status: 'ok',
+      action: 'open_app',
+      message: 'Opening Notepad.'
+    })
+
+    expect(context.actionClient.actOptions.at(-1)).toEqual({
+      selectedText: null,
+      targetEditable: false
+    })
+
+    context.controller.start()
+    context.controller.attachTargetEditable(true)
+    context.controller.pushAudio(speech(1), 16_000)
+    context.controller.stop()
+    context.controller.audioEnded()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(context.actionClient.actOptions.at(-1)).toEqual({
+      selectedText: null,
+      targetEditable: true
+    })
+    context.controller.dispose()
+  })
+
+  it('gates screen question fast-path, marked screen ask, look_at_screen, and gesture images when toggles.insertText is false', async () => {
+    const screen = new FakeScreenService()
+    const toggles: NativeActionToggles = {
+      insertText: false,
+      createPrompt: true,
+      editText: true,
+      openApp: true
+    }
+    const context = setup({
+      screen,
+      getActionToggles: () => toggles
+    })
+
+    // 1. Unmarked screen question fast-path skips capture and goes to /act
+    context.transcriber.finalText = 'what is this?'
+    context.actionClient.response = {
+      status: 'ok',
+      action: 'answer',
+      message: 'Screen access is disabled.'
+    }
+    await completeTurn(context)
+    expect(screen.captures).toBe(0)
+    expect(context.actionClient.screenInputs).toEqual([])
+    expect(context.actionClient.transcripts).toEqual(['what is this?'])
+
+    // 2. look_at_screen response in finalize() does not capture screen when insertText is false
+    context.transcriber.finalText = 'why is this failing'
+    context.actionClient.response = {
+      status: 'ok',
+      action: 'look_at_screen',
+      message: ''
+    }
+    await completeTurn(context)
+    expect(screen.captures).toBe(0)
+    expect(context.presenter.payloads.at(-1)?.phase).toBe('error')
+
+    // 3. look_at_screen response in submitText() does not capture screen when insertText is false
+    await context.controller.submitText('check my screen')
+    expect(screen.captures).toBe(0)
+    expect(context.presenter.payloads.at(-1)?.phase).toBe('error')
+
+    // 4. gestureShots when insertText is false omits images from actionClient.act
+    screen.turn = {
+      marked: true,
+      frame: SCREEN_FRAME,
+      error: null,
+      gestureShots: [
+        {
+          badge: 1,
+          appName: 'Code',
+          windowTitle: 'index.ts',
+          data: new Uint8Array([1, 2, 3]),
+          thumbDataUrl: 'data:image/jpeg;base64,thumb',
+          voicedMsAtCapture: 400,
+          capturedAtMs: 1_400
+        }
+      ],
+      speech: { startedAtMs: 1_000, endedAtMs: 2_000, totalVoicedMs: 800 }
+    }
+    context.transcriber.finalText = 'create prompt'
+    context.actionClient.response = {
+      status: 'ok',
+      action: 'create_prompt',
+      message: 'Staged.',
+      promptId: 'prompt-no-img',
+      prompt: 'Prompt text',
+      shots: []
+    }
+    await completeTurn(context)
+    expect(context.actionClient.actOptions.at(-1)?.images).toBeUndefined()
+    expect(context.actionClient.actOptions.at(-1)?.turnShots).toHaveLength(1)
+
+    context.controller.dispose()
+  })
+
+  it('handles draft_reply in finalize and submitText, transitions editing -> updating -> editing on error, and clears on normal/edit_text responses', async () => {
+    const onClearStagedDraft = vi.fn()
+    const onClearStagedPrompt = vi.fn()
+    const context = setup({
+      getTargetEditable: () => true,
+      onClearStagedDraft,
+      onClearStagedPrompt
+    })
+
+    // 1. Voice draft_reply stages editing card with null message, null spoken, skipSound, and no auto-hide
+    context.transcriber.finalText = 'reply saying sounds good'
+    await runTurn(context, {
+      status: 'ok',
+      action: 'draft_reply',
+      message: 'Draft staged.',
+      draftId: 'draft-1',
+      text: 'Sounds good!',
+      spokenResponse: null
+    })
+
+    let last = context.presenter.payloads.at(-1)
+    expect(last?.phase).toBe('result')
+    expect(last?.message).toBeNull()
+    expect(last?.spoken).toBeNull()
+    expect(last?.skipSound).toBe(true)
+    expect(last?.stagedDraft).toEqual({
+      draftId: 'draft-1',
+      text: 'Sounds good!',
+      status: 'editing'
+    })
+    expect(last?.stagedPrompt).toBeNull()
+    expect(context.controller.hasStagedCard()).toBe(true)
+    expect(context.paste.pasted).toEqual([])
+
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(context.presenter.hidden).toBe(0)
+
+    // 2. Typed follow-up transitions stagedDraft to 'updating', then reverts to 'editing' on error
+    let actGate!: (res: ActionResponse) => void
+    const origAct = context.actionClient.act.bind(context.actionClient)
+    context.actionClient.act = vi.fn(
+      () =>
+        new Promise<ActionResponse>((resolve) => {
+          actGate = resolve
+        })
+    )
+    const pendingSubmit = context.controller.submitText('make it shorter')
+    expect(context.presenter.payloads.at(-1)?.phase).toBe('acting')
+    expect(context.presenter.payloads.at(-1)?.stagedDraft).toEqual({
+      draftId: 'draft-1',
+      text: 'Sounds good!',
+      status: 'updating'
+    })
+
+    actGate({
+      status: 'error',
+      action: 'draft_reply',
+      message: 'Model unavailable'
+    })
+    await pendingSubmit
+
+    expect(context.presenter.payloads.at(-1)?.phase).toBe('error')
+    expect(context.presenter.payloads.at(-1)?.stagedDraft).toEqual({
+      draftId: 'draft-1',
+      text: 'Sounds good!',
+      status: 'editing'
+    })
+
+    // 3. Voice follow-up also transitions stagedDraft to 'updating' on start() and reverts on fail
+    context.actionClient.act = origAct
+    context.controller.start()
+    expect(context.presenter.payloads.at(-1)?.stagedDraft?.status).toBe('updating')
+    context.controller.stop()
+    context.controller.audioEnded()
+    await vi.advanceTimersByTimeAsync(0)
+    // Empty samples -> fail -> reverted to editing
+    expect(context.presenter.payloads.at(-1)?.phase).toBe('error')
+    expect(context.presenter.payloads.at(-1)?.stagedDraft?.status).toBe('editing')
+
+    // 4. Typed create_prompt replaces stagedDraft and fires onClearStagedDraft
+    context.actionClient.response = {
+      status: 'ok',
+      action: 'create_prompt',
+      message: 'Staged prompt.',
+      promptId: 'prompt-2',
+      prompt: 'Do the thing',
+      shots: []
+    }
+    await context.controller.submitText('create a prompt instead')
+    expect(onClearStagedDraft).toHaveBeenCalledTimes(1)
+    expect(context.presenter.payloads.at(-1)?.stagedDraft).toBeNull()
+    expect(context.presenter.payloads.at(-1)?.stagedPrompt).toEqual({
+      promptId: 'prompt-2',
+      text: 'Do the thing',
+      shots: []
+    })
+
+    // 5. Normal edit_text clears stagedPrompt and pastes
+    context.actionClient.response = {
+      status: 'ok',
+      action: 'edit_text',
+      message: 'Updated.',
+      text: 'Rewritten text'
+    }
+    await context.controller.submitText('rewrite this')
+    expect(onClearStagedPrompt).toHaveBeenCalledTimes(1)
+    expect(context.paste.pasted).toEqual(['Rewritten text'])
+    expect(context.presenter.payloads.at(-1)?.stagedPrompt).toBeNull()
+    expect(context.controller.hasStagedCard()).toBe(false)
+
+    context.controller.dispose()
+  })
+
+  it('supports look_at_screen in submitText when insertText is enabled', async () => {
+    const screen = new FakeScreenService()
+    const context = setup({
+      screen,
+      getActionToggles: () => ({
+        insertText: true,
+        createPrompt: true,
+        editText: true,
+        openApp: true
+      })
+    })
+    context.actionClient.response = {
+      status: 'ok',
+      action: 'look_at_screen',
+      message: ''
+    }
+
+    await context.controller.submitText('what error is on my screen')
+
+    expect(screen.captures).toBe(1)
+    expect(context.actionClient.screenInputs).toEqual([
+      {
+        question: 'what error is on my screen',
+        imageBase64: SCREEN_FRAME.imageBase64,
+        marked: false
+      }
+    ])
+    expect(context.presenter.payloads.at(-1)?.phase).toBe('result')
+    expect(context.presenter.payloads.at(-1)?.message).toBe(
+      context.actionClient.screenAnswer
+    )
+
+    context.controller.dispose()
+  })
+
+  it('preserves staged cards across dismissResults (for paste-follow) while clearing on cancel, dispose, and explicit dismiss methods', async () => {
+    const onClearStagedPrompt = vi.fn()
+    const onClearStagedDraft = vi.fn()
+    const context = setup({
+      restingEnabled: true,
+      onClearStagedPrompt,
+      onClearStagedDraft
+    })
+
+    // Stage prompt
+    await runTurn(context, {
+      status: 'ok',
+      action: 'create_prompt',
+      message: 'Staged.',
+      promptId: 'prompt-follow',
+      prompt: 'Follow this paste',
+      shots: [{ badge: 1, thumb: 'data:image/jpeg;base64,abc' }]
+    })
+    expect(context.controller.hasStagedCard()).toBe(true)
+
+    // Clicking outside -> dismissResults() collapses visually WITHOUT disarming or clearing
+    context.controller.dismissResults()
+    expect(context.controller.isVisible()).toBe(false)
+    expect(context.presenter.collapsed).toBe(1)
+    expect(context.controller.hasStagedCard()).toBe(true)
+    expect(onClearStagedPrompt).not.toHaveBeenCalled()
+
+    // Explicit dismiss with wrong id is ignored
+    context.controller.dismissStagedPrompt('wrong-id')
+    expect(context.controller.hasStagedCard()).toBe(true)
+    expect(onClearStagedPrompt).not.toHaveBeenCalled()
+
+    // Explicit dismiss with matching id clears stagedPrompt and fires callback
+    context.controller.dismissStagedPrompt('prompt-follow')
+    expect(context.controller.hasStagedCard()).toBe(false)
+    expect(onClearStagedPrompt).toHaveBeenCalledTimes(1)
+    expect(context.presenter.payloads.at(-1)?.stagedPrompt).toBeNull()
+
+    // Stage draft, then verify cancel() clears and calls clear callbacks
+    await runTurn(context, {
+      status: 'ok',
+      action: 'draft_reply',
+      message: 'Drafted.',
+      draftId: 'draft-cancel',
+      text: 'Hello there'
+    })
+    expect(context.controller.hasStagedCard()).toBe(true)
+    context.controller.cancel()
+    expect(context.controller.hasStagedCard()).toBe(false)
+    expect(onClearStagedDraft).toHaveBeenCalledTimes(1)
+
+    // Stage prompt again, then verify dispose() clears and calls clear callbacks
+    await runTurn(context, {
+      status: 'ok',
+      action: 'create_prompt',
+      message: 'Staged.',
+      promptId: 'prompt-dispose',
+      prompt: 'Dispose check',
+      shots: []
+    })
+    context.controller.dispose()
+    expect(context.controller.hasStagedCard()).toBe(false)
+    expect(onClearStagedPrompt).toHaveBeenCalledTimes(2)
+  })
+})
