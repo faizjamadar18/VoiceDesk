@@ -1537,16 +1537,45 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
       agentDoubleTapEnabled: nextAgentDoubleTapEnabled,
       asrMode: nextAsrMode,
       appearanceTheme: nextAppearanceTheme,
+      launchAtLogin: nextLaunchAtLogin,
+      startInBackground: nextStartInBackground,
+      closeToTray: nextCloseToTray,
+      onboardingCompleted: nextOnboardingCompleted,
+      toggleSounds: nextToggleSounds,
+      muteWhenDictating: nextMuteWhenDictating,
+      micDeviceId: nextMicDeviceId,
+      micSelected: nextMicSelected,
+      preferredMicDeviceId: nextPreferredMicDeviceId,
+      preferredMicSelected: nextPreferredMicSelected,
+      micExplicitlySet: nextMicExplicitlySet,
+      showBarAlways: nextShowBarAlways,
+      hideSideNotchWhenMinimized: nextHideSideNotchWhenMinimized,
+      sideNotchHiddenUntil: nextSideNotchHiddenUntil,
+      hideTopNotch: nextHideTopNotch,
       agentVoiceId: nextAgentVoiceId,
       agentVoiceSpeed: nextAgentVoiceSpeed,
       agentVoiceEnabled: nextAgentVoiceEnabled,
+      remindersEnabled: nextRemindersEnabled,
       ...(nextIntegrationActionPermissions !== undefined
         ? { integrationActionPermissions: nextIntegrationActionPermissions }
+        : {}),
+      ...(nextNativeActionToggles !== undefined
+        ? { nativeActionToggles: nextNativeActionToggles }
         : {}),
       dictation: nextDictation
     })
   )
+  if (patch.launchAtLogin !== undefined) {
+    applyLoginItemSettings(app, settings.launchAtLogin !== false, loginItemContext())
+  }
+  if (patch.muteWhenDictating === true && settings.muteWhenDictating !== false) {
+    void mediaDuck?.snapshotVolume()
+  }
   syncShortcutEngineConfig()
+  notchController?.setRestingEnabled(Boolean(settings.onboardingCompleted))
+  if (!notchController) {
+    notchPresenter?.setRestingEnabled(Boolean(settings.onboardingCompleted))
+  }
   const resolvedSystemTheme = syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
   updateTray()
   broadcastSettings()
@@ -1660,6 +1689,19 @@ function setShortcutCapture(enabled: boolean): void {
   broadcastState()
 }
 
+const loadInstalledApps = createInstalledAppsLoader(() => getInstalledApps())
+
+function resolveActiveAppContext(targetWindow: WindowInfo | null | undefined): {
+  appName: string
+  appIcon: string | null
+} {
+  const appName = targetWindow?.appName || 'VoiceDesk'
+  const appIcon =
+    targetWindow?.icon ||
+    (targetWindow?.appName ? getActiveWindowService().getCachedAppIcon(targetWindow.appName) : null)
+  return { appName, appIcon }
+}
+
 function registerIpc(): void {
   const permissionService = createSystemPermissionService({
     platform: process.platform,
@@ -1673,6 +1715,33 @@ function registerIpc(): void {
   })
   registerSystemPermissionIpc(ipcMain, permissionService)
 
+  const nativeActionsDeps: NativeActionsServiceDeps = {
+    platform: process.platform,
+    getToggles: () =>
+      settingsStore ? settingsStore.load().nativeActionToggles : settings.nativeActionToggles,
+    saveToggles: (nextToggles) => {
+      if (!settingsStore) {
+        throw new Error('Settings are not ready yet.')
+      }
+      settings = settingsStore.save({ nativeActionToggles: nextToggles })
+      return settings
+    },
+    broadcastSettings: () => {
+      broadcastSettings()
+      broadcastState()
+    },
+    getScreenPermissionStatus: async () => (await permissionService.getStatus()).screen,
+    requestScreenPermission: () => permissionService.requestScreen(),
+    openExternal: (url) => shell.openExternal(url)
+  }
+  ipcMain.handle(IPC.nativeActionsList, () => listNativeActions(nativeActionsDeps))
+  ipcMain.handle(IPC.nativeActionsToggle, (_event, payload: unknown) =>
+    toggleNativeAction(nativeActionsDeps, payload)
+  )
+  ipcMain.handle(IPC.openScreenRecordingSettings, () =>
+    openScreenRecordingSettings(nativeActionsDeps)
+  )
+
   ipcMain.handle(IPC.getState, () => runtimeState())
   ipcMain.handle(IPC.getSettings, () => (settingsStore ? settingsStore.load() : settings))
   ipcMain.handle(IPC.saveSettings, (_event, patch: Partial<KestrelSettings>) =>
@@ -1681,7 +1750,16 @@ function registerIpc(): void {
   ipcMain.on(IPC.shortcutCapture, (_event, enabled: unknown) => {
     setShortcutCapture(enabled === true)
   })
+  ipcMain.on(IPC.audioDevicesChanged, () => {
+    broadcastToWindows(liveBrowserWindows(), IPC.forceAudioDeviceReload)
+  })
   ipcMain.handle(IPC.getSystemTheme, () => resolveNativeSystemTheme(nativeTheme))
+  ipcMain.handle(IPC.getLoginItemSettings, () =>
+    readLoginItemSettings(app, loginItemContext())
+  )
+  ipcMain.handle(IPC.setLoginItemSettings, (_event, enabled: unknown) => {
+    applyLoginItemSettings(app, enabled === true, loginItemContext())
+  })
   ipcMain.handle(IPC.retryHotkey, async () => {
     await retryAgentHotkeys()
     return runtimeState()
