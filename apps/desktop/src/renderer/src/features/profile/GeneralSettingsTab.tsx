@@ -336,19 +336,29 @@ export function GeneralSettingsTab({
   // Reflect the shortcuts and registration state the main process actually holds.
   useEffect(() => {
     let active = true
+    // Live broadcasts are newer than the mount-time hydration reply, so a late
+    // getSettings() result must not undo a setting the user just changed.
+    let liveSettingsRevision = 0
     const apply = (next: Partial<KestrelSettings> | null | undefined): void => {
       if (active) applySettings(next)
     }
     const applyState = (next: Partial<KestrelRuntimeState> | null | undefined): void => {
       if (active) applyRuntimeState(next)
     }
+    const unsubscribeSettings = window.kestrel?.onSettingsChanged?.((next) => {
+      liveSettingsRevision += 1
+      apply(next)
+    })
+    const hydrationRevision = liveSettingsRevision
     void Promise.resolve(window.kestrel?.getSettings?.())
-      .then(apply)
+      .then((next) => {
+        if (liveSettingsRevision !== hydrationRevision) return
+        apply(next)
+      })
       .catch(() => undefined)
     void Promise.resolve(window.kestrel?.getState?.())
       .then(applyState)
       .catch(() => undefined)
-    const unsubscribeSettings = window.kestrel?.onSettingsChanged?.(apply)
     const unsubscribeState = window.kestrel?.onState?.(applyState)
     return () => {
       active = false
