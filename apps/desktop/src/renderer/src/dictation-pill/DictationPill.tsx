@@ -998,7 +998,19 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     window.kestrel?.stopPillHandsFree?.()
   }
 
-  const finishHotkeyTokens = acceleratorToDisplayKeys(primaryHotkey)
+  const handlePillMouseEnter = (): void => {
+    if (!isIdlePillEnabled) return
+    setIsIdleHovered(true)
+  }
+
+  const handlePillMouseLeave = (): void => {
+    setIsIdleHovered(false)
+  }
+
+  const handlePillClick = (): void => {
+    if (!isIdlePillEnabled) return
+    window.kestrel?.startDictationFromPill?.()
+  }
 
   const renderTooltip = (): React.JSX.Element | null => {
     if (!isHandsFree || hoveredControl === null) return null
@@ -1180,6 +1192,24 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       )
     }
 
+    if (state.mode === 'idle' && isIdlePillEnabled && isIdleHovered) {
+      return (
+        <div
+          aria-label="Dictation"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '100%',
+            height: '100%',
+            padding: '0 6px'
+          }}
+        >
+          <FilledMicIcon />
+        </div>
+      )
+    }
+
     return null
   }
 
@@ -1195,6 +1225,27 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
             marginBottom: '2px'
           }}
         >
+          <PillPopup isVisible={showIdleHintPopup} interactive={false}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                color: 'white',
+                fontSize: '12px',
+                fontWeight: 500,
+                whiteSpace: 'nowrap',
+                lineHeight: 1
+              }}
+            >
+              <span style={{ color: 'rgba(255, 255, 255, 0.85)' }}>Click or hold</span>
+              {renderInlineKeyCaps(finishHotkeyTokens, 'dictation-hint-key', {
+                joinWithPlus: true
+              })}
+              <span style={{ color: 'rgba(255, 255, 255, 0.85)' }}>to dictate</span>
+            </div>
+          </PillPopup>
+
           <PillPopup
             isVisible={handsFreeHint !== null && !isHandsFree}
             showTimerBar={true}
@@ -1296,6 +1347,9 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
         <div
           className="pill-gradient-border"
           style={pillOuterStyle}
+          onMouseEnter={handlePillMouseEnter}
+          onMouseLeave={handlePillMouseLeave}
+          onClick={handlePillClick}
           {...({ 'data-pill-hover-zone': '' } as React.HTMLAttributes<HTMLDivElement>)}
         >
           <div
