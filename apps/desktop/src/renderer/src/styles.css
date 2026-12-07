@@ -6372,7 +6372,7 @@ html:not(.dark) .profile-drawer-item:hover .profile-drawer-item-icon,
 .voiceos-delete-dialog {
   width: 440px;
   max-width: 90vw;
-  background: #1a1b1e;
+  background: var(--vowen-card);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 16px;
   padding: 24px;
