@@ -5,6 +5,7 @@ export interface DashboardIconProps {
   width?: number | string
   height?: number | string
   size?: number | string
+  strokeWidth?: number | string
   style?: React.CSSProperties
 }
 
@@ -709,7 +710,7 @@ export function ReplaceIcon({ className, width, height, size = 20, style }: Dash
   )
 }
 
-export function PlusIcon({ className, width, height, size = 16, style }: DashboardIconProps): JSX.Element {
+export function PlusIcon({ className, width, height, size = 16, strokeWidth = 2, style }: DashboardIconProps): JSX.Element {
   const w = width ?? size;
   const h = height ?? size;
   return (
@@ -721,7 +722,7 @@ export function PlusIcon({ className, width, height, size = 16, style }: Dashboa
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2"
+      strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
@@ -826,7 +827,7 @@ export function CheckCircleIcon({ className, width, height, size = 16, style }: 
       className={className}
       aria-hidden="true"
     >
-      <circle cx="12" cy="12" r="10" fill="#126ff6" />
+      <circle cx="12" cy="12" r="10" fill="var(--color-voiceos-blue, #126ff6)" />
       <path
         d="m9 12 2 2 4-4"
         stroke="white"
@@ -1088,6 +1089,30 @@ export function DownloadIcon({ className, width, height, size = 16, style }: Das
       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
       <polyline points="7 10 12 15 17 10" />
       <line x1="12" x2="12" y1="15" y2="3" />
+    </svg>
+  )
+}
+
+export function TerminalIcon({ className, width, height, size = 16, style }: DashboardIconProps): JSX.Element {
+  const w = width ?? size
+  const h = height ?? size
+  return (
+    <svg
+      width={w}
+      height={h}
+      style={style}
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <polyline points="4 17 10 11 4 5" />
+      <line x1="12" x2="20" y1="19" y2="19" />
     </svg>
   )
 }
