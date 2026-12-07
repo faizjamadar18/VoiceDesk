@@ -240,12 +240,19 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
 
   update(payload: PillStatePayload): void {
     if (this.disposed || this.win.isDestroyed()) return
+    const prevMode = this.lastState?.mode ?? 'idle'
     this.lastState = payload
+    if (payload.mode !== 'idle' || prevMode !== 'idle') {
+      this.lastPointerPayload = null
+    }
     if (this.ready) {
       this.send(IPC.pillState, payload)
     }
     if (this.shouldEnablePointer()) {
       this.startInteractionPolling()
+      if (this.win.isVisible()) {
+        this.syncPointer()
+      }
     } else {
       this.clearInteraction()
     }
@@ -262,6 +269,7 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
     this.interactiveRegion = region
     if (region === null) {
       this.stopInteractionPolling()
+      this.lastPointerPayload = null
       this.setInteractive(false)
       return
     }
@@ -295,12 +303,28 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
     screen.removeListener?.('display-removed', this.onDisplayMetricsChanged)
   }
 
+  private raiseTopmost(): void {
+    if (typeof this.win.moveTop === 'function') {
+      this.win.moveTop()
+    }
+    if (typeof this.win.setAlwaysOnTop === 'function') {
+      this.win.setAlwaysOnTop(true, 'screen-saver')
+    }
+  }
+
+  private ensureShownInactive(): void {
+    if (this.disposed || this.win.isDestroyed() || this.win.isVisible()) return
+    this.reposition(getActiveDisplay())
+    this.setInteractive(false)
+    this.win.showInactive()
+    this.raiseTopmost()
+  }
+
   private shouldEnablePointer(): boolean {
-    return (
-      this.lastState?.mode === 'recording' &&
-      this.lastState.handsFree === true &&
-      this.interactiveRegion !== null
-    )
+    if (this.interactiveRegion === null) return false
+    const mode = this.lastState?.mode ?? 'idle'
+    if (mode === 'idle') return true
+    return mode === 'recording' && this.lastState?.handsFree === true
   }
 
   private setInteractive(interactive: boolean): void {
@@ -316,18 +340,14 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
       this.win.setIgnoreMouseEvents(false)
     }
     if (next) {
-      if (typeof this.win.moveTop === 'function') {
-        this.win.moveTop()
-      }
-      if (typeof this.win.setAlwaysOnTop === 'function') {
-        this.win.setAlwaysOnTop(true, 'screen-saver')
-      }
+      this.raiseTopmost()
     }
   }
 
   private clearInteraction(): void {
     this.stopInteractionPolling()
     this.interactiveRegion = null
+    this.lastPointerPayload = null
     this.setInteractive(false)
   }
 
@@ -353,16 +373,34 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
       this.setInteractive(false)
       return
     }
+    if (!this.interactive && (this.lastState?.mode ?? 'idle') === 'idle') {
+      this.reposition(getActiveDisplay())
+    }
     const content: ScreenBounds =
       typeof this.win.getContentBounds === 'function'
         ? this.win.getContentBounds()
         : this.win.getBounds()
-    const isInside = pointInInteractiveRegion(
-      screen.getCursorScreenPoint(),
-      content,
-      this.interactiveRegion
-    )
+    const cursor = screen.getCursorScreenPoint()
+    const isInside = pointInInteractiveRegion(cursor, content, this.interactiveRegion)
     this.setInteractive(isInside)
+
+    if (this.ready && (this.lastState?.mode ?? 'idle') === 'idle') {
+      const nextPointer: PillPointerPayload = {
+        inside: isInside,
+        x: cursor.x - content.x,
+        y: cursor.y - content.y
+      }
+      const prev = this.lastPointerPayload
+      if (
+        !prev ||
+        prev.inside !== nextPointer.inside ||
+        prev.x !== nextPointer.x ||
+        prev.y !== nextPointer.y
+      ) {
+        this.lastPointerPayload = nextPointer
+        this.send(IPC.pillPointer, nextPointer)
+      }
+    }
   }
 
   /**
@@ -409,6 +447,10 @@ export class PillWindowController {
 
   getState(): PillStatePayload {
     return this.state
+  }
+
+  getWindow(): BrowserWindow | null {
+    return this.presenter.getWindow?.() ?? null
   }
 
   startRecording(options?: StartRecordingOptions): void {
@@ -510,7 +552,6 @@ export class PillWindowController {
       mode: 'idle',
       ...(options?.skipSound !== undefined ? { skipSound: options.skipSound } : {})
     }
-    this.presenter.hide()
     this.presenter.update(this.state)
   }
 
