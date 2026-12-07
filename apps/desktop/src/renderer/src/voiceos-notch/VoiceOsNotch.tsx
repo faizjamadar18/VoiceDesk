@@ -82,6 +82,8 @@ export interface VoiceOsNotchProps {
   expanded?: boolean;
   /** Pointer is over the resting sliver (drives the hover affordance). */
   hovered?: boolean;
+  /** Hide the visual resting notch at idle while keeping its click target active. */
+  collapsedNotchHidden?: boolean;
   /** Live microphone level 0..1, read by the waveform each frame. */
   volumeRef?: { current: number };
   /** Agent voice persona id (see `voices.ts`). */
@@ -213,6 +215,7 @@ export function VoiceOsNotch({
   mode,
   expanded = false,
   hovered = false,
+  collapsedNotchHidden = false,
   volumeRef,
   voiceId,
   agentVoiceEnabled = true,
@@ -256,9 +259,12 @@ export function VoiceOsNotch({
 
   const isRestingIdleNotch = isIdle && !isExpanded;
   const isBareIdleSurface = isRestingIdleNotch && !displayHasNotch;
-  const collapsedNotchHidden = false;
+  const effectiveCollapsedNotchHidden = Boolean(
+    collapsedNotchHidden && isRestingIdleNotch
+  );
 
-  const hoverWidenApplied = hovered && isIdle && !isExpanded;
+  const hoverWidenApplied =
+    hovered && isIdle && !isExpanded && !effectiveCollapsedNotchHidden;
   const hoverGrowApplied = hoverWidenApplied;
 
   const bareIdleRestHeight = liquidGlassActive
@@ -321,7 +327,7 @@ export function VoiceOsNotch({
 
   const isActiveSurface = surfaceWidth > NOTCH_IDLE_WIDTH_PX;
   const surfaceShadow = getAgentNotchSurfaceShadow({
-    collapsedNotchHidden,
+    collapsedNotchHidden: effectiveCollapsedNotchHidden,
     isBareIdleSurface,
     isActiveSurface
   });
@@ -347,7 +353,11 @@ export function VoiceOsNotch({
     : isThinking
       ? "loading"
       : "orb";
-  const showLeftOrb = !isIdle || hovered || isExpanded;
+  const showLeftOrb =
+    !effectiveCollapsedNotchHidden && (!isIdle || hovered || isExpanded);
+  const canToggleAgentVoice = Boolean(
+    onToggleVoice && isExpanded && showLeftOrb && indicator === "orb"
+  );
 
   const previousHoveredRef = useRef(false);
   useEffect(() => {
@@ -477,7 +487,7 @@ export function VoiceOsNotch({
             style={{
               position: "absolute",
               inset: 0,
-              background: collapsedNotchHidden ? "transparent" : "#000",
+              background: effectiveCollapsedNotchHidden ? "transparent" : "#000",
               opacity: 1,
               boxShadow: "none",
               clipPath,
@@ -633,7 +643,7 @@ export function VoiceOsNotch({
             <div
               className="agent-notch-voice-control"
               data-agent-notch-skip-focus
-              data-enabled={onToggleVoice ? true : undefined}
+              data-enabled={canToggleAgentVoice ? true : undefined}
               style={{
                 position: "absolute",
                 left: 9,
@@ -646,8 +656,8 @@ export function VoiceOsNotch({
                 justifyContent: "center",
                 color: "rgba(255,255,255,0.95)",
                 opacity: showLeftOrb ? 1 : 0,
-                pointerEvents: onToggleVoice ? "auto" : "none",
-                cursor: onToggleVoice ? "pointer" : "default",
+                pointerEvents: canToggleAgentVoice ? "auto" : "none",
+                cursor: canToggleAgentVoice ? "pointer" : "default",
                 transition: "opacity 260ms ease, transform 120ms ease",
                 zIndex: 3
               }}
@@ -655,8 +665,8 @@ export function VoiceOsNotch({
               <button
                 type="button"
                 className="agent-notch-voice-toggle-button"
-                disabled={!onToggleVoice}
-                aria-hidden={!onToggleVoice}
+                disabled={!canToggleAgentVoice}
+                aria-hidden={!canToggleAgentVoice}
                 aria-label={
                   agentVoiceEnabled ? "Mute agent voice" : "Unmute agent voice"
                 }
@@ -665,7 +675,7 @@ export function VoiceOsNotch({
                   event.preventDefault();
                   event.stopPropagation();
                 }}
-                onClick={onToggleVoice}
+                onClick={canToggleAgentVoice ? onToggleVoice : undefined}
               >
                 <div
                   style={{
@@ -732,13 +742,14 @@ export function VoiceOsNotch({
                   />
                 </div>
               </button>
-              {onToggleVoice && (
+              {canToggleAgentVoice && (
                 <button
                   type="button"
                   role="switch"
                   className="agent-notch-voice-switch"
                   aria-label="Agent voice"
                   aria-checked={agentVoiceEnabled}
+                  disabled={!canToggleAgentVoice}
                   onMouseDown={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
