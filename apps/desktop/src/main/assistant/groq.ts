@@ -558,15 +558,27 @@ export function buildAssistantSystemPrompt(
     'a direct message, or set a Slack reminder, call the matching Slack ' +
     'tool, passing a channel or person name as-is and letting the tool ' +
     'resolve it. ' +
-    `Current date and time: ${formatLocalTimestamp(clock())} ` +
-    `(${Intl.DateTimeFormat().resolvedOptions().timeZone}). ` +
+    `Current date and time: ${formatLocalTimestamp(now)} (${tz}). ` +
     'Whenever the user mentions a relative time (today, tomorrow, next Tuesday, ' +
     'in two hours, this Friday), work out the exact date first and pass an ' +
-    'absolute ISO 8601 datetime such as 2026-11-13T15:00:00 to the tool. ' +
-    'Never pass a date word to a tool.'
+    'absolute ISO 8601 datetime with timezone offset such as 2026-11-13T15:00:00+05:30 to the tool. ' +
+    'Never pass a date word to a tool.\n' +
+    (tz ? `Timezone: ${tz}\n` : '') +
+    `Local time: ${localTime}`
   )
+  const sections: string[] = [basePrompt]
   const memoryBlock = buildAssistantMemoryContextBlock(memoryContext)
-  return memoryBlock ? `${basePrompt}\n\n${memoryBlock}` : basePrompt
+  if (memoryBlock) {
+    sections.push(memoryBlock)
+  }
+  const activeNotification =
+    typeof options?.activeNotificationContext === 'string'
+      ? options.activeNotificationContext.trim()
+      : ''
+  if (activeNotification) {
+    sections.push(activeNotification)
+  }
+  return sections.join('\n\n')
 }
 
 export function buildAssistantUserPrompt(
@@ -784,6 +796,8 @@ export interface ResilientLlmClientOptions {
   clock?: () => number
   sleep?: (seconds: number) => Promise<void>
   getMemoryContext?: () => AgentMemoryContext | null
+  getTimezone?: () => string
+  getActiveNotificationContext?: () => string | null
 }
 
 export class ResilientLlmClient implements LlmClient {
@@ -795,6 +809,8 @@ export class ResilientLlmClient implements LlmClient {
   private readonly clock: () => number
   private readonly sleep: (seconds: number) => Promise<void>
   private readonly getMemoryContext?: () => AgentMemoryContext | null
+  private readonly getTimezone?: () => string
+  private readonly getActiveNotificationContext?: () => string | null
   private readonly skipUntil = new Map<string, number>()
 
   constructor(
@@ -815,6 +831,8 @@ export class ResilientLlmClient implements LlmClient {
           setTimeout(resolve, seconds * 1000)
         }))
     this.getMemoryContext = options.getMemoryContext
+    this.getTimezone = options.getTimezone
+    this.getActiveNotificationContext = options.getActiveNotificationContext
   }
 
   get models(): string[] {
@@ -836,13 +854,19 @@ export class ResilientLlmClient implements LlmClient {
     transcript: string,
     specs: ToolSpec[],
     history: ChatTurn[] = [],
-    selectedText?: string | null
+    selectedText?: string | null,
+    activeNotificationContext?: string | null,
+    images?: readonly AssistantTurnImage[] | null
   ): Promise<LlmReply> {
     const failures: string[] = []
     const now = this.clock()
     const order = this.ordered()
     const spent = new Map<string, number>()
     let remainingAttempts = this.maxAttempts
+    const resolvedNotification =
+      activeNotificationContext ??
+      readNotificationContextSafely(this.getActiveNotificationContext)
+    const resolvedTimezone = readTimezoneSafely(this.getTimezone)
 
     // Spread the budget across models before retrying any one of them: each
     // pass gives every model one attempt, so a single unhealthy model cannot
@@ -863,19 +887,26 @@ export class ResilientLlmClient implements LlmClient {
           if (used > 0) {
             await this.sleep(this.backoff * used)
           }
-          if (
-            this.getMemoryContext &&
-            typeof client.chooseWithMemory === 'function'
-          ) {
+          if (typeof client.chooseWithMemory === 'function') {
             return await client.chooseWithMemory(
               transcript,
               specs,
               history,
               selectedText,
-              this.getMemoryContext
+              this.getMemoryContext,
+              resolvedNotification,
+              resolvedTimezone,
+              images
             )
           }
-          return await client.choose(transcript, specs, history, selectedText)
+          return await client.choose(
+            transcript,
+            specs,
+            history,
+            selectedText,
+            resolvedNotification,
+            images
+          )
         } catch (error) {
           if (error instanceof GroqQuotaError) {
             this.skipUntil.set(client.model, this.clock() + this.cooldown)
