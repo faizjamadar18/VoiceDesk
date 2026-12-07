@@ -455,6 +455,12 @@ describe('GeneralSettingsTab multi-shortcut wiring', () => {
         return () => {
           stateChangedCb = null
         }
+      }),
+      onForceAudioDeviceReload: vi.fn((cb) => {
+        forceAudioDeviceReloadCb = cb
+        return () => {
+          forceAudioDeviceReloadCb = null
+        }
       })
     }
   })
