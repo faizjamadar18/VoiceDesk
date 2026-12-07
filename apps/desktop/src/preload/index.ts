@@ -9,6 +9,7 @@ import {
   type DisconnectSpeechProviderInput,
   type FetchOpenRouterModelsResult,
   type HandsFreeHintPayload,
+  type InstalledAppInfo,
   type KestrelApi,
   type KestrelRuntimeState,
   type KestrelSettings,
@@ -19,10 +20,14 @@ import {
   type LocalSpeechDownloadErrorPayload,
   type LocalSpeechDownloadProgressPayload,
   type LocalSpeechModelId,
+  type LoginItemSettingsState,
+  type NativeActionsListResult,
+  type NativeActionsToggleResult,
   type NotchActivity,
   type NotchAudioPayload,
   type NotchCancelPayload,
   type NotchOpenResult,
+  type NotchPointerPayload,
   type NotchStartPayload,
   type NotchStatePayload,
   type NotchStopPayload,
@@ -61,7 +66,16 @@ import {
   type IntegrationsStatus,
   type NotchSlackRecentMessage,
   type NotchSlackTargetItem,
+  type NotificationBacklogPayload,
+  type NotificationBoundsRect,
+  type NotificationPayload,
+  type NotificationResultPayload,
+  type NotificationShowPayload,
+  type NotificationSpeechPayload,
+  type PillPointerPayload,
   type PillStatePayload,
+  type ScheduledItemSummary,
+  type SchedulingActionResult,
   type SidebarPointerPayload
 } from '../shared/types'
 
@@ -93,7 +107,13 @@ const api: KestrelApi = {
   closeWindow: () => ipcRenderer.send(IPC.windowClose),
   onState: (callback) => subscribe(IPC.state, callback),
   onSettingsChanged: (callback) => subscribe(IPC.settingsChanged, callback),
+  notifyAudioDevicesChanged: () => ipcRenderer.send(IPC.audioDevicesChanged),
+  onForceAudioDeviceReload: (callback) => subscribeEvent(IPC.forceAudioDeviceReload, callback),
   getSystemTheme: () => ipcRenderer.invoke(IPC.getSystemTheme) as Promise<EffectiveTheme>,
+  getLoginItemSettings: () =>
+    ipcRenderer.invoke(IPC.getLoginItemSettings) as Promise<LoginItemSettingsState>,
+  setLoginItemSettings: (enabled: boolean) =>
+    ipcRenderer.invoke(IPC.setLoginItemSettings, enabled) as Promise<void>,
   getSystemPermissions: () =>
     ipcRenderer.invoke(IPC.permissionsGetStatus) as Promise<SystemPermissionSnapshot>,
   requestMicrophonePermission: () =>
@@ -106,6 +126,7 @@ const api: KestrelApi = {
   onNotchShow: (callback) => subscribeEvent(IPC.notchShow, callback),
   onNotchHide: (callback) => subscribeEvent(IPC.notchHide, callback),
   onNotchDismiss: (callback) => subscribeEvent(IPC.notchDismiss, callback),
+  onNotchCollapse: (callback) => subscribeEvent(IPC.notchCollapse, callback),
   onNotchStart: (callback) => subscribe<NotchStartPayload>(IPC.notchStart, callback),
   onNotchStop: (callback) => subscribe<NotchStopPayload | undefined>(IPC.notchStop, callback),
   onNotchCancel: (callback) => subscribe<NotchCancelPayload | undefined>(IPC.notchCancel, callback),
@@ -133,7 +154,17 @@ const api: KestrelApi = {
   setNotchFocusable: (focusable) => ipcRenderer.send(IPC.notchSetFocusable, focusable),
   startNotchTyping: () => ipcRenderer.send(IPC.notchStartTyping),
   copyToClipboard: (text) => ipcRenderer.send(IPC.copyToClipboard, text),
+  copyNotchDraft: (draftId, text) =>
+    ipcRenderer.send(IPC.notchCopyDraft, { draftId, text }),
+  dismissNotchDraft: (draftId) =>
+    ipcRenderer.send(IPC.notchDismissDraft, { draftId }),
+  copyNotchPrompt: (promptId, text) =>
+    ipcRenderer.send(IPC.notchCopyPrompt, { promptId, text }),
+  dismissNotchPrompt: (promptId) =>
+    ipcRenderer.send(IPC.notchDismissPrompt, { promptId }),
   setNotchRegion: (region) => ipcRenderer.send(IPC.notchRegion, region),
+  onNotchPointer: (callback) => subscribe<NotchPointerPayload>(IPC.notchPointer, callback),
+  collapseNotch: () => ipcRenderer.send(IPC.notchCollapse),
   getAuthState: () => ipcRenderer.invoke(IPC.authGetState) as Promise<AuthState>,
   onAuthStateChanged: (callback) => subscribe<AuthState>(IPC.authStateChanged, callback),
   signOut: () => ipcRenderer.invoke(IPC.authSignOut) as Promise<void>,
@@ -179,6 +210,8 @@ const api: KestrelApi = {
     subscribe<HistoryRestorePayload>(IPC.notchRestoreHistory, callback),
   setSidebarInteractive: (interactive) =>
     ipcRenderer.send(IPC.sidebarSetInteractive, interactive),
+  setSidebarFocusable: (focusable) =>
+    ipcRenderer.invoke(IPC.sidebarSetFocusable, focusable) as Promise<void>,
   setSidebarRegion: (region) => ipcRenderer.send(IPC.sidebarRegion, region),
   onSidebarCollapse: (callback) => subscribeEvent(IPC.sidebarCollapse, callback),
   onSidebarPointer: (callback) =>
@@ -206,6 +239,7 @@ const api: KestrelApi = {
   stopPillHandsFree: () => ipcRenderer.send(IPC.pillStopHandsFree),
   cancelPillHandsFree: () => ipcRenderer.send(IPC.pillCancelHandsFree),
   setPillRegion: (region) => ipcRenderer.send(IPC.pillRegion, region),
+  onPillPointer: (callback) => subscribe<PillPointerPayload>(IPC.pillPointer, callback),
   onPillHandsFreeHint: (callback) =>
     subscribe<HandsFreeHintPayload>(IPC.pillHandsFreeHint, callback),
   onPillSpaceHandsFreeHint: (callback) =>
@@ -213,6 +247,7 @@ const api: KestrelApi = {
   onPillTimeLimitWarning: (callback) =>
     subscribe<TimeLimitWarningPayload>(IPC.pillTimeLimitWarning, callback),
   onPillAutoEnded: (callback) => subscribeEvent(IPC.pillAutoEnded, callback),
+  startDictationFromPill: () => ipcRenderer.send(IPC.pillStartDictation),
   slackFetchMessages: (channelId: string, threadTs?: string) =>
     ipcRenderer.invoke(IPC.slackFetchMessages, channelId, threadTs) as Promise<{
       success: boolean
@@ -304,7 +339,70 @@ const api: KestrelApi = {
     ipcRenderer.invoke(IPC.agentMemorySavePreferences, preferencesMd) as Promise<AgentMemorySettings>,
   undoAgentMemory: () =>
     ipcRenderer.invoke(IPC.agentMemoryUndoPreferences) as Promise<AgentMemorySettings>,
-  onNavigateTab: (callback) => subscribe<SettingsNavigationTab>(IPC.navigateTab, callback)
+  getUsedApps: () => ipcRenderer.invoke(IPC.dictationUsedApps) as Promise<string[]>,
+  getInstalledApps: () =>
+    ipcRenderer.invoke(IPC.dictationInstalledApps) as Promise<InstalledAppInfo[]>,
+  getAppIcons: () => ipcRenderer.invoke(IPC.dictationAppIcons) as Promise<Record<string, string>>,
+  onNavigateTab: (callback) => subscribe<SettingsNavigationTab>(IPC.navigateTab, callback),
+  onSchedulingNotificationShow: (callback) =>
+    subscribe<NotificationShowPayload>(IPC.schedulingNotificationShow, callback),
+  onSchedulingNotificationHide: (callback) =>
+    subscribe<{ preserveSpeechFor?: string } | undefined>(
+      IPC.schedulingNotificationHide,
+      callback
+    ),
+  onSchedulingNotificationSpeech: (callback) =>
+    subscribe<NotificationSpeechPayload>(IPC.schedulingNotificationSpeech, callback),
+  onSchedulingNotificationSpeechStop: (callback) =>
+    subscribeEvent(IPC.schedulingNotificationSpeechStop, callback),
+  onSchedulingNotificationBacklog: (callback) =>
+    subscribe<NotificationBacklogPayload>(IPC.schedulingNotificationBacklog, callback),
+  notifySchedulingNotificationReady: () =>
+    ipcRenderer.send(IPC.schedulingNotificationReady),
+  notifySchedulingNotificationShown: (notificationId) =>
+    ipcRenderer.send(IPC.schedulingNotificationShown, { notificationId }),
+  notifySchedulingNotificationSpeechFinished: (notificationId) =>
+    ipcRenderer.send(IPC.schedulingNotificationSpeechFinished, { notificationId }),
+  setSchedulingNotificationMouseEvents: (ignore, bounds) =>
+    ipcRenderer.send(IPC.schedulingNotificationMouseEvents, { ignore, bounds }),
+  setSchedulingNotificationHoverRect: (rect: NotificationBoundsRect) =>
+    ipcRenderer.send(IPC.schedulingNotificationHoverRect, rect),
+  sendSchedulingNotificationResult: (payload: NotificationResultPayload) =>
+    ipcRenderer.send(IPC.schedulingNotificationResult, payload),
+  setSchedulingNotificationExpanded: (expanded: boolean) =>
+    ipcRenderer.send(IPC.schedulingNotificationExpand, { expanded }),
+  listScheduledItems: () =>
+    ipcRenderer.invoke(IPC.schedulingListItems) as Promise<{ items: ScheduledItemSummary[] }>,
+  cancelScheduledItem: (id: string) =>
+    ipcRenderer.invoke(IPC.schedulingCancelItem, id) as Promise<SchedulingActionResult>,
+  pauseScheduledItem: (id: string) =>
+    ipcRenderer.invoke(IPC.schedulingPauseItem, id) as Promise<SchedulingActionResult>,
+  resumeScheduledItem: (id: string) =>
+    ipcRenderer.invoke(IPC.schedulingResumeItem, id) as Promise<SchedulingActionResult>,
+  listNotifications: () =>
+    ipcRenderer.invoke(IPC.schedulingListNotifications) as Promise<{
+      notifications: NotificationPayload[]
+      unread: number
+    }>,
+  markNotificationRead: (id: string) =>
+    ipcRenderer.invoke(IPC.schedulingMarkNotificationRead, id) as Promise<boolean>,
+  markAllNotificationsRead: () =>
+    ipcRenderer.invoke(IPC.schedulingMarkAllNotificationsRead) as Promise<boolean>,
+  getUnreadNotificationCount: () =>
+    ipcRenderer.invoke(IPC.schedulingUnreadCount) as Promise<number>,
+  onSchedulingNotificationsUpdated: (callback) =>
+    subscribeEvent(IPC.schedulingNotificationsUpdated, callback),
+  nativeActions: {
+    list: () => ipcRenderer.invoke(IPC.nativeActionsList) as Promise<NativeActionsListResult>,
+    toggle: (id, enabled, options) =>
+      ipcRenderer.invoke(IPC.nativeActionsToggle, {
+        id,
+        enabled,
+        ...options
+      }) as Promise<NativeActionsToggleResult>
+  },
+  openScreenRecordingSettings: () =>
+    ipcRenderer.invoke(IPC.openScreenRecordingSettings) as Promise<void>
 }
 
 contextBridge.exposeInMainWorld('kestrel', api)
