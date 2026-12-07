@@ -341,11 +341,14 @@ function clickNode(node: MockDomNode): void {
 }
 
 interface NotchCallbacks {
+  onSettingsChanged?: (settings: Record<string, unknown>) => void
   onStart?: (payload: NotchStartPayload) => void
   onStop?: (payload?: NotchStopPayload) => void
   onCancel?: (payload?: NotchCancelPayload) => void
   onState?: (payload: NotchStatePayload) => void
   onHide?: () => void
+  onCollapse?: () => void
+  onPointer?: (payload: NotchPointerPayload) => void
   onDismiss?: () => void
   onFocusInput?: () => void
   onTimeLimitWarning?: (payload: TimeLimitWarningPayload) => void
@@ -356,7 +359,10 @@ function installFakeKestrelApi() {
   const callbacks: NotchCallbacks = {}
   const api = {
     getSettings: vi.fn(async () => ({ hotkey: 'Control+Space' })),
-    onSettingsChanged: vi.fn(() => () => {}),
+    onSettingsChanged: vi.fn((cb: (s: Record<string, unknown>) => void) => {
+      callbacks.onSettingsChanged = cb
+      return () => {}
+    }),
     onNotchStart: vi.fn((cb: (p: NotchStartPayload) => void) => {
       callbacks.onStart = cb
       return () => {}
