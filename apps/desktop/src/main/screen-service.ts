@@ -893,14 +893,37 @@ export class OverlayScreenService implements ScreenService {
     }
 
     clearInterval(active.timer)
+    this.finalizingSessionId = active.id
+    if (this.inFlightGesture) {
+      await this.inFlightGesture.catch(() => null)
+    }
+    if (this.active?.id !== active.id) {
+      return { marked: false, frame: null, error: null }
+    }
     this.active = null
 
-    // No mark means no capture and no vision request. This is the cheap path
-    // for normal commands and for a hold that never drew anything.
-    if (!this.tracker.marked) {
+    const shots = [...this.gestureShots]
+    const speechSummary: GestureSpeechSummary | null =
+      this.speechStartedAtMs !== null && (this.hasSpeechSamples || shots.length > 0)
+        ? {
+            startedAtMs: this.speechStartedAtMs,
+            endedAtMs: this.now(),
+            totalVoicedMs: this.voicedMs
+          }
+        : null
+
+    // No mark and no gesture shots means no capture and no vision request.
+    if (!this.tracker.marked && shots.length === 0) {
       this.tracker.reset()
+      this.lockedDisplay = null
+      this.resetGestureAndSpeechState(null)
       this.safeCancelOverlay()
-      return { marked: false, frame: null, error: null }
+      return {
+        marked: false,
+        frame: null,
+        error: null,
+        ...(speechSummary ? { speech: speechSummary } : {})
+      }
     }
 
     try {
@@ -933,13 +956,23 @@ export class OverlayScreenService implements ScreenService {
       return {
         marked: true,
         frame: { imageBase64: toBase64(annotated), mimeType: 'image/jpeg' },
-        error: null
+        error: null,
+        ...(shots.length > 0 ? { gestureShots: shots } : {}),
+        ...(speechSummary ? { speech: speechSummary } : {})
       }
     } catch (error) {
-      return { marked: true, frame: null, error: errorMessage(error) }
+      return {
+        marked: true,
+        frame: null,
+        error: errorMessage(error),
+        ...(shots.length > 0 ? { gestureShots: shots } : {}),
+        ...(speechSummary ? { speech: speechSummary } : {})
+      }
     } finally {
       this.safeHideOverlay()
       this.tracker.reset()
+      this.lockedDisplay = null
+      this.resetGestureAndSpeechState(null)
       this.safeCancelOverlay()
     }
   }
