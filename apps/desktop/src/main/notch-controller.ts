@@ -1709,6 +1709,7 @@ export class NotchController {
     this.clearFileResults()
     this.decision = null
     this.cancelScreen()
+    this.options.mediaDuck?.onRecordingCancel()
     if (session) {
       this.clearSessionTimers(session)
       session.turn?.cancel()
