@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { JSX } from 'react'
+import type { InstalledAppInfo } from '@shared/types'
 import {
   BriefcaseIcon,
   CheckCircleIcon,
@@ -9,8 +10,15 @@ import {
   PenLineIcon,
   PenOffIcon,
   PlusIcon,
+  TerminalIcon,
   XIcon
 } from '../../components/dashboard-icons'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from '../../components/ui/dropdown-menu'
 import { useSystemTheme } from '../../context/ThemeContext'
 import { Card } from '../profile/Card'
 import { getGlassCardStyle } from './PolishingSection'
@@ -19,6 +27,7 @@ import {
   getPresetsForContext,
   getPreviewText
 } from './dummy-data'
+import { resolveAppIcon } from './usePinAppSources'
 import type {
   PolishStyle,
   WritingContextType,
