@@ -447,6 +447,27 @@ export class WindowsAppCatalog {
     }
   }
 
+  /**
+   * Synchronously read cached installed app names from the most recent catalog
+   * refresh (`[]` before the catalog has been populated).
+   */
+  getCachedAppNames(): string[] {
+    if (!this.entries || this.entries.length === 0) {
+      return []
+    }
+    const seen = new Set<string>()
+    const names: string[] = []
+    for (const entry of this.entries) {
+      const name = typeof entry?.name === 'string' ? entry.name.trim() : ''
+      if (!name) continue
+      const key = name.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      names.push(name)
+    }
+    return names
+  }
+
   private async findExecutable(name: string): Promise<string | null> {
     if (!name || name.includes('\\') || name.includes('/')) {
       return null
