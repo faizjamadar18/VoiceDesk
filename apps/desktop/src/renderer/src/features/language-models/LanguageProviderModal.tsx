@@ -488,7 +488,7 @@ export function LanguageProviderModal({
             {showTextOnlyPill && (
               <span
                 className="vx-vision-tag"
-                title="Screenshots, region captures and image attachments are left out when this model is used. Everything else works as normal."
+                title="Dictation and text commands work as normal, while Agent Mode screen reading requires a vision model."
               >
                 <EyeOffIcon size={11} />
                 Text only
@@ -568,6 +568,13 @@ export function LanguageProviderModal({
                 </>
               )}
             </>
+          )}
+
+          {!isCustom && showTextOnlyPill && (
+            <p className="mgr-expand-config-hint">
+              Works for Dictation and text commands, but Agent Mode can&apos;t read your screen
+              with a text-only model.
+            </p>
           )}
 
           {isCustom && (
