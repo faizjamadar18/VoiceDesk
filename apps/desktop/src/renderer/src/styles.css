@@ -244,55 +244,74 @@
   display: flex;
   height: 100vh;
   overflow: hidden;
-  background: none;
+  background: var(--vowen-page);
 }
 
 .top-drag-strip {
   position: fixed;
   top: 0;
   left: 0;
-  right: 0;
+  right: 160px;
   height: 56px;
   z-index: 1;
   -webkit-app-region: drag;
   transition: left 300ms cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 
-/* Window chrome */
+/* Toolbar control buttons — Vowen toolbar-btn */
 
-.stoplight-controls {
-  z-index: 200;
-  -webkit-app-region: no-drag;
-  align-items: center;
-  gap: 8px;
+.toolbar-btn {
   display: flex;
-  position: fixed;
-  top: 18px;
-  right: 18px;
-}
-
-.stoplight-btn {
-  cursor: pointer;
-  border: 0.5px solid #0000001f;
-  border-radius: 50%;
+  align-items: center;
   justify-content: center;
-  align-items: center;
-  width: 14px;
-  height: 14px;
-  transition: filter 0.15s;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--vowen-r-item);
+  background: transparent;
+  /* Vowen: color --vx-muted (#737373 light / #a1a1aa dark) */
+  color: var(--vowen-muted);
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
+  -webkit-app-region: no-drag;
+}
+
+/* Vowen: hover background --vx-hover, icon --vx-ink */
+.toolbar-btn:hover {
+  background: var(--vowen-hover);
+  color: var(--vowen-ink);
+}
+
+.toolbar-btn svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+}
+
+.toolbar-btn--close:hover {
+  background: #e81123;
+  color: #ffffff;
+}
+
+.window-controls-group {
   display: flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
 }
 
-.stoplight-btn .stoplight-icon {
-  opacity: 1;
-}
-
-.stoplight-btn:hover {
-  filter: brightness(0.88);
-}
-
-.stoplight-btn:active {
-  filter: brightness(0.75);
+.global-toolbar-actions {
+  position: fixed;
+  top: 17px;
+  right: 19px;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
 }
 
 /* Sidebar */
