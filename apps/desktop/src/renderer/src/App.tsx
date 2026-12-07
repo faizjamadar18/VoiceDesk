@@ -81,37 +81,6 @@ function trackShine(event: MouseEvent<HTMLElement>): void {
   target.style.setProperty('--mouse-y', `${((event.clientY - rect.top) / rect.height) * 100}%`)
 }
 
-function StoplightGlyph({ action }: { action: WindowAction }): JSX.Element {
-  return (
-    <svg
-      className="stoplight-icon"
-      width="8"
-      height="8"
-      viewBox="0 0 8 8"
-      aria-hidden="true"
-    >
-      {action === 'close' && (
-        <path
-          stroke="rgba(0,0,0,0.5)"
-          strokeWidth="1.2"
-          d="M1.5 1.5L6.5 6.5M6.5 1.5L1.5 6.5"
-        />
-      )}
-      {action === 'minimize' && (
-        <line x1="1" y1="4" x2="7" y2="4" stroke="rgba(0,0,0,0.5)" strokeWidth="1.2" />
-      )}
-      {action === 'maximize' && (
-        <path
-          stroke="rgba(0,0,0,0.5)"
-          strokeWidth="1.2"
-          fill="none"
-          d="M1.5 2.5L4 0.5L6.5 2.5M1.5 5.5L4 7.5L6.5 5.5"
-        />
-      )}
-    </svg>
-  )
-}
-
 interface SidebarNavItemProps {
   icon: JSX.Element
   label: string
