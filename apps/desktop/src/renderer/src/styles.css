@@ -8043,20 +8043,20 @@ html:not(.dark) .app-detail-setup-note,
 .kestrel-modal-scope.is-dark,
 .dark .kestrel-models-scope,
 .dark .kestrel-modal-scope {
-  --vx-page: var(--dashboard-bg, #16171a);
-  --vx-panel: var(--dark-modal-background, #1a1b1e);
-  --vx-tray: rgba(255, 255, 255, 0.06);
-  --vx-card: var(--dashboard-card, #222327);
-  --vx-subtle: rgba(255, 255, 255, 0.055);
-  --vx-chip: rgba(255, 255, 255, 0.06);
-  --vx-chip-hover: rgba(255, 255, 255, 0.12);
+  --vx-page: #0e0e10;
+  --vx-panel: #141416;
+  --vx-tray: #18181b;
+  --vx-card: #1b1b1e;
+  --vx-subtle: #18181b;
+  --vx-chip: #232326;
+  --vx-chip-hover: #2c2c30;
   --vx-hover: rgba(255, 255, 255, 0.055);
   --vx-select: rgba(18, 111, 246, 0.14);
   --vx-press: rgba(255, 255, 255, 0.09);
-  --vx-line: rgba(255, 255, 255, 0.08);
-  --vx-line-soft: rgba(255, 255, 255, 0.06);
-  --vx-line-strong: rgba(255, 255, 255, 0.15);
-  --vx-line-control: rgba(255, 255, 255, 0.1);
+  --vx-line: #29292d;
+  --vx-line-soft: #222225;
+  --vx-line-strong: #3a3a3f;
+  --vx-line-control: #2e2e33;
   --vx-ink: #ffffff;
   --vx-text: #f3f4f6;
   --vx-muted: rgba(255, 255, 255, 0.5);
