@@ -33,22 +33,17 @@ export function Card({
     '2xl': '18px'
   }
 
-  const darkCardBackground = 'var(--dark-dashboard-card-background)'
-  const darkCardBorder = '1px solid var(--dark-border-subtle)'
-  const darkCardShadow =
-    '0 1px 6px rgba(0, 0, 0, 0.2), inset 0 1px 0 var(--dark-surface-highlight)'
-
   return (
     <div
       className={`squircle-card backdrop-blur-sm ${borderRadiusClasses[borderRadius]} ${className}`}
       onClick={onClick}
       style={{
-        background: isDarkMode
-          ? darkCardBackground
-          : 'linear-gradient(165deg, rgb(252, 252, 252), rgb(248, 248, 248))',
+        background: 'var(--vowen-card)',
         borderRadius: borderRadiusStyles[borderRadius],
-        border: isDarkMode ? darkCardBorder : '1px solid #ffffff',
-        boxShadow: isDarkMode ? darkCardShadow : 'none',
+        border: 'none',
+        boxShadow: isDarkMode
+          ? '0 0 0 1px var(--vowen-line), 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.03)'
+          : '0 0 0 1px var(--vowen-line), 0 1px 2px rgba(0, 0, 0, 0.04)',
         ...style
       }}
     >
