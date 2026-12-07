@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { JSX } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, JSX } from 'react'
+import { createPortal } from 'react-dom'
 import {
   DEFAULT_DICTATION_HOTKEY,
   DEFAULT_HANDS_FREE_HOTKEY,
   DEFAULT_HOTKEY,
+  DEFAULT_MIC_DEVICE_ID,
+  DEFAULT_MIC_SELECTED_LABEL,
+  type DesktopPlatform,
   type KestrelRuntimeState,
   type KestrelSettings
 } from '../../../../shared/types'
@@ -13,6 +17,12 @@ import { KeyboardKey } from './KeyTile'
 import { SingleShortcutModal } from './SingleShortcutModal'
 import { ToggleSwitch } from './ToggleSwitch'
 import { TriggerKeyModal } from './TriggerKeyModal'
+import { useSideNotchHidden } from '../../hooks/useSideNotchHidden'
+import {
+  getAvailableMicrophones,
+  microphoneToRender,
+  type MicrophoneOption
+} from './microphone'
 import {
   type ShortcutMode,
   acceleratorToDisplayKeys,
