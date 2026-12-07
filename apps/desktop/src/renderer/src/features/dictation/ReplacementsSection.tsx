@@ -67,7 +67,7 @@ export function ReplacementsSection({
   }`
 
   return (
-    <Card isDarkMode={isDarkMode} className="p-5 mt-5">
+    <Card isDarkMode={isDarkMode} className="p-5">
       <div
         className={`flex items-start justify-between ${
           entries.length > 0 || (showExamples && visibleExamples.length > 0) ? 'mb-4' : ''
@@ -236,7 +236,7 @@ export function ReplacementsSection({
           <div
             className={`w-full max-w-sm rounded-2xl p-5 shadow-2xl ${
               isDarkMode
-                ? 'bg-[var(--dark-modal-background,#1a1b1e)] border border-white/10 text-white'
+                ? 'bg-[var(--dark-modal-background,#1b1b1e)] border border-white/10 text-white'
                 : 'bg-white border border-gray-200 text-gray-900'
             }`}
             onClick={(e) => e.stopPropagation()}
