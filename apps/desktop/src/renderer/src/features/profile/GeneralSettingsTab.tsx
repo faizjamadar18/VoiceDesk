@@ -1162,7 +1162,9 @@ export function GeneralSettingsTab({
             </div>
             <ToggleSwitch
               checked={muteWhenDictating}
-              onCheckedChange={setMuteWhenDictating}
+              onCheckedChange={(enabled) => {
+                void handleBooleanSettingToggle('muteWhenDictating', enabled)
+              }}
               isDarkMode={isDarkMode}
               aria-label="Lower media volume while talking"
             />
