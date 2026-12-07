@@ -6135,7 +6135,7 @@ html:not(.dark) .profile-drawer-item:hover .profile-drawer-item-icon,
 }
 
 .voiceos-account-card {
-  background: var(--dark-dashboard-card-background, #222327);
+  background: var(--dark-dashboard-card-background, #1b1b1e);
   border: 1px solid var(--dark-border-subtle, rgba(223, 226, 232, 0.06));
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2), inset 0 1px 0 var(--dark-surface-highlight, rgba(239, 241, 245, 0.02));
   border-radius: 18px;
