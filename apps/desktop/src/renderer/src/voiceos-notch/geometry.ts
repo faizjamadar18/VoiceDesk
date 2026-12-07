@@ -505,3 +505,79 @@ export const BOUNCE_CONSTANTS = {
 /** clampNumber(value, min, max) - 268061 */
 export const clampNumber = (value: number, min: number, max: number): number =>
   Math.max(min, Math.min(max, value));
+
+export interface NotchSurfaceRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export const isEmptyNotchRect = (rect: NotchSurfaceRect): boolean =>
+  rect.right <= rect.left || rect.bottom <= rect.top;
+
+export const isPointInNotchRect = (
+  rect: NotchSurfaceRect,
+  x: number,
+  y: number,
+  pad = 0
+): boolean => {
+  if (isEmptyNotchRect(rect)) return false;
+  return (
+    x >= rect.left - pad &&
+    x <= rect.right + pad &&
+    y >= rect.top - pad &&
+    y <= rect.bottom + pad
+  );
+};
+
+/** Hit-test against a resting top-notch surface with horizontal corner inset and bottom target pad. */
+export const isPointOverHoverSurface = (
+  rect: NotchSurfaceRect,
+  x: number,
+  y: number,
+  options: { horizontalInset: number; bottomPad: number }
+): boolean => {
+  if (isEmptyNotchRect(rect)) return false;
+  return (
+    x >= rect.left + options.horizontalInset &&
+    x <= rect.right - options.horizontalInset &&
+    y >= rect.top &&
+    y <= rect.bottom + options.bottomPad
+  );
+};
+
+/** Expand the exit hit target by `exitPadding` while hover is active to prevent flicker. */
+export const isPointOverHoverSurfaceWithHysteresis = (
+  rect: NotchSurfaceRect,
+  x: number,
+  y: number,
+  options: {
+    horizontalInset: number;
+    bottomPad: number;
+    wasHovered: boolean;
+    exitPadding: number;
+  }
+): boolean =>
+  isPointOverHoverSurface(rect, x, y, {
+    horizontalInset:
+      options.horizontalInset - (options.wasHovered ? Math.max(0, options.exitPadding) : 0),
+    bottomPad:
+      options.bottomPad + (options.wasHovered ? Math.max(0, options.exitPadding) : 0)
+  });
+
+export const shouldEnableNotchHoverAffordance = ({
+  hideTopNotch,
+  guideNarrationOnly = false
+}: {
+  hideTopNotch: boolean;
+  guideNarrationOnly?: boolean;
+}): boolean => !hideTopNotch && !guideNarrationOnly;
+
+/** Subtract the active hover grow/widen offset to recover the resting surface size. */
+export const restingHoverValue = (
+  currentValue: number,
+  growAmount: number,
+  isHoverAffordance: boolean,
+  growApplies: boolean
+): number => currentValue - (growApplies && isHoverAffordance ? growAmount : 0);
