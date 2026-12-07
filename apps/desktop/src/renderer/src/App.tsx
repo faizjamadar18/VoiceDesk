@@ -74,16 +74,6 @@ function getGreeting(hour: number): string {
   return 'Good evening'
 }
 
-function runWindowAction(action: WindowAction): void {
-  if (action === 'minimize') {
-    window.kestrel?.minimizeWindow()
-  } else if (action === 'maximize') {
-    window.kestrel?.toggleMaximizeWindow()
-  } else {
-    window.kestrel?.closeWindow()
-  }
-}
-
 function trackShine(event: MouseEvent<HTMLElement>): void {
   const target = event.currentTarget
   const rect = target.getBoundingClientRect()
