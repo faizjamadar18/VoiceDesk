@@ -985,12 +985,25 @@ function stopKeyHook(): void {
  * window is still arming. Our own windows are skipped: text in our UI is not a selection.
  */
 async function captureHighlightedText(): Promise<void> {
+  latestTargetEditable = null
   if (!notchController) return
   if (BrowserWindow.getFocusedWindow() !== null) return
 
+  const controller = notchController
   try {
-    const text = await selectionCapture.read()
-    if (text) notchController.attachSelectedText(text)
+    const capturePromise = selectionCapture
+      .read()
+      .then((text) => {
+        if (text) controller.attachSelectedText(text)
+      })
+      .catch(() => undefined)
+    const editablePromise = probeTargetEditable()
+      .then((editable) => {
+        latestTargetEditable = editable
+        controller.attachTargetEditable(editable)
+      })
+      .catch(() => undefined)
+    await Promise.all([capturePromise, editablePromise])
   } catch {
     // Best effort: a failed read must never break push-to-talk.
   }
@@ -1014,17 +1027,43 @@ async function ensureUnifiedKeyHook(): Promise<boolean> {
         },
         onMouseDown: () => {
           if (shortcutCaptureEnabled) return
+          screenService?.setPointerDown(true)
           const cursor = screen.getCursorScreenPoint()
           const insideNotch = notchPresenter?.isPointInside(cursor.x, cursor.y) ?? false
           const insideSidebar = sidebarWindow?.isPointInside(cursor.x, cursor.y) ?? false
           if (!insideNotch && !insideSidebar) {
-            if (!notchController?.hasActiveWork() && !notchController?.isBusy()) {
-              notchController?.dismissResults()
+            if (
+              notchController?.isVisible() &&
+              !notchController.hasActiveWork() &&
+              !notchController.isBusy()
+            ) {
+              notchController.dismissResults()
             }
             if (sidebarWindow?.isExpanded()) {
               sidebarWindow.send(IPC.sidebarCollapse)
             }
           }
+        },
+        onMouseUp: () => {
+          screenService?.setPointerDown(false)
+        },
+        onPasteChord: (capturedAtMs) => {
+          if (shortcutCaptureEnabled || selectionCapture.isInjecting()) return
+          const activePromptInsert =
+            promptInsertService ?? assistantService?.getPromptInsertService()
+          if (!activePromptInsert) return
+          void activePromptInsert
+            .followObservedPasteChord(capturedAtMs)
+            .then((outcome) => {
+              if (outcome) {
+                console.log(
+                  `[prompt-insert] follow ok=${outcome.ok} message=${outcome.message}`
+                )
+              }
+            })
+            .catch((error) => {
+              console.error('[prompt-insert] followObservedPasteChord failed:', error)
+            })
         }
       },
       { isEventSuppressed: () => selectionCapture.isInjecting() }
@@ -1282,6 +1321,98 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
       ? normalizeAppearanceTheme(patch.appearanceTheme)
       : current.appearanceTheme
 
+  const booleanFields: ReadonlyArray<[keyof KestrelSettings, string]> = [
+    ['launchAtLogin', 'Invalid launch-at-login setting.'],
+    ['startInBackground', 'Invalid start-in-background setting.'],
+    ['closeToTray', 'Invalid close-to-tray setting.'],
+    ['onboardingCompleted', 'Invalid onboarding setting.'],
+    ['toggleSounds', 'Invalid interaction sounds setting.'],
+    ['muteWhenDictating', 'Invalid lower-media-volume setting.'],
+    ['micExplicitlySet', 'Invalid microphone explicit-selection setting.'],
+    ['showBarAlways', 'Invalid dictation pill visibility setting.'],
+    ['hideSideNotchWhenMinimized', 'Invalid side notch visibility setting.'],
+    ['hideTopNotch', 'Invalid top notch visibility setting.'],
+    ['remindersEnabled', 'Invalid reminders setting.']
+  ]
+  for (const [key, message] of booleanFields) {
+    if (patch[key] !== undefined && typeof patch[key] !== 'boolean') {
+      throw new Error(message)
+    }
+  }
+  const stringFields: ReadonlyArray<[keyof KestrelSettings, string]> = [
+    ['micDeviceId', 'Invalid microphone device id.'],
+    ['micSelected', 'Invalid microphone selection.'],
+    ['preferredMicDeviceId', 'Invalid preferred microphone device id.'],
+    ['preferredMicSelected', 'Invalid preferred microphone selection.']
+  ]
+  for (const [key, message] of stringFields) {
+    if (patch[key] !== undefined && typeof patch[key] !== 'string') {
+      throw new Error(message)
+    }
+  }
+  if (
+    patch.sideNotchHiddenUntil !== undefined &&
+    (typeof patch.sideNotchHiddenUntil !== 'number' ||
+      !Number.isFinite(patch.sideNotchHiddenUntil))
+  ) {
+    throw new Error('Invalid side notch hidden-until timestamp.')
+  }
+
+  const nextLaunchAtLogin =
+    patch.launchAtLogin !== undefined ? patch.launchAtLogin : current.launchAtLogin !== false
+  const nextStartInBackground =
+    patch.startInBackground !== undefined
+      ? patch.startInBackground
+      : current.startInBackground === true
+  const nextCloseToTray =
+    patch.closeToTray !== undefined ? patch.closeToTray : current.closeToTray !== false
+  const nextOnboardingCompleted =
+    patch.onboardingCompleted !== undefined
+      ? patch.onboardingCompleted
+      : current.onboardingCompleted === true
+  const nextToggleSounds =
+    patch.toggleSounds !== undefined ? patch.toggleSounds : current.toggleSounds !== false
+  const nextMuteWhenDictating =
+    patch.muteWhenDictating !== undefined
+      ? patch.muteWhenDictating
+      : current.muteWhenDictating !== false
+  const nextMicDeviceId =
+    patch.micDeviceId !== undefined
+      ? normalizeNonEmptyString(patch.micDeviceId, DEFAULT_MIC_DEVICE_ID)
+      : normalizeNonEmptyString(current.micDeviceId, DEFAULT_MIC_DEVICE_ID)
+  const nextMicSelected =
+    patch.micSelected !== undefined
+      ? normalizeNonEmptyString(patch.micSelected, DEFAULT_MIC_SELECTED_LABEL)
+      : normalizeNonEmptyString(current.micSelected, DEFAULT_MIC_SELECTED_LABEL)
+  const nextPreferredMicDeviceId =
+    patch.preferredMicDeviceId !== undefined
+      ? normalizeNonEmptyString(patch.preferredMicDeviceId, nextMicDeviceId)
+      : normalizeNonEmptyString(current.preferredMicDeviceId, nextMicDeviceId)
+  const nextPreferredMicSelected =
+    patch.preferredMicSelected !== undefined
+      ? normalizeNonEmptyString(patch.preferredMicSelected, nextMicSelected)
+      : normalizeNonEmptyString(current.preferredMicSelected, nextMicSelected)
+  const nextMicExplicitlySet =
+    patch.micExplicitlySet !== undefined
+      ? patch.micExplicitlySet
+      : current.micExplicitlySet === true
+  const nextShowBarAlways =
+    patch.showBarAlways !== undefined ? patch.showBarAlways : current.showBarAlways === true
+  const nextHideSideNotchWhenMinimized =
+    patch.hideSideNotchWhenMinimized !== undefined
+      ? patch.hideSideNotchWhenMinimized
+      : current.hideSideNotchWhenMinimized === true
+  const nextSideNotchHiddenUntil =
+    patch.sideNotchHiddenUntil !== undefined
+      ? Math.max(0, patch.sideNotchHiddenUntil)
+      : normalizeSideNotchHiddenUntil(current.sideNotchHiddenUntil)
+  const nextHideTopNotch =
+    patch.hideTopNotch !== undefined ? patch.hideTopNotch : current.hideTopNotch === true
+  const nextRemindersEnabled =
+    patch.remindersEnabled !== undefined
+      ? patch.remindersEnabled !== false
+      : current.remindersEnabled !== false
+
   // Validate both modes before touching any registration so a bad dictation
   // key cannot leave the agent shortcuts half-applied.
   let canonicalAgent: string[]
@@ -1378,6 +1509,21 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
     nextIntegrationActionPermissions = normalizeIntegrationActionPermissions(
       patch.integrationActionPermissions
     )
+  }
+
+  let nextNativeActionToggles: NativeActionToggles | undefined
+  if (patch.nativeActionToggles !== undefined) {
+    if (
+      typeof patch.nativeActionToggles !== 'object' ||
+      patch.nativeActionToggles === null ||
+      Array.isArray(patch.nativeActionToggles)
+    ) {
+      throw new Error('Invalid native action toggles.')
+    }
+    nextNativeActionToggles = normalizeNativeActionToggles({
+      ...(current.nativeActionToggles ?? DEFAULT_NATIVE_ACTION_TOGGLES),
+      ...(patch.nativeActionToggles as Record<string, unknown>)
+    })
   }
 
   settings = settingsStore.save(
