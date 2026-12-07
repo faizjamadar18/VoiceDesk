@@ -904,12 +904,274 @@ html.dark .sidebar-brand-text {
   height: 80px;
   pointer-events: none;
   z-index: 50;
-  background: linear-gradient(to top, #16191f 0%, #16191f 5%, rgba(22, 25, 31, 0.98) 15%, rgba(22, 25, 31, 0.85) 35%, rgba(22, 25, 31, 0.5) 60%, rgba(22, 25, 31, 0.2) 80%, transparent 100%);
+  background: linear-gradient(
+    to top,
+    var(--vowen-panel) 0%,
+    var(--vowen-panel) 5%,
+    color-mix(in srgb, var(--vowen-panel) 98%, transparent) 15%,
+    color-mix(in srgb, var(--vowen-panel) 85%, transparent) 35%,
+    color-mix(in srgb, var(--vowen-panel) 50%, transparent) 60%,
+    color-mix(in srgb, var(--vowen-panel) 20%, transparent) 80%,
+    transparent 100%
+  );
   -webkit-mask-image: linear-gradient(to top, black 0%, black 20%, transparent 100%);
   mask-image: linear-gradient(to top, black 0%, black 20%, transparent 100%);
-  border-bottom-left-radius: 13px;
-  border-bottom-right-radius: 13px;
+  border-bottom-left-radius: 18px;
+  border-bottom-right-radius: 18px;
   transition: left 300ms cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+/* ==========================================================================
+   Dashboard toolbar — adapted from Vowen's main-content-toolbar
+   ========================================================================== */
+
+.dashboard-toolbar {
+  position: relative;
+  z-index: 100;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 48px;
+  padding: 0 12px 0 16px;
+  -webkit-app-region: drag;
+}
+
+.dashboard-toolbar-left {
+  display: flex;
+  align-items: center;
+  margin-right: auto;
+  -webkit-app-region: no-drag;
+}
+
+.vowen-feedback-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--vowen-hover);
+  color: var(--vowen-ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background 140ms ease;
+}
+
+.vowen-feedback-pill:hover {
+  background: var(--vowen-chip);
+}
+
+.vowen-feedback-pill:focus-visible {
+  outline: 2px solid var(--vowen-line-strong);
+  outline-offset: 2px;
+}
+
+.vowen-feedback-icon {
+  display: flex;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.vowen-feedback-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* The dialog is mounted inside the toolbar, which is an Electron drag region.
+   Opt the overlay out so its buttons (Close, Book meeting) receive clicks. */
+.send-feedback-overlay {
+  -webkit-app-region: no-drag;
+}
+
+.dashboard-toolbar-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.dashboard-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  -webkit-app-region: no-drag;
+}
+
+.dashboard-toolbar-account {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.home-pill-nav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  width: fit-content;
+  padding: 2px;
+  border-radius: var(--vowen-r-field);
+  background: var(--vowen-tray);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.02);
+  -webkit-app-region: no-drag;
+}
+
+.pill-nav-indicator {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  z-index: 0;
+  border-radius: var(--vowen-r-tag);
+  background: var(--vowen-card);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 2px 8px -2px rgba(0, 0, 0, 0.06);
+  pointer-events: none;
+  transition:
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+}
+
+.dark .pill-nav-indicator,
+html.dark .pill-nav-indicator {
+  background: var(--vowen-chip);
+  box-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.06),
+    0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.home-pill {
+  position: relative;
+  z-index: 1;
+  height: 26px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--vowen-r-tag);
+  background: transparent;
+  color: var(--vowen-muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: color 0.15s ease;
+  -webkit-app-region: no-drag;
+}
+
+.home-pill:hover,
+.home-pill.is-active,
+.home-pill.is-active:hover {
+  color: var(--vowen-ink);
+}
+
+.toolbar-model-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  flex-shrink: 1;
+  min-width: 0;
+  border: none;
+  border-radius: var(--vowen-r-item);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--vowen-line);
+  color: var(--vowen-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+  -webkit-app-region: no-drag;
+}
+
+.toolbar-model-indicator:hover {
+  background: var(--vowen-hover);
+  color: var(--vowen-ink);
+}
+
+.toolbar-model-logo {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.toolbar-model-glyph {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--vowen-muted);
+}
+
+.toolbar-model-label {
+  min-width: 0;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1010px) {
+  .toolbar-model-label {
+    display: none;
+  }
+
+  .toolbar-model-indicator {
+    padding: 0 8px;
+  }
+}
+
+@media (max-width: 815px) {
+  .toolbar-model-indicator {
+    display: none;
+  }
+}
+
+@media (max-width: 660px) {
+  .dashboard-toolbar-right .toolbar-theme-btn,
+  .dashboard-toolbar-right .toolbar-account-btn {
+    display: none;
+  }
+}
+
+@media (max-width: 620px) {
+  .dashboard-toolbar-left {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .dashboard-toolbar-center {
+    left: calc(50% - 4px);
+  }
+}
+
+
+
+.dashboard-history-view .history-title {
+  display: none;
 }
 
 .dashboard-content-centering {
