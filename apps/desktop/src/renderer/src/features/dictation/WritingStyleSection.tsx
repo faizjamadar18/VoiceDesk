@@ -291,7 +291,7 @@ export function WritingStyleSection({
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => onSelectPreset(preset.id)}
-                  className="text-left flex flex-col border-0 bg-transparent glass-preset-card p-0 outline-none"
+                  className="text-left flex flex-col border-0 bg-transparent glass-preset-card"
                 >
                   <div
                     className={`text-xs pb-1.5 px-0.5 transition-all duration-200 flex items-center gap-1 ${
@@ -493,31 +493,121 @@ export function WritingStyleSection({
                 >
                   Pinned apps always dictate in this style
                 </span>
-                <button
-                  type="button"
-                  className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-all duration-200 ${
-                    isDarkMode
-                      ? 'text-gray-200 border border-white/[0.04] bg-clip-padding bg-gradient-to-b from-white/[0.08] to-white/[0.01] hover:text-white hover:border-white/[0.08]'
-                      : 'text-gray-700 border border-black/[0.04] bg-clip-padding bg-gradient-to-b from-white to-black/[0.02] hover:text-gray-900 hover:border-black/[0.08]'
-                  }`}
-                  onClick={() => setIsPinModalOpen(true)}
+                <DropdownMenu
+                  open={stylesDisabled ? false : isPinMenuOpen}
+                  onOpenChange={handlePinMenuOpenChange}
                 >
-                  <PlusIcon className="w-3 h-3" />
-                  <span>Pin app</span>
-                </button>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      disabled={stylesDisabled}
+                      className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-all duration-200 ${
+                        isDarkMode
+                          ? 'text-gray-200 border border-white/[0.04] bg-clip-padding bg-gradient-to-b from-white/[0.08] to-white/[0.01] hover:text-white hover:border-white/[0.08]'
+                          : 'text-gray-700 border border-black/[0.04] bg-clip-padding bg-gradient-to-b from-white to-black/[0.02] hover:text-gray-900 hover:border-black/[0.08]'
+                      }`}
+                    >
+                      <PlusIcon className="w-3 h-3" strokeWidth={2.5} />
+                      <span>Pin app</span>
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    className="!pr-1 !min-w-0"
+                    align="end"
+                    sideOffset={4}
+                    style={{ width: '220px' }}
+                    isDarkMode={isDarkMode}
+                  >
+                    <div className="max-h-[300px] overflow-y-auto scrollbar-transparent-track -mr-1 pr-1">
+                      {availableUsedApps.length > 0 || availableInstalledApps.length > 0 ? (
+                        <>
+                          {availableUsedApps.length > 0 && (
+                            <>
+                              {availableInstalledApps.length > 0 && (
+                                <div
+                                  className={`px-3 py-1.5 text-xs font-medium ${
+                                    isDarkMode ? 'text-gray-500' : 'text-gray-400'
+                                  }`}
+                                >
+                                  Recently used
+                                </div>
+                              )}
+                              {availableUsedApps.map((appName) => (
+                                <DropdownMenuItem
+                                  key={appName}
+                                  isDarkMode={isDarkMode}
+                                  onClick={() => onPinApp?.(appName)}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <PinAppIcon
+                                      appName={appName}
+                                      appIcons={appIcons}
+                                      isDarkMode={isDarkMode}
+                                    />
+                                    <span>{appName}</span>
+                                  </div>
+                                </DropdownMenuItem>
+                              ))}
+                            </>
+                          )}
+                          {availableInstalledApps.length > 0 && (
+                            <>
+                              <div
+                                className={`px-3 py-1.5 text-xs font-medium ${
+                                  availableUsedApps.length > 0 ? 'mt-1 ' : ''
+                                }${isDarkMode ? 'text-gray-500' : 'text-gray-400'}`}
+                              >
+                                Installed apps
+                              </div>
+                              {availableInstalledApps.map((app) => (
+                                <DropdownMenuItem
+                                  key={app.name}
+                                  isDarkMode={isDarkMode}
+                                  onClick={() => onPinApp?.(app.name)}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <PinAppIcon
+                                      appName={app.name}
+                                      appIcons={appIcons}
+                                      isDarkMode={isDarkMode}
+                                    />
+                                    <span>{app.name}</span>
+                                  </div>
+                                </DropdownMenuItem>
+                              ))}
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        <div
+                          className={`px-3 py-2 text-sm ${
+                            isDarkMode ? 'text-gray-500' : 'text-gray-400'
+                          }`}
+                        >
+                          All apps already pinned
+                        </div>
+                      )}
+                    </div>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
 
               {pinnedApps.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mt-2">
+                <div className="flex flex-wrap gap-1.5">
                   {pinnedApps.map((app) => (
                     <div
                       key={app}
-                      className={`inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-lg text-xs ${
+                      className={`inline-flex items-center gap-1.5 pl-1.5 pr-1 py-0.5 rounded-lg text-xs ${
                         isDarkMode
                           ? 'bg-white/6 border border-white/6'
                           : 'bg-black/3 border border-black/4'
                       }`}
                     >
+                      <PinAppIcon
+                        appName={app}
+                        appIcons={appIcons}
+                        isDarkMode={isDarkMode}
+                      />
                       <span className={isDarkMode ? 'text-gray-300' : 'text-gray-600'}>
                         {app}
                       </span>
@@ -572,91 +662,6 @@ export function WritingStyleSection({
           </div>
         )}
       </div>
-
-      {isPinModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="pin-app-title"
-          onClick={() => setIsPinModalOpen(false)}
-        >
-          <div
-            className={`w-full max-w-sm rounded-2xl p-5 shadow-2xl ${
-              isDarkMode
-                ? 'bg-[var(--dark-modal-background,#1a1b1e)] border border-white/10 text-white'
-                : 'bg-white border border-gray-200 text-gray-900'
-            }`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 id="pin-app-title" className="text-sm font-semibold">
-                Pin App to {activeContext.replace('_', ' ')}
-              </h3>
-              <button
-                type="button"
-                className={`p-1 rounded-lg ${
-                  isDarkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-gray-100 text-gray-500'
-                }`}
-                onClick={() => setIsPinModalOpen(false)}
-                aria-label="Close dialog"
-              >
-                <XIcon className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label
-                  htmlFor="pin-app-input"
-                  className={`block text-xs font-medium mb-1 ${
-                    isDarkMode ? 'text-gray-300' : 'text-gray-700'
-                  }`}
-                >
-                  Application Name
-                </label>
-                <input
-                  id="pin-app-input"
-                  type="text"
-                  placeholder="e.g. Discord, Telegram, Notion"
-                  value={newAppName}
-                  onChange={(e) => setNewAppName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleAddPin()
-                  }}
-                  className={`w-full px-3 py-2 text-xs rounded-lg border outline-none focus:ring-2 focus:ring-blue-500 ${
-                    isDarkMode
-                      ? 'bg-white/5 border-white/10 text-white placeholder-gray-500'
-                      : 'bg-gray-50 border-gray-200 text-gray-900 placeholder-gray-400'
-                  }`}
-                  autoFocus
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
-                    isDarkMode
-                      ? 'text-gray-300 hover:bg-white/10'
-                      : 'text-gray-600 hover:bg-gray-100'
-                  }`}
-                  onClick={() => setIsPinModalOpen(false)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-[var(--color-voiceos-blue,#126ff6)] hover:opacity-90 rounded-lg transition-opacity"
-                  onClick={handleAddPin}
-                >
-                  Pin App
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </Card>
   )
 }
