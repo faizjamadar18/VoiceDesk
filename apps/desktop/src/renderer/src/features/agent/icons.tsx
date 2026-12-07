@@ -420,3 +420,33 @@ export function Loader2Icon({
     </svg>
   )
 }
+
+export function AlertTriangleIcon({
+  className,
+  width,
+  height,
+  size = 14,
+  style
+}: IconProps): JSX.Element {
+  const w = width ?? size
+  const h = height ?? size
+  return (
+    <svg
+      width={w}
+      height={h}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      style={style}
+      aria-hidden="true"
+    >
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </svg>
+  )
+}
