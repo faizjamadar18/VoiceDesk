@@ -936,6 +936,9 @@ export interface ProviderLlmClientOptions {
   fetch?: FetchLike
   clock?: () => Date
   getMemoryContext?: () => AgentMemoryContext | null
+  getTimezone?: () => string
+  getActiveNotificationContext?: () => string | null
+  onLearnedTextOnly?: (provider: LanguageModelProviderId, model: string) => void
 }
 
 /** Single-model multi-provider planner/synthesis client backed by `language-providers.ts`. */
@@ -947,6 +950,12 @@ export class ProviderLlmClient implements LlmClient {
   private readonly fetchImpl: FetchLike
   private readonly clock: () => Date
   private readonly getMemoryContext?: () => AgentMemoryContext | null
+  private readonly getTimezone?: () => string
+  private readonly getActiveNotificationContext?: () => string | null
+  private readonly onLearnedTextOnly?: (
+    provider: LanguageModelProviderId,
+    model: string
+  ) => void
 
   constructor(
     config: ProviderRuntimeConfig,
@@ -959,22 +968,50 @@ export class ProviderLlmClient implements LlmClient {
     this.fetchImpl = options.fetch ?? ((url, init) => globalThis.fetch(url, init))
     this.clock = options.clock ?? (() => new Date())
     this.getMemoryContext = options.getMemoryContext
+    this.getTimezone = options.getTimezone
+    this.getActiveNotificationContext = options.getActiveNotificationContext
+    this.onLearnedTextOnly = options.onLearnedTextOnly
   }
 
   async choose(
     transcript: string,
     specs: ToolSpec[],
     history: ChatTurn[] = [],
-    selectedText?: string | null
+    selectedText?: string | null,
+    activeNotificationContext?: string | null,
+    images?: readonly AssistantTurnImage[] | null
   ): Promise<LlmReply> {
     const systemPrompt = buildAssistantSystemPrompt(
       this.clock,
-      readMemoryContextSafely(this.getMemoryContext)
+      readMemoryContextSafely(this.getMemoryContext),
+      {
+        timezone: readTimezoneSafely(this.getTimezone),
+        activeNotificationContext:
+          activeNotificationContext ??
+          readNotificationContextSafely(this.getActiveNotificationContext)
+      }
     )
     const userPrompt = buildAssistantUserPrompt(transcript, selectedText)
     const timeoutMs = GROQ_TIMEOUT_SECONDS * 1000
 
-    if (specs.length === 0 && history.length === 0) {
+    const openRouterMeta =
+      this.provider === 'openrouter' ? getOpenRouterModelMetadata(this.model) : null
+    const capabilityCtx: VisionCapabilityContext = {
+      learned: this.config.learnedTextOnlyModels ?? null,
+      acceptsImages: this.config.acceptsImages,
+      openRouterModalities:
+        this.config.openRouterInputModalities !== undefined
+          ? this.config.openRouterInputModalities
+          : openRouterMeta?.inputModalities ?? null
+    }
+    const acceptedImages =
+      images &&
+      images.length > 0 &&
+      modelAcceptsImages(this.provider, this.model, capabilityCtx)
+        ? images.map((img) => ({ base64: img.imageBase64, mimeType: img.mimeType }))
+        : []
+
+    if (specs.length === 0 && history.length === 0 && acceptedImages.length === 0) {
       const text = await completeProviderText(
         this.config,
         {
@@ -992,25 +1029,49 @@ export class ProviderLlmClient implements LlmClient {
       }
     }
 
-    const reply = await chooseProviderTools(
-      this.config,
-      {
-        systemPrompt,
-        userPrompt,
-        tools: specs.map((spec) => ({
-          name: spec.name,
-          description: spec.description,
-          parameters: spec.parameters
-        })),
-        history: history.map((turn) => ({
-          role: turn.role,
-          content: turn.content
-        })),
-        temperature: 0.1,
-        timeoutMs
-      },
-      this.fetchImpl
-    )
+    const requestTools = specs.map((spec) => ({
+      name: spec.name,
+      description: spec.description,
+      parameters: spec.parameters
+    }))
+    const requestHistory = history.map((turn) => ({
+      role: turn.role,
+      content: turn.content
+    }))
+
+    const sendToolChoice = (requestImages: typeof acceptedImages) =>
+      chooseProviderTools(
+        this.config,
+        {
+          systemPrompt,
+          userPrompt,
+          tools: requestTools,
+          history: requestHistory,
+          ...(requestImages.length > 0 ? { images: requestImages } : {}),
+          temperature: 0.1,
+          timeoutMs
+        },
+        this.fetchImpl
+      )
+
+    let reply
+    try {
+      reply = await sendToolChoice(acceptedImages)
+    } catch (error) {
+      if (acceptedImages.length > 0 && isImageRejectionError(error)) {
+        if (this.provider !== 'gemini' && this.provider !== 'anthropic') {
+          try {
+            this.onLearnedTextOnly?.(this.provider, this.model)
+          } catch {
+            // ignore callback errors
+          }
+        }
+        reply = await sendToolChoice([])
+      } else {
+        throw error
+      }
+    }
+
     const trimmed = reply.content?.trim() ?? ''
     return {
       calls: reply.calls.map((call) => ({
@@ -1035,6 +1096,9 @@ export interface ResilientConfigInput {
   fetch?: FetchLike
   promptClock?: () => Date
   getMemoryContext?: () => AgentMemoryContext | null
+  getTimezone?: () => string
+  getActiveNotificationContext?: () => string | null
+  onLearnedTextOnly?: (provider: LanguageModelProviderId, model: string) => void
 }
 
 export function resilientForConfig(
@@ -1042,6 +1106,9 @@ export function resilientForConfig(
   options: Omit<ResilientLlmClientOptions, 'clock' | 'sleep'> = {}
 ): ResilientLlmClient | ProviderLlmClient {
   const getMemoryContext = options.getMemoryContext ?? config.getMemoryContext
+  const getTimezone = options.getTimezone ?? config.getTimezone
+  const getActiveNotificationContext =
+    options.getActiveNotificationContext ?? config.getActiveNotificationContext
   if (config.provider && config.provider !== 'groq') {
     const resolvedModel = config.model?.trim() || getDefaultLanguageModel(config.provider)
     return new ProviderLlmClient(
