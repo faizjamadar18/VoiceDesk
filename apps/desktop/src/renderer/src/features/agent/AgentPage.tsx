@@ -1,13 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import {
   getAgentVoiceOptionById,
   getAgentVoiceSpeedPreset
 } from '../../../../shared/agent-voices'
 import {
+  DEFAULT_NATIVE_ACTION_TOGGLES,
+  isWiredNativeActionId,
   normalizeAgentMemorySettings,
+  normalizeNativeActionToggles,
   type AgentMemorySettings,
-  type KestrelSettings
+  type KestrelSettings,
+  type NativeActionStatus,
+  type NativeActionToggles
 } from '../../../../shared/types'
 import { AboutYouSection } from './AboutYouSection'
 import { ActionDetailModal } from './ActionDetailModal'
@@ -16,11 +21,55 @@ import { AgentVoiceSection } from './AgentVoiceSection'
 import { AGENT_SPEED_OPTIONS, DEFAULT_AGENT_SETTINGS } from './dummy-data'
 import type {
   AgentActionId,
+  AgentActionItem,
   AgentPageProps,
   AgentSettings,
   AgentSpeedPreset,
   UserProfile
 } from './types'
+
+function applyWiredActionStatuses(
+  actions: AgentActionItem[],
+  statuses: readonly NativeActionStatus[]
+): AgentActionItem[] {
+  const byId = new Map<string, NativeActionStatus>(statuses.map((s) => [s.id, s]))
+  return actions.map((action) => {
+    if (!isWiredNativeActionId(action.id)) return action
+    const status = byId.get(action.id)
+    if (!status) return action
+    return {
+      ...action,
+      enabled: status.enabled,
+      available: status.available
+    }
+  })
+}
+
+function applyWiredActionToggles(
+  actions: AgentActionItem[],
+  toggles: NativeActionToggles,
+  platformSupported = true
+): AgentActionItem[] {
+  const normalized = normalizeNativeActionToggles(toggles)
+  return actions.map((action) => {
+    if (!isWiredNativeActionId(action.id)) return action
+    return {
+      ...action,
+      enabled: Boolean(normalized[action.id]) && platformSupported,
+      available: platformSupported
+    }
+  })
+}
+
+function extractWiredActionToggles(actions: readonly AgentActionItem[]): NativeActionToggles {
+  const result: NativeActionToggles = { ...DEFAULT_NATIVE_ACTION_TOGGLES }
+  for (const action of actions) {
+    if (isWiredNativeActionId(action.id)) {
+      result[action.id] = action.enabled
+    }
+  }
+  return result
+}
 
 function mapAgentMemoryToState(
   prev: AgentSettings,
@@ -86,8 +135,13 @@ export function AgentPage({
   })
 
   const [selectedActionId, setSelectedActionId] = useState<AgentActionId | null>(null)
+  const [screenPermissionNeeded, setScreenPermissionNeeded] = useState(false)
+  const [actionsError, setActionsError] = useState<string | null>(null)
   const disposedRef = useRef(false)
   const memoryMutationSeqRef = useRef(0)
+  const actionMutationSeqRef = useRef(0)
+  const remindersMutationSeqRef = useRef(0)
+  const platformSupportedRef = useRef(true)
   const profileRequestSeqRef = useRef(0)
   const pendingProfileCountRef = useRef(0)
   const preferencesRequestSeqRef = useRef(0)
