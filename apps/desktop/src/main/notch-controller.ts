@@ -896,7 +896,9 @@ export class NotchController {
     if (!options?.preserveSelectedText) {
       this.selectedText = []
       this.selectionFromPress = false
+      this.pendingTargetEditable = undefined
     }
+    this.clearStagedState()
     this.clearActiveState({
       cancelPresenterSession: true,
       ...(options?.skipSound !== undefined
@@ -910,8 +912,10 @@ export class NotchController {
 
   dispose(): void {
     this.disposed = true
+    this.pendingTargetEditable = undefined
+    this.clearStagedState()
     this.clearActiveState({ cancelPresenterSession: false })
-    this.hidePresenter()
+    this.hidePresenter({ forceHide: true })
   }
 
   /**
@@ -949,6 +953,10 @@ export class NotchController {
   /** The X button: drop the allowlist and leave the screen immediately. */
   dismissResults(): void {
     this.clearEscapeHideTimer()
+    if (this.hasStagedCard()) {
+      this.hidePresenter()
+      return
+    }
     if (this.hasActiveWork()) {
       this.cancelActiveWork()
     }
@@ -1151,120 +1159,265 @@ export class NotchController {
     }
 
     console.log(`[notch] final chars=${transcript.length}`)
+    const toggles = this.currentActionToggles()
+    const rawGestureShots = screenTurn?.gestureShots ?? []
+
     // Display only. The action client below still receives the raw transcript.
-    const displayTranscript = await this.polishForDisplay(transcript)
+    let displayTranscript = await this.polishForDisplay(transcript)
     if (this.session !== session) return
 
-    if (marked) {
-      await this.finishMarkedScreen(session, transcript, displayTranscript, screenTurn)
-      return
+    let actionTranscript = transcript
+    let turnShots: ActTurnShot[] | undefined
+    let images: ActTurnImage[] | undefined
+
+    if (rawGestureShots.length > 0) {
+      const speech = screenTurn?.speech ?? {
+        startedAtMs: 0,
+        endedAtMs: 0,
+        totalVoicedMs: 0
+      }
+      actionTranscript = insertGestureMarkers(transcript, rawGestureShots, speech)
+      displayTranscript =
+        displayTranscript === transcript
+          ? actionTranscript
+          : migrateGestureMarkers(actionTranscript, displayTranscript)
+      const thumbs: Record<number, string> = {}
+      for (const shot of rawGestureShots) {
+        thumbs[shot.badge] = shot.thumbDataUrl
+      }
+      this.gestureShotThumbs = Object.keys(thumbs).length > 0 ? thumbs : null
+      turnShots = rawGestureShots.map((shot) => ({
+        badge: shot.badge,
+        appName: shot.appName,
+        windowTitle: shot.windowTitle,
+        dataBase64: Buffer.from(shot.data).toString('base64'),
+        thumbDataUrl: shot.thumbDataUrl,
+        voicedMsAtCapture: shot.voicedMsAtCapture,
+        capturedAtMs: shot.capturedAtMs
+      }))
     }
 
-    if (this.options.screen && isScreenQuestion(transcript)) {
-      await this.captureAndAskScreen(session, transcript, displayTranscript)
+    if (toggles.insertText && (marked || rawGestureShots.length > 0)) {
+      const collectedImages: ActTurnImage[] = [
+        ...(marked && screenTurn?.frame
+          ? [{ imageBase64: screenTurn.frame.imageBase64, mimeType: screenTurn.frame.mimeType }]
+          : []),
+        ...rawGestureShots.map((shot) => ({
+          imageBase64: Buffer.from(shot.data).toString('base64'),
+          mimeType: 'image/jpeg',
+          label: `gesture-screenshot-${shot.badge}.jpg`
+        }))
+      ]
+      if (collectedImages.length > 0) {
+        images = collectedImages
+      }
+    }
+
+    const voiceCtx: ActionTurnContext = {
+      source: 'voice',
+      rawTranscript: actionTranscript,
+      displayTranscript,
+      isCurrent: () => !this.disposed && this.session === session,
+      completeSession: () => {
+        this.session = null
+        this.lastTranscript = displayTranscript
+      },
+      fail: async (message: string, spoken: string | null = null) => {
+        await this.fail(session, message, displayTranscript || null, spoken)
+      }
+    }
+
+    if (marked) {
+      if (rawGestureShots.length === 0 && !isPointingPromptOrDraftIntent(transcript, toggles)) {
+        if (!toggles.insertText) {
+          await this.fail(session, SCREEN_ACTION_DISABLED_MESSAGE, displayTranscript || null)
+          return
+        }
+        await this.finishMarkedScreen(voiceCtx, screenTurn)
+        return
+      }
+    } else if (
+      toggles.insertText &&
+      this.options.screen &&
+      rawGestureShots.length === 0 &&
+      isScreenQuestion(transcript)
+    ) {
+      await this.captureAndAskScreen(voiceCtx)
       return
     }
 
     this.acting = true
     this.emit('acting', displayTranscript, 'Working on it…')
+    const targetEditable = this.resolveTurnTargetEditable(session)
 
     try {
-      const response: ActionResponse = await this.options.actionClient.act(transcript, {
-        selectedText: this.selectedText[0] ?? null
-      })
-      if (this.session !== session) return
-      console.log(
-        `[notch] action status=${response.status} action=${response.action} dryRun=${response.dryRun ?? false}`
+      const actOptions: ActOptions = {
+        selectedText: this.selectedText[0] ?? null,
+        ...(targetEditable !== undefined ? { targetEditable } : {}),
+        ...(turnShots && turnShots.length > 0 ? { turnShots } : {}),
+        ...(images && images.length > 0 ? { images } : {})
+      }
+      const response: ActionResponse = await this.options.actionClient.act(
+        actionTranscript,
+        actOptions
       )
-
-      if (response.text && response.action === 'type') {
-        await this.options.paste.paste(response.text)
-        if (this.session !== session) return
-      }
-
-      if (response.status === 'error') {
-        await this.fail(
-          session,
-          response.message,
-          displayTranscript,
-          response.spokenResponse || null
-        )
-        return
-      }
-
-      if (response.text && response.action === 'edit_text') {
-        try {
-          await this.options.paste.paste(response.text)
-          if (this.session !== session) return
-        } catch {
-          await this.fail(session, REPLACE_SELECTION_FAILED, displayTranscript)
-          return
-        }
-      }
-
-      if (response.action === 'look_at_screen') {
-        await this.captureAndAskScreen(session, transcript, displayTranscript)
-        return
-      }
-
-      const fileResults = Array.isArray(response.results)
-        ? this.buildFileResults(response.results)
-        : null
-      const decision = this.pendingDecision(response)
-
-      // A pasted edit is spoken, not printed: the rewritten selection is the
-      // answer, and VoiceOS shows only the chip and the hint beneath it.
-      const pastedEdit = response.action === 'edit_text' && Boolean(response.text)
-      this.session = null
-      this.lastTranscript = displayTranscript
-      this.decision = decision
-      this.emit(
-        'result',
-        displayTranscript,
-        pastedEdit ? null : response.message,
-        response.status,
-        {
-          spoken: response.spokenResponse || response.message,
-          card: response.card ?? null,
-          results: fileResults?.results ?? null,
-          resultsLabel: fileResults?.label ?? null,
-          decision: decision ? this.decisionPayload(decision, false) : null
-        }
-      )
-      console.log(
-        `[notch] result phase=result status=${response.status} results=${fileResults?.results.length ?? 0} decision=${decision?.kind ?? 'none'}`
-      )
-      this.options.onTurnComplete?.()
-
-      if (decision) {
-        // A write card waits for the user to choose, dismiss, or start a new turn.
-        return
-      }
-
-      if (fileResults) {
-        // File results stay until a click, dismiss, new turn, cancel, or the
-        // long safety timeout. Two seconds is far too short to choose a row.
-        this.scheduleHide(this.options.fileResultsVisibleMs ?? FILE_RESULTS_SAFETY_MS, () =>
-          this.clearFileResults()
-        )
-      } else if (response.card) {
-        // A rich card stays long enough to read. An email list is row-based
-        // like file results, so it gets the same long safety timeout instead of
-        // the short one used by self-contained cards such as the weather card.
-        const kind =
-          typeof response.card['kind'] === 'string' ? response.card['kind'] : ''
-        this.scheduleHide(
-          kind === 'email_list'
-            ? this.options.fileResultsVisibleMs ?? FILE_RESULTS_SAFETY_MS
-            : this.options.resultVisibleMs ?? 6_000
-        )
-      } else {
-        this.scheduleHide(this.options.resultVisibleMs ?? 2_000)
-      }
+      if (!voiceCtx.isCurrent()) return
+      await this.handleActionResponse(voiceCtx, response)
     } catch (error) {
+      if (!voiceCtx.isCurrent()) return
       await this.fail(session, `That didn't work: ${errorMessage(error)}`, displayTranscript)
     } finally {
-      this.acting = false
+      if (voiceCtx.isCurrent() || this.session === null) {
+        this.acting = false
+      }
+    }
+  }
+
+  private clearStagedCardsBeforeResult(options?: {
+    keepDraft?: boolean
+    keepPrompt?: boolean
+  }): void {
+    this.gestureShotThumbs = null
+    if (!options?.keepDraft && this.stagedDraft !== null) {
+      this.stagedDraft = null
+      this.options.onClearStagedDraft?.()
+    }
+    if (!options?.keepPrompt && this.stagedPrompt !== null) {
+      this.stagedPrompt = null
+      this.options.onClearStagedPrompt?.()
+    }
+  }
+
+  private async handleActionResponse(
+    ctx: ActionTurnContext,
+    response: ActionResponse
+  ): Promise<void> {
+    console.log(
+      ctx.source === 'typed'
+        ? `[notch] action (submitted text) status=${response.status} action=${response.action} dryRun=${response.dryRun ?? false}`
+        : `[notch] action status=${response.status} action=${response.action} dryRun=${response.dryRun ?? false}`
+    )
+
+    if (response.text && response.action === 'type') {
+      await this.options.paste.paste(response.text)
+      if (!ctx.isCurrent()) return
+    }
+
+    if (response.status === 'error') {
+      await ctx.fail(response.message, response.spokenResponse || null)
+      return
+    }
+
+    if (response.text && response.action === 'edit_text') {
+      try {
+        await this.options.paste.paste(response.text)
+        if (!ctx.isCurrent()) return
+      } catch {
+        if (!ctx.isCurrent()) return
+        await ctx.fail(REPLACE_SELECTION_FAILED)
+        return
+      }
+    }
+
+    if (response.action === 'look_at_screen') {
+      if (!this.currentActionToggles().insertText) {
+        await ctx.fail(SCREEN_ACTION_DISABLED_MESSAGE)
+        return
+      }
+      await this.captureAndAskScreen(ctx)
+      return
+    }
+
+    if (response.action === 'create_prompt' && response.promptId && typeof response.prompt === 'string') {
+      this.clearStagedCardsBeforeResult({ keepPrompt: true })
+      this.stagedPrompt = {
+        promptId: response.promptId,
+        text: response.prompt,
+        shots: Array.isArray(response.shots)
+          ? response.shots.map((shot) => ({ ...shot }))
+          : []
+      }
+      ctx.completeSession()
+      this.decision = null
+      this.emit('result', ctx.displayTranscript, null, response.status, {
+        spoken: null,
+        skipSound: true
+      })
+      console.log('[notch] result phase=result stagedPrompt=true')
+      this.options.onTurnComplete?.()
+      this.options.mediaDuck?.onAgentTurnSettled()
+      return
+    }
+
+    if (response.action === 'draft_reply' && response.draftId && typeof response.text === 'string') {
+      this.clearStagedCardsBeforeResult({ keepDraft: true })
+      this.stagedDraft = {
+        draftId: response.draftId,
+        text: response.text,
+        status: 'editing'
+      }
+      ctx.completeSession()
+      this.decision = null
+      this.emit('result', ctx.displayTranscript, null, response.status, {
+        spoken: null,
+        skipSound: true
+      })
+      console.log('[notch] result phase=result stagedDraft=true')
+      this.options.onTurnComplete?.()
+      this.options.mediaDuck?.onAgentTurnSettled()
+      return
+    }
+
+    const fileResults = Array.isArray(response.results)
+      ? this.buildFileResults(response.results)
+      : null
+    const decision = this.pendingDecision(response)
+
+    this.clearStagedCardsBeforeResult()
+
+    // A pasted edit is spoken, not printed: the rewritten selection is the
+    // answer, and VoiceOS shows only the chip and the hint beneath it.
+    const pastedEdit = response.action === 'edit_text' && Boolean(response.text)
+    ctx.completeSession()
+    this.decision = decision
+    const spoken =
+      response.spokenResponse === null ? null : response.spokenResponse || response.message
+    this.emit('result', ctx.displayTranscript, pastedEdit ? null : response.message, response.status, {
+      spoken,
+      card: response.card ?? null,
+      results: fileResults?.results ?? null,
+      resultsLabel: fileResults?.label ?? null,
+      decision: decision ? this.decisionPayload(decision, false) : null
+    })
+    console.log(
+      `[notch] result phase=result status=${response.status} results=${fileResults?.results.length ?? 0} decision=${decision?.kind ?? 'none'}`
+    )
+    this.options.onTurnComplete?.()
+    this.options.mediaDuck?.onAgentTurnSettled()
+
+    if (decision) {
+      // A write card waits for the user to choose, dismiss, or start a new turn.
+      return
+    }
+
+    if (fileResults) {
+      // File results stay until a click, dismiss, new turn, cancel, or the
+      // long safety timeout. Two seconds is far too short to choose a row.
+      this.scheduleHide(this.options.fileResultsVisibleMs ?? FILE_RESULTS_SAFETY_MS, () =>
+        this.clearFileResults()
+      )
+    } else if (response.card) {
+      // A rich card stays long enough to read. An email list is row-based
+      // like file results, so it gets the same long safety timeout instead of
+      // the short one used by self-contained cards such as the weather card.
+      const kind = typeof response.card['kind'] === 'string' ? response.card['kind'] : ''
+      this.scheduleHide(
+        kind === 'email_list'
+          ? this.options.fileResultsVisibleMs ?? FILE_RESULTS_SAFETY_MS
+          : this.options.resultVisibleMs ?? 6_000
+      )
+    } else {
+      this.scheduleHide(this.options.resultVisibleMs ?? 2_000)
     }
   }
 
