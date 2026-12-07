@@ -124,14 +124,31 @@ describe('SettingsStore', () => {
       agentDoubleTapEnabled: true,
       asrMode: 'fake',
       appearanceTheme: 'system',
+      launchAtLogin: true,
+      startInBackground: false,
+      closeToTray: true,
+      onboardingCompleted: false,
+      toggleSounds: true,
+      muteWhenDictating: true,
+      micDeviceId: 'default',
+      micSelected: 'Auto select',
+      preferredMicDeviceId: 'default',
+      preferredMicSelected: 'Auto select',
+      micExplicitlySet: false,
       agentVoiceId: DEFAULT_SETTINGS.agentVoiceId,
       agentVoiceSpeed: DEFAULT_SETTINGS.agentVoiceSpeed,
       agentVoiceEnabled: DEFAULT_SETTINGS.agentVoiceEnabled,
+      remindersEnabled: DEFAULT_SETTINGS.remindersEnabled,
+      showBarAlways: DEFAULT_SETTINGS.showBarAlways,
+      hideSideNotchWhenMinimized: DEFAULT_SETTINGS.hideSideNotchWhenMinimized,
+      sideNotchHiddenUntil: DEFAULT_SETTINGS.sideNotchHiddenUntil,
+      hideTopNotch: DEFAULT_SETTINGS.hideTopNotch,
       dictation: DEFAULT_SETTINGS.dictation,
       speech: DEFAULT_SETTINGS.speech,
       languageModel: DEFAULT_SETTINGS.languageModel,
       agentMemory: DEFAULT_SETTINGS.agentMemory,
-      integrationActionPermissions: DEFAULT_SETTINGS.integrationActionPermissions
+      integrationActionPermissions: DEFAULT_SETTINGS.integrationActionPermissions,
+      nativeActionToggles: DEFAULT_SETTINGS.nativeActionToggles
     })
     expect(store.exists()).toBe(true)
     expect(createStore(file).load()).toEqual(saved)
