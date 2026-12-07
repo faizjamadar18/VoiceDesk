@@ -51,6 +51,9 @@ let latestProcessor: {
   disconnect: ReturnType<typeof vi.fn>
 } | null = null
 
+const windowListeners = new Map<string, Set<(event: Record<string, unknown>) => void>>()
+const documentListeners = new Map<string, Set<(event: Record<string, unknown>) => void>>()
+
 function setupMockEnvironment(): void {
   const doc = minDocument as unknown as {
     body: MockDomNode
@@ -64,6 +67,31 @@ function setupMockEnvironment(): void {
       add: () => {},
       remove: () => {}
     }
+  }
+
+  const rawCreateElement = doc.createElement.bind(doc)
+  doc.createElement = (tag: string): MockDomNode => {
+    const el = rawCreateElement(tag)
+    const styleObj = (el.style ?? {}) as Record<string, unknown> & {
+      setProperty?: (name: string, value: string) => void
+      removeProperty?: (name: string) => void
+    }
+    if (!styleObj.setProperty) {
+      styleObj.setProperty = (name: string, value: string) => {
+        styleObj[name] = value
+      }
+    }
+    if (!styleObj.removeProperty) {
+      styleObj.removeProperty = (name: string) => {
+        delete styleObj[name]
+      }
+    }
+    el.style = styleObj
+    return el
+  }
+  const docWithNs = doc as unknown as { createElementNS?: (ns: string, tag: string) => MockDomNode }
+  if (!docWithNs.createElementNS) {
+    docWithNs.createElementNS = (_ns: string, tag: string) => doc.createElement(tag)
   }
 
   const patchElProto = (el: MockDomNode): void => {
