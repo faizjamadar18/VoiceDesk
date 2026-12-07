@@ -1483,4 +1483,81 @@ describe('GeneralSettingsTab multi-shortcut wiring', () => {
       vi.useRealTimers()
     }
   })
+
+  it('keeps a live hideTopNotch update when a stale getSettings reply arrives afterwards', async () => {
+    let resolveSettings: ((settings: KestrelSettings) => void) | undefined
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel.getSettings = vi.fn(
+      () =>
+        new Promise<KestrelSettings>((resolve) => {
+          resolveSettings = resolve
+        })
+    )
+
+    await act(async () => {
+      root = createRoot(container as unknown as HTMLElement)
+      root.render(createElement(GeneralSettingsTab, { isDarkMode: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const topNotchSwitch = findAllNodes(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Hide top notch'
+    )[0]!
+    expect(getAttr(topNotchSwitch, 'aria-checked')).toBe('false')
+
+    // Live broadcast turns the toggle on before hydration resolves.
+    await act(async () => {
+      settingsChangedCb?.(createFakeSettings({ hideTopNotch: true }))
+    })
+    expect(getAttr(topNotchSwitch, 'aria-checked')).toBe('true')
+
+    // The late, older hydration must not revert it.
+    await act(async () => {
+      resolveSettings?.(createFakeSettings({ hideTopNotch: false }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(getAttr(topNotchSwitch, 'aria-checked')).toBe('true')
+  })
+
+  it('keeps a live unhide when a stale getSettings reply with hideTopNotch true arrives afterwards', async () => {
+    let resolveSettings: ((settings: KestrelSettings) => void) | undefined
+    ;(globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel.getSettings = vi.fn(
+      () =>
+        new Promise<KestrelSettings>((resolve) => {
+          resolveSettings = resolve
+        })
+    )
+
+    await act(async () => {
+      root = createRoot(container as unknown as HTMLElement)
+      root.render(createElement(GeneralSettingsTab, { isDarkMode: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const topNotchSwitch = findAllNodes(
+      container,
+      (n) => getAttr(n, 'aria-label') === 'Hide top notch'
+    )[0]!
+
+    // Start hidden, then a live broadcast unhides it.
+    await act(async () => {
+      settingsChangedCb?.(createFakeSettings({ hideTopNotch: true }))
+    })
+    expect(getAttr(topNotchSwitch, 'aria-checked')).toBe('true')
+    await act(async () => {
+      settingsChangedCb?.(createFakeSettings({ hideTopNotch: false }))
+    })
+    expect(getAttr(topNotchSwitch, 'aria-checked')).toBe('false')
+
+    // The late, older hydration still says hidden; it must not revert the unhide.
+    await act(async () => {
+      resolveSettings?.(createFakeSettings({ hideTopNotch: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(getAttr(topNotchSwitch, 'aria-checked')).toBe('false')
+  })
 })
