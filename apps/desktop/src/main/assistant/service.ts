@@ -320,6 +320,18 @@ export function validateArguments(spec: ToolSpec, args: unknown): boolean {
     if (propRecord.type === 'string' && typeof value !== 'string') {
       return false
     }
+    if (
+      propRecord.type === 'number' &&
+      (typeof value !== 'number' || !Number.isFinite(value))
+    ) {
+      return false
+    }
+    if (propRecord.type === 'boolean' && typeof value !== 'boolean') {
+      return false
+    }
+    if (propRecord.type === 'array' && !Array.isArray(value)) {
+      return false
+    }
     const allowed = propRecord.enum
     if (Array.isArray(allowed) && !allowed.includes(value)) {
       return false
@@ -370,17 +382,22 @@ export class AssistantService {
     toolName: string,
     defaultRequiresConfirmation: boolean
   ) => boolean
+  private readonly scheduling: SchedulingToolRuntimeDeps | null
+  private readonly promptInsert: PromptInsertService
   private initialized = false
 
   constructor(options: AssistantServiceOptions = {}) {
     this.options = options
     this.shouldConfirmTool = options.shouldConfirmTool
+    this.scheduling = options.scheduling ?? null
+    this.promptInsert = options.promptInsert ?? new PromptInsertService()
     this.clock = options.clock ?? (() => new Date())
     this.home = options.home ?? homedir()
-    this.executor = options.actionExecutor ?? new WindowsActionExecutor()
+    this.executor =
+      options.executor ?? options.actionExecutor ?? new WindowsActionExecutor()
     this.ops = options.fileOps ?? new FileOps(this.home)
 
-    this.registry = options.registry ?? buildDefaultRegistry(this.ops)
+    this.registry = options.registry ?? buildDefaultRegistry(this.ops, this.scheduling)
     this.explicitFileRoots = options.fileRoots !== undefined
     this.roots = this.explicitFileRoots
       ? [...(options.fileRoots ?? [])]
@@ -411,6 +428,12 @@ export class AssistantService {
       options.client === undefined &&
       (options.getLanguageModelConfig !== undefined || options.allowEnvFallback === false)
 
+    const isToolAvailable = (toolName: string): boolean =>
+      this.isToolEnabledForPlanning(toolName)
+    const getTimezone = this.scheduling?.getTimezone
+    const getActiveNotification = (): string | null =>
+      this.currentActiveNotificationContext()
+
     if (this.dynamicMode) {
       this.planner = new RulePlanner(this.clock)
       this.client = null
@@ -422,13 +445,20 @@ export class AssistantService {
         this.clock,
         this.recentContext,
         options.client,
-        options.getMemoryContext
+        options.getMemoryContext,
+        isToolAvailable,
+        getTimezone,
+        getActiveNotification
       )
       this.client =
         options.client ??
         extractLlmClient(this.planner) ??
         (groqKeyPresent()
-          ? resilientFromEnv({ getMemoryContext: options.getMemoryContext })
+          ? resilientFromEnv({
+              getMemoryContext: options.getMemoryContext,
+              getTimezone,
+              getActiveNotificationContext: getActiveNotification
+            })
           : null)
       this.plannerProvider = plannerProvider(this.planner)
     }
@@ -454,13 +484,18 @@ export class AssistantService {
     await this.integrations?.close()
   }
 
+  getPromptInsertService(): PromptInsertService {
+    return this.promptInsert
+  }
+
   // -- ActionClient surface ---------------------------------------------
 
   async act(
     transcript: string,
-    selectedText?: string | null
-  ): Promise<ActionResponse> {
-    const response = await this.runAct(transcript, selectedText)
+    selectedText?: string | null,
+    turnContext?: AssistantTurnContext | null
+  ): Promise<AssistantActionResponse> {
+    const response = await this.runAct(transcript, selectedText, turnContext)
     if (
       !(
         response.status === 'error' &&
@@ -504,9 +539,13 @@ export class AssistantService {
 
   private async runAct(
     transcript: string,
-    selectedText?: string | null
-  ): Promise<ActionResponse> {
+    selectedText?: string | null,
+    turnContext?: AssistantTurnContext | null
+  ): Promise<AssistantActionResponse> {
     const dryRun = actionDryRun()
+    const toggles = this.currentNativeActionToggles()
+    this.promptInsert.setPromptTurnShots(turnContext?.turnShots ?? [])
+
     let activePlanner = this.planner
     if (this.dynamicMode) {
       const bundle = this.resolveDynamicBundle()
@@ -521,8 +560,25 @@ export class AssistantService {
       }
       activePlanner = bundle.planner
     }
+    const targetEditable =
+      turnContext?.targetEditable !== undefined
+        ? turnContext.targetEditable
+        : (this.options.getTargetEditable?.() ?? null)
+    const hasFreshStagedPrompt = this.promptInsert.hasFreshStagedPrompt()
+    const installedAppNames = this.getInstalledAppNames()
+    const images =
+      toggles.insertText !== false && turnContext?.images?.length
+        ? turnContext.images
+        : undefined
+    const activeNotificationContext = this.currentActiveNotificationContext()
     const directive: Directive = await activePlanner.plan(transcript, {
-      selectedText: selectedText ?? null
+      selectedText: selectedText ?? null,
+      targetEditable,
+      hasFreshStagedPrompt,
+      toggles,
+      ...(installedAppNames.length > 0 ? { installedAppNames } : {}),
+      ...(activeNotificationContext ? { activeNotificationContext } : {}),
+      ...(images ? { images } : {})
     })
 
     if (directive.kind === 'none') {
@@ -554,6 +610,16 @@ export class AssistantService {
     }
 
     if (directive.kind === 'screen') {
+      if (toggles.insertText === false) {
+        return actionResponse({
+          status: 'error',
+          action: 'look_at_screen',
+          message: 'Point and ask about your screen is turned off in Agent settings.',
+          spokenResponse:
+            'Point and ask about your screen is turned off in Agent settings.',
+          dryRun
+        })
+      }
       return actionResponse({
         status: 'ok',
         action: 'look_at_screen',
