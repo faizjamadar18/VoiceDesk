@@ -166,7 +166,7 @@ export class OpenAppTool implements Tool {
     return {
       status: 'ok',
       action: 'open_app',
-      message: `Opening ${appLabel(app)}.`,
+      message: isHttpUrl(app) ? `Opening ${app}.` : `Opening ${appLabel(app)}.`,
       target: app
     }
   }
@@ -658,7 +658,11 @@ export class EditTextTool implements Tool {
     actionLabel: 'edit_text'
   }
 
-  run(arguments_: Record<string, unknown>, ctx: ToolContext): ToolOutcome {
+  run(arguments_: Record<string, unknown>, ctx: NativeToolContext): ToolOutcome {
+    if (ctx.toggles?.editText === false) {
+      throw new ToolGuardError('Edit selected text is turned off in Agent settings.')
+    }
+
     const selection = (ctx.selectedText ?? '').trim()
     if (!selection) {
       return {
@@ -669,7 +673,18 @@ export class EditTextTool implements Tool {
       }
     }
 
-    const raw = arguments_['new_text']
+    if (ctx.targetEditable === false) {
+      throw new ToolGuardError(
+        "The text you selected isn't inside an editable text field, so VoiceDesk can't replace it. Highlight the text inside a writable input or document and try again."
+      )
+    }
+
+    const raw =
+      typeof arguments_['new_text'] === 'string'
+        ? arguments_['new_text']
+        : typeof arguments_['newText'] === 'string'
+          ? arguments_['newText']
+          : arguments_['text']
     const newText = (raw === undefined ? '' : String(raw)).trim()
     if (!newText) {
       return {
