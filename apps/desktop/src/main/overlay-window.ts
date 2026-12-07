@@ -422,6 +422,19 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     ipcMain.removeListener(SCREEN_OVERLAY_IPC.finishAck, this.handleFinishAck)
     ipcMain.removeListener(SCREEN_OVERLAY_IPC.composed, this.handleComposed)
     ipcMain.removeListener(SCREEN_OVERLAY_IPC.composeError, this.handleComposeError)
+    ipcMain.removeListener(
+      SCREEN_OVERLAY_IPC.gestureDetected,
+      this.handleGestureDetected
+    )
+    ipcMain.removeListener(
+      SCREEN_OVERLAY_IPC.gestureCaptured,
+      this.handleGestureCaptured
+    )
+    ipcMain.removeListener(
+      SCREEN_OVERLAY_IPC.gestureCaptureError,
+      this.handleGestureCaptureError
+    )
+    this.gestureListeners.clear()
     if (!this.win.isDestroyed()) {
       this.win.webContents.removeListener('did-start-loading', this.handleLoadStart)
       this.win.webContents.removeListener('did-finish-load', this.handleDidFinishLoad)
@@ -430,6 +443,7 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     }
     this.rejectFinish(new Error('The screen overlay was disposed.'))
     this.rejectCompose(new Error('The screen overlay was disposed.'))
+    this.rejectAllGestureCaptures(new Error('The screen overlay was disposed.'))
     if (!this.win.isDestroyed()) this.win.destroy()
   }
 
@@ -443,6 +457,13 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     const waiter = this.composeWaiter
     this.composeWaiter = null
     waiter?.reject(error)
+  }
+
+  private rejectAllGestureCaptures(error: Error): void {
+    for (const waiter of this.gestureCaptureWaiters.values()) {
+      waiter.reject(error)
+    }
+    this.gestureCaptureWaiters.clear()
   }
 
   private send(channel: string, payload?: unknown): void {
