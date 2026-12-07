@@ -79,6 +79,7 @@ export interface ProviderToolChoiceRequest {
   userPrompt: string
   tools: readonly ProviderToolDefinition[]
   history?: readonly ProviderToolTurn[]
+  images?: readonly ProviderVisionImage[]
   maxTokens?: number
   temperature?: number
   timeoutMs?: number
@@ -792,7 +793,7 @@ export async function chooseProviderTools(
     {
       systemPrompt: request.systemPrompt,
       userPrompt: request.userPrompt,
-      images: [],
+      images: request.images ?? [],
       tools: request.tools,
       history: request.history ?? [],
       maxTokens: request.maxTokens,
