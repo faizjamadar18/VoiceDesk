@@ -784,7 +784,7 @@ export function GeneralSettingsTab({
               doubleTapEnabled={agentDoubleTapEnabled}
               doubleTapToggleLabel="Hands-Free Agent: Double tap"
               onDoubleTapChange={(enabled) => {
-                void handleDoubleTapToggle('agentDoubleTapEnabled', enabled)
+                void handleBooleanSettingToggle('agentDoubleTapEnabled', enabled)
               }}
               pressOnceLabel="Press once"
               changeLabel="Change"
@@ -843,59 +843,69 @@ export function GeneralSettingsTab({
             </div>
             <ToggleSwitch
               checked={launchAtLogin}
-              onCheckedChange={setLaunchAtLogin}
+              onCheckedChange={(enabled) => {
+                void handleBooleanSettingToggle('launchAtLogin', enabled)
+              }}
               isDarkMode={isDarkMode}
               aria-label="Launch at Login"
             />
           </div>
 
-          <div
-            className={`ml-8 mt-4 border-t pt-4 ${
-              isDarkMode ? 'border-white/10' : 'border-black/5'
-            }`}
-          >
+          {runtimePlatform === 'win32' && (
             <div
-              className={`flex items-center justify-between gap-4 ${
-                launchAtLogin ? '' : 'opacity-50'
+              className={`ml-8 mt-4 border-t pt-4 ${
+                isDarkMode ? 'border-white/10' : 'border-black/5'
               }`}
             >
-              <div className="min-w-0">
-                <h3 className={`text-sm font-medium ${titleColor}`}>Start in background</h3>
-                <p className={`text-xs mt-0.5 ${descColor}`}>
-                  Keep the window hidden at startup. Open VoiceDesk from the system tray.
-                </p>
+              <div
+                className={`flex items-center justify-between gap-4 ${
+                  launchAtLogin ? '' : 'opacity-50'
+                }`}
+              >
+                <div className="min-w-0">
+                  <h3 className={`text-sm font-medium ${titleColor}`}>Start in background</h3>
+                  <p className={`text-xs mt-0.5 ${descColor}`}>
+                    Keep the window hidden at startup. Open VoiceDesk from the system tray.
+                  </p>
+                </div>
+                <ToggleSwitch
+                  checked={startInBackground}
+                  onCheckedChange={(enabled) => {
+                    void handleBooleanSettingToggle('startInBackground', enabled)
+                  }}
+                  disabled={!launchAtLogin}
+                  isDarkMode={isDarkMode}
+                  aria-label="Start in background"
+                />
               </div>
-              <ToggleSwitch
-                checked={startInBackground}
-                onCheckedChange={setStartInBackground}
-                disabled={!launchAtLogin}
-                isDarkMode={isDarkMode}
-                aria-label="Start in background"
-              />
             </div>
-          </div>
+          )}
         </Card>
 
         {/* Close to tray */}
-        <Card isDarkMode={isDarkMode} className="p-5 mt-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CloseIcon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
-              <div>
-                <h3 className={`text-sm font-medium ${titleColor}`}>Close to tray</h3>
-                <p className={`text-xs mt-0.5 ${descColor}`}>
-                  Minimize to system tray instead of quitting when you close the window.
-                </p>
+        {runtimePlatform === 'win32' && (
+          <Card isDarkMode={isDarkMode} className="p-5 mt-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CloseIcon size={20} className={`w-5 h-5 mr-1 ${iconColor}`} />
+                <div>
+                  <h3 className={`text-sm font-medium ${titleColor}`}>Close to tray</h3>
+                  <p className={`text-xs mt-0.5 ${descColor}`}>
+                    Minimize to system tray instead of quitting when you close the window.
+                  </p>
+                </div>
               </div>
+              <ToggleSwitch
+                checked={closeToTray}
+                onCheckedChange={(enabled) => {
+                  void handleBooleanSettingToggle('closeToTray', enabled)
+                }}
+                isDarkMode={isDarkMode}
+                aria-label="Close to tray"
+              />
             </div>
-            <ToggleSwitch
-              checked={closeToTray}
-              onCheckedChange={setCloseToTray}
-              isDarkMode={isDarkMode}
-              aria-label="Close to tray"
-            />
-          </div>
-        </Card>
+          </Card>
+        )}
       </div>
 
       {/* 3. Visibility Section */}
