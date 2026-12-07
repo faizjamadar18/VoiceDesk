@@ -1754,6 +1754,16 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.getState, () => runtimeState())
   ipcMain.handle(IPC.getSettings, () => (settingsStore ? settingsStore.load() : settings))
+  // VoiceOS reads settings synchronously from the renderer store on startup
+  // (`electron-store-get` sendSync). Mirror that so a window can paint its
+  // first frame from the real stored values instead of defaults.
+  ipcMain.on(IPC.getSettingsSync, (event) => {
+    try {
+      event.returnValue = settingsStore ? settingsStore.load() : settings
+    } catch {
+      event.returnValue = null
+    }
+  })
   ipcMain.handle(IPC.saveSettings, (_event, patch: Partial<KestrelSettings>) =>
     saveSettings(patch ?? {})
   )
@@ -2589,10 +2599,11 @@ function createNotch(): void {
       attentionArbiter.evaluate()
     },
     onTurnComplete: () => {
-      const stillBusy = Boolean(
-        notchController && (notchController.active || notchController.isActing())
-      )
-      attentionArbiter.setSignal('agentModeBusy', stillBusy)
+      // A finished turn is not "busy". If this leaves agentModeBusy set, the
+      // attention arbiter defers reminder cards for its full 15-minute
+      // staleness window. Ongoing listening/processing/acting re-arms it via
+      // onActivity, so release it here.
+      attentionArbiter.setSignal('agentModeBusy', false)
       attentionArbiter.evaluate()
     }
   })
