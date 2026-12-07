@@ -1,17 +1,26 @@
 import { basename, dirname, extname, isAbsolute } from 'node:path'
-import type {
-  ActionResponse,
-  NotchActivity,
-  NotchCard,
-  NotchDecision,
-  NotchDecisionAction,
-  NotchFileResult,
-  NotchOpenResult,
-  NotchPhase,
-  NotchStatePayload,
-  ScreenAskInput
+import {
+  normalizeNativeActionToggles,
+  type ActionResponse,
+  type NativeActionToggles,
+  type NotchActivity,
+  type NotchCard,
+  type NotchDecision,
+  type NotchDecisionAction,
+  type NotchFileResult,
+  type NotchOpenResult,
+  type NotchPhase,
+  type NotchStagedDraft,
+  type NotchStagedPrompt,
+  type NotchStatePayload,
+  type ScreenAskInput
 } from '../shared/types'
-import type { ActionClient } from './action-client'
+import type { ActionClient, ActOptions, ActTurnImage, ActTurnShot } from './action-client'
+import {
+  insertGestureMarkers,
+  migrateGestureMarkers
+} from './assistant/prompt-insert'
+import { transcriptMentionsPrompt } from './assistant/registry'
 import type { PasteService } from './dictation/paste'
 import type { DictationCoordinator, NotchAudioCaptureProvider } from './dictation/coordinator'
 import type { TranscriptPolisher } from './dictation/llm-polish'
@@ -21,6 +30,21 @@ import { normalizeTranscript, type LiveTranscriber, type LiveTurn } from './live
 
 import { isScreenQuestion } from './screen-intent'
 import type { ScreenFrame, ScreenService, ScreenTurn } from './screen-service'
+import type { MediaDuckController } from './media-duck'
+
+export type NotchScreenService = ScreenService & {
+  recordAudioRms?(rms: number, durationMs?: number): void
+}
+
+export type AgentMediaDuck = Pick<
+  MediaDuckController,
+  | 'onRecordingStart'
+  | 'onRecordingStop'
+  | 'onRecordingCancel'
+  | 'onTypedAgentTurnStart'
+  | 'onAgentSpeakingChanged'
+  | 'onAgentTurnSettled'
+>
 
 export interface NotchPresenter {
   show(): void
@@ -36,6 +60,8 @@ export interface NotchPresenter {
   dismissWithAnimation?(): void
   reposition?(targetDisplay?: unknown): void
   setKeyboardFocusable?(focusable: boolean): void
+  collapseToIdle?(): void
+  setRestingEnabled?(enabled: boolean): void
   focusInput?(): void
   sendTimeLimitWarning?(remainingSeconds: number): void
   sendAutoEnded?(): void
@@ -74,7 +100,7 @@ export interface NotchControllerOptions {
   actionClient: ActionClient
   paste: PasteService
   fileService: NotchFileService
-  screen?: ScreenService
+  screen?: NotchScreenService
   dictationCoordinator?: DictationCoordinator
   dictationCapture?: NotchAudioCaptureProvider
   /** Pre-recording speech readiness guard; returning false aborts recording and surfaces an error. */
