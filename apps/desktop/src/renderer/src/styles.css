@@ -6743,21 +6743,13 @@ html:not(.dark) .profile-drawer-item:hover .profile-drawer-item-icon,
 }
 
 .app-detail-scroll-body {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  padding-right: 4px;
-  margin-right: -4px;
+  overflow-x: hidden;
+  padding: 32px 32px 28px;
   display: flex;
   flex-direction: column;
-}
-
-.app-detail-scroll-body::-webkit-scrollbar {
-  width: 6px;
-}
-
-.app-detail-scroll-body::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 3px;
 }
 
 /* Hero Header */
@@ -7554,6 +7546,11 @@ html:not(.dark) .app-action-pill--locked,
   color: #9ca3af;
 }
 
+html:not(.dark) .app-detail-setup-note,
+.light .app-detail-setup-note {
+  color: #6b7280;
+}
+
 .apps-page .app-row-item:hover .mgr-list-card-badge-setup {
   border-color: rgba(0, 0, 0, 0.14);
   color: #111827;
@@ -8016,12 +8013,12 @@ html:not(.dark) .app-action-pill--locked,
   padding: 0 7px;
   margin-bottom: 6px;
   border-radius: var(--vx-r-pill);
-  background: var(--vx-warn-bg);
-  border: 1px solid color-mix(in srgb, var(--vx-warn) 26%, transparent);
+  background: var(--vx-chip);
+  border: 1px solid var(--vx-line);
   font-size: 11px;
   font-weight: 500;
   line-height: 1;
-  color: var(--vx-warn);
+  color: var(--vx-muted);
   white-space: nowrap;
 }
 
