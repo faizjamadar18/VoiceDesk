@@ -7,16 +7,22 @@
 
 import {
   getDefaultLanguageModel,
+  modelAcceptsImages,
   type AgentMemoryContext,
   type CustomApiFormat,
-  type LanguageModelProviderId
+  type LanguageModelProviderId,
+  type VisionCapabilityContext
 } from '../../shared/types'
 import {
   chooseProviderTools,
   completeProviderText,
+  getOpenRouterModelMetadata,
+  isImageRejectionError,
   type ProviderRuntimeConfig
 } from '../language-providers'
+import { currentTimezone } from '../scheduling/timezone'
 import type {
+  AssistantTurnImage,
   ChatTurn,
   LlmClient,
   LlmReply,
@@ -25,10 +31,10 @@ import type {
 } from './types'
 
 export const DEFAULT_GROQ_BASE_URL = 'https://api.groq.com/openai/v1'
-export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-20b'
+export const DEFAULT_GROQ_MODEL = 'qwen/qwen3.8-27b'
 export const GROQ_FALLBACK_MODELS = [
   'openai/gpt-oss-120b',
-  'qwen/qwen3.8-27b'
+  'openai/gpt-oss-20b'
 ] as const
 export const GROQ_TIMEOUT_SECONDS = 15.0
 
@@ -60,11 +66,20 @@ export interface GroqClientOptions {
   model?: string
   clock?: () => Date
   getMemoryContext?: () => AgentMemoryContext | null
+  getTimezone?: () => string
+  getActiveNotificationContext?: () => string | null
 }
+
+type ChatMessageContent =
+  | string
+  | Array<
+      | { type: 'text'; text: string }
+      | { type: 'image_url'; image_url: { url: string; detail?: string } }
+    >
 
 interface ChatMessage {
   role: string
-  content: string
+  content: ChatMessageContent
 }
 
 interface FunctionTool {
@@ -92,6 +107,8 @@ export class GroqClient implements LlmClient {
   private readonly fetchImpl: FetchLike
   private readonly clock: () => Date
   private readonly getMemoryContext?: () => AgentMemoryContext | null
+  private readonly getTimezone?: () => string
+  private readonly getActiveNotificationContext?: () => string | null
 
   constructor(apiKey: string, options: GroqClientOptions = {}) {
     this.apiKey = apiKey
@@ -101,19 +118,25 @@ export class GroqClient implements LlmClient {
     this.model = options.model ?? DEFAULT_GROQ_MODEL
     this.clock = options.clock ?? (() => new Date())
     this.getMemoryContext = options.getMemoryContext
+    this.getTimezone = options.getTimezone
+    this.getActiveNotificationContext = options.getActiveNotificationContext
   }
 
   static fromEnv(
     options: {
       fetch?: FetchLike
       getMemoryContext?: () => AgentMemoryContext | null
+      getTimezone?: () => string
+      getActiveNotificationContext?: () => string | null
     } = {}
   ): GroqClient {
     return new GroqClient(apiKeyFromEnv(), {
       fetch: options.fetch,
       baseUrl: baseUrlFromEnv(),
       model: process.env.KESTREL_GROQ_MODEL || DEFAULT_GROQ_MODEL,
-      getMemoryContext: options.getMemoryContext
+      getMemoryContext: options.getMemoryContext,
+      getTimezone: options.getTimezone,
+      getActiveNotificationContext: options.getActiveNotificationContext
     })
   }
 
@@ -121,9 +144,20 @@ export class GroqClient implements LlmClient {
     transcript: string,
     specs: ToolSpec[],
     history: ChatTurn[] = [],
-    selectedText?: string | null
+    selectedText?: string | null,
+    activeNotificationContext?: string | null,
+    images?: readonly AssistantTurnImage[] | null
   ): Promise<LlmReply> {
-    return this.chooseWithMemory(transcript, specs, history, selectedText)
+    return this.chooseWithMemory(
+      transcript,
+      specs,
+      history,
+      selectedText,
+      undefined,
+      activeNotificationContext,
+      undefined,
+      images
+    )
   }
 
   async chooseWithMemory(
