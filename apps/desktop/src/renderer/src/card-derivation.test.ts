@@ -341,6 +341,24 @@ describe('resolveNotchCards', () => {
       expect(resolved.text).toBe('')
     })
 
+    it('keeps the schedule card and counts it as a display-only surface', () => {
+      const resolved = resolveNotchCards(
+        notchState({
+          card: scheduleCard,
+          decision: slackDecision,
+          message: 'You have 2 scheduled reminders.'
+        })
+      )
+
+      expect(resolved.source).toBe('payload')
+      expect(resolved.scheduleCard).toEqual(scheduleCard)
+      expect(resolved.hasPreviewModel).toBe(false)
+      expect(resolved.decision).toBeNull()
+      expect(resolved.showsCard).toBe(true)
+      expect(resolved.text).toBe('')
+      expect(isKnownPayloadCard(scheduleCard)).toBe(true)
+    })
+
     it('does not let a stale decision light the generic card behind a display card', () => {
       const resolved = resolveNotchCards(
         notchState({ card: weatherCard, decision: slackDecision })
@@ -423,6 +441,109 @@ describe('resolveNotchCards', () => {
     expect(isKnownPayloadCard(weatherCard)).toBe(true)
     expect(isKnownPayloadCard({ kind: 'something_new' })).toBe(false)
     expect(isKnownPayloadCard(null)).toBe(false)
+  })
+
+  describe('stagedPrompt and stagedDraft precedence', () => {
+    const stagedPrompt: NotchStagedPrompt = {
+      promptId: 'prompt-1',
+      text: 'Refactor [img 1] safely',
+      shots: [{ badge: 1, thumb: 'data:image/png;base64,AAA' }]
+    }
+
+    const stagedDraft: NotchStagedDraft = {
+      draftId: 'draft-1',
+      text: 'Sounds good, see you at 3.',
+      status: 'editing'
+    }
+
+    it('gives stagedPrompt top priority over stagedDraft, payload card, decision, and plain text', () => {
+      const resolved = resolveNotchCards(
+        notchState({
+          stagedPrompt,
+          stagedDraft,
+          card: weatherCard,
+          decision: slackDecision,
+          message: 'Prompt staged.'
+        })
+      )
+
+      expect(resolved.source).toBe('staged_prompt')
+      expect(resolved.stagedPrompt).toEqual(stagedPrompt)
+      expect(resolved.stagedDraft).toBeNull()
+      expect(cardCount(resolved)).toBe(0)
+      expect(resolved.decision).toBeNull()
+      expect(resolved.text).toBe('')
+      expect(resolved.showsCard).toBe(true)
+      expect(resolved.hasPreviewModel).toBe(true)
+    })
+
+    it('gives stagedDraft priority over payload card, decision, and plain text when stagedPrompt is absent', () => {
+      const resolved = resolveNotchCards(
+        notchState({
+          stagedPrompt: null,
+          stagedDraft,
+          card: scheduleCard,
+          decision: slackDecision,
+          message: 'Reply drafted.'
+        })
+      )
+
+      expect(resolved.source).toBe('staged_draft')
+      expect(resolved.stagedDraft).toEqual(stagedDraft)
+      expect(resolved.stagedPrompt).toBeNull()
+      expect(cardCount(resolved)).toBe(0)
+      expect(resolved.decision).toBeNull()
+      expect(resolved.text).toBe('')
+      expect(resolved.showsCard).toBe(true)
+      expect(resolved.hasPreviewModel).toBe(true)
+    })
+
+    it('keeps stagedDraft visible while updating during acting/processing phases, but clears staged cards on error and idle', () => {
+      const updatingDraft: NotchStagedDraft = {
+        draftId: 'draft-1',
+        text: 'Sounds good, see you at 3.',
+        status: 'updating'
+      }
+
+      const actingResolved = resolveNotchCards(
+        notchState({
+          phase: 'acting',
+          stagedDraft: updatingDraft,
+          message: 'Updating draft...'
+        })
+      )
+      expect(actingResolved.source).toBe('staged_draft')
+      expect(actingResolved.stagedDraft).toEqual(updatingDraft)
+      expect(actingResolved.text).toBe('')
+      expect(actingResolved.showsCard).toBe(true)
+
+      const errorResolved = resolveNotchCards(
+        notchState({
+          phase: 'error',
+          stagedPrompt,
+          stagedDraft,
+          message: 'Failed to stage.'
+        })
+      )
+      expect(errorResolved.source).toBe('text')
+      expect(errorResolved.stagedPrompt).toBeNull()
+      expect(errorResolved.stagedDraft).toBeNull()
+      expect(errorResolved.text).toBe('Failed to stage.')
+      expect(errorResolved.showsCard).toBe(false)
+
+      const idleResolved = resolveNotchCards(
+        notchState({
+          phase: 'idle',
+          stagedPrompt,
+          stagedDraft,
+          message: null
+        })
+      )
+      expect(idleResolved.source).toBe('none')
+      expect(idleResolved.stagedPrompt).toBeNull()
+      expect(idleResolved.stagedDraft).toBeNull()
+      expect(idleResolved.showsCard).toBe(false)
+    })
   })
 })
 
