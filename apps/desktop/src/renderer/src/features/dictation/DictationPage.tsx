@@ -7,9 +7,11 @@ import { applyDictationAction } from './dictation-actions'
 import type { DictationAction } from './dictation-actions'
 import type { DictationPageProps, ReplacementEntry, SpellingEntry } from './types'
 import { useDictationSettings } from './useDictationSettings'
+import { usePinAppSources } from './usePinAppSources'
 
 export function DictationPage({ userName, userEmail }: DictationPageProps): JSX.Element {
   const { settings, update } = useDictationSettings()
+  const { usedApps, installedApps, appIcons, refresh: refreshPinAppSources } = usePinAppSources()
   const dispatch = (action: DictationAction): void =>
     update((prev) => applyDictationAction(prev, action))
 
@@ -40,6 +42,7 @@ export function DictationPage({ userName, userEmail }: DictationPageProps): JSX.
   const activeContextConfig = settings.writingContexts.find(
     (c) => c.type === settings.activeContextType
   )
+  const allPinnedApps = settings.writingContexts.flatMap((c) => c.assignedApps)
 
   return (
     <div className="dictation-page @container w-full min-w-0">
@@ -56,6 +59,11 @@ export function DictationPage({ userName, userEmail }: DictationPageProps): JSX.
         onSelectContext={(contextType) => dispatch({ type: 'selectContext', contextType })}
         onSelectPreset={(presetId) => dispatch({ type: 'selectPreset', presetId })}
         pinnedApps={activeContextConfig?.assignedApps ?? []}
+        allPinnedApps={allPinnedApps}
+        usedApps={usedApps}
+        installedApps={installedApps}
+        appIcons={appIcons}
+        onOpenPinDropdown={refreshPinAppSources}
         onPinApp={handlePinApp}
         onUnpinApp={handleUnpinApp}
         polishStyle={settings.polishStyle}
