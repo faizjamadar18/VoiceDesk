@@ -1597,12 +1597,16 @@ export class NotchController {
     this.clearFileResults()
     this.decision = null
     this.cancelScreen()
+    this.revertUpdatingStagedDraft()
     // Errors are spoken too, so a failure is never silent. The caller may pass
     // a friendlier spoken line; otherwise the message itself is read aloud.
     this.emit('error', transcript, message, 'error', { spoken: spoken || message })
     console.log(`[notch] error phase=error chars=${message.length}`)
     this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
     this.options.onTurnComplete?.()
+    if (settleMediaDuck) {
+      this.options.mediaDuck?.onAgentTurnSettled()
+    }
   }
 
   private emit(
@@ -1617,12 +1621,20 @@ export class NotchController {
       status: status ?? null,
       transcript,
       message,
-      spoken: extras?.spoken ?? null,
+      spoken: extras?.spoken === undefined ? null : extras.spoken,
       card: extras?.card ?? null,
       results: extras?.results ?? null,
       resultsLabel: extras?.resultsLabel ?? null,
       decision: extras?.decision ?? null,
       selectedText: this.selectedText.length > 0 ? [...this.selectedText] : null,
+      gestureShotThumbs: this.gestureShotThumbs ? { ...this.gestureShotThumbs } : null,
+      stagedDraft: this.stagedDraft ? { ...this.stagedDraft } : null,
+      stagedPrompt: this.stagedPrompt
+        ? {
+            ...this.stagedPrompt,
+            shots: this.stagedPrompt.shots.map((shot) => ({ ...shot }))
+          }
+        : null,
       ...(extras?.handsFree !== undefined ? { handsFree: extras.handsFree } : {}),
       ...(extras?.skipSound !== undefined ? { skipSound: extras.skipSound } : {}),
       ...(extras?.remainingSeconds !== undefined
@@ -1647,6 +1659,14 @@ export class NotchController {
     const state: NotchStatePayload = {
       ...last,
       selectedText: this.selectedText.length > 0 ? [...this.selectedText] : null,
+      gestureShotThumbs: this.gestureShotThumbs ? { ...this.gestureShotThumbs } : null,
+      stagedDraft: this.stagedDraft ? { ...this.stagedDraft } : null,
+      stagedPrompt: this.stagedPrompt
+        ? {
+            ...this.stagedPrompt,
+            shots: this.stagedPrompt.shots.map((shot) => ({ ...shot }))
+          }
+        : null,
       at: this.options.now?.() ?? Date.now()
     }
     this.lastState = state
@@ -1659,10 +1679,19 @@ export class NotchController {
     this.options.presenter.show()
   }
 
-  private hidePresenter(): void {
+  private hidePresenter(options?: { forceHide?: boolean }): void {
     this.clearEscapeHideTimer()
     this.selectionFromPress = false
     this.visible = false
+    this.options.presenter.setKeyboardFocusable?.(false)
+    if (this.restingEnabled && !options?.forceHide) {
+      if (this.options.presenter.collapseToIdle) {
+        this.options.presenter.collapseToIdle()
+      } else {
+        this.options.presenter.hide()
+      }
+      return
+    }
     this.options.presenter.hide()
   }
 
