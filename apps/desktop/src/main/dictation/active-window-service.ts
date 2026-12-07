@@ -1,28 +1,177 @@
-import { app } from 'electron'
+import { app, screen } from 'electron'
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import * as readline from 'node:readline'
 import type { WindowInfo } from './window-context'
 
+export interface RawWindowRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export interface RawActiveWindow {
   appName?: string
   title?: string
   windowClassName?: string
-  bundleId?: string
+  bundleId?: string | null
   processId?: number
+  pid?: number
   windowId?: number
   url?: string
   iconBase64?: string
   processPath?: string
   isFullScreen?: boolean
+  position?: RawWindowRect
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+}
+
+export interface WindowAtPointResult {
+  found: boolean
+  reason?: string
+  pid?: number
+  windowId?: number
+  appName?: string
+  title?: string
+  bounds?: RawWindowRect
+}
+
+export interface CircledWindowCandidate {
+  bounds: RawWindowRect
+  appName?: string
+  title?: string
+  samples: number
+  hitCenter: boolean
+}
+
+export interface CircledLoopRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface ActiveWindowServiceOptions {
+  execFile?: typeof execFile
+  findBinary?: () => string | null
+  now?: () => number
 }
 
 export type ActiveWindowSubscriber = (window: WindowInfo) => void
 
-const IGNORED_APPS = new Set(['kestrel', 'electron', 'voiceos', 'voiceos dev'])
+const IGNORED_APPS = new Set(['kestrel', 'electron', 'voiceos', 'voiceos dev', 'voicedesk'])
 const MONITOR_RESTART_DELAY_MS = 1_000
 const MONITOR_MAX_RESTART_DELAY_MS = 30_000
+const LIST_WINDOWS_TIMEOUT_MS = 400
+const LIST_WINDOWS_CACHE_MS = 200
+
+function screenToDipPointSafe(point: { x: number; y: number }): { x: number; y: number } {
+  try {
+    const convert = typeof screen !== 'undefined' ? screen?.screenToDipPoint : undefined
+    if (typeof convert === 'function') {
+      return convert(point)
+    }
+    const getDisplay = typeof screen !== 'undefined' ? screen?.getDisplayNearestPoint : undefined
+    if (typeof getDisplay === 'function') {
+      const display = getDisplay(point)
+      const factor = display?.scaleFactor
+      if (typeof factor === 'number' && factor > 0 && factor !== 1) {
+        return { x: point.x / factor, y: point.y / factor }
+      }
+    }
+  } catch {
+    // Fall back to 1:1 DIP coordinates outside Electron.
+  }
+  return { ...point }
+}
+
+export function physicalRectToDip(rect: RawWindowRect): RawWindowRect {
+  const topLeft = screenToDipPointSafe({ x: rect.x, y: rect.y })
+  const bottomRight = screenToDipPointSafe({
+    x: rect.x + rect.width,
+    y: rect.y + rect.height
+  })
+  return {
+    x: topLeft.x,
+    y: topLeft.y,
+    width: Math.max(0, bottomRight.x - topLeft.x),
+    height: Math.max(0, bottomRight.y - topLeft.y)
+  }
+}
+
+/**
+ * Pick the circled window with the highest enclosure ratio (`intersection / windowArea`),
+ * tie-broken within `0.02` by higher sample count then `hitCenter`.
+ */
+export function pickCircledWindow<T extends CircledWindowCandidate>(
+  candidates: readonly T[],
+  loop: CircledLoopRect
+): T | null {
+  const EPS = 0.02
+  const enclosure = (c: T): number => {
+    const ix =
+      Math.min(c.bounds.x + c.bounds.width, loop.x + loop.w) -
+      Math.max(c.bounds.x, loop.x)
+    const iy =
+      Math.min(c.bounds.y + c.bounds.height, loop.y + loop.h) -
+      Math.max(c.bounds.y, loop.y)
+    if (ix <= 0 || iy <= 0) return 0
+    return (ix * iy) / Math.max(1, c.bounds.width * c.bounds.height)
+  }
+
+  let best: T | null = null
+  let bestScore = -1
+  for (const c of candidates) {
+    const score = enclosure(c)
+    const tied = best !== null && Math.abs(score - bestScore) <= EPS
+    const wins =
+      best === null ||
+      (!tied && score > bestScore) ||
+      (tied &&
+        (c.samples > best.samples ||
+          (c.samples === best.samples && c.hitCenter && !best.hitCenter)))
+    if (wins) {
+      best = c
+      bestScore = Math.max(bestScore, score)
+    }
+  }
+  return best
+}
+
+function normalizeRawWindowEntry(raw: unknown): RawActiveWindow | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const entry = raw as RawActiveWindow
+  const pid =
+    typeof entry.processId === 'number'
+      ? entry.processId
+      : typeof entry.pid === 'number'
+        ? entry.pid
+        : undefined
+  const position =
+    entry.position &&
+    typeof entry.position.x === 'number' &&
+    typeof entry.position.y === 'number' &&
+    typeof entry.position.width === 'number' &&
+    typeof entry.position.height === 'number'
+      ? { ...entry.position }
+      : typeof entry.x === 'number' &&
+          typeof entry.y === 'number' &&
+          typeof entry.width === 'number' &&
+          typeof entry.height === 'number'
+        ? { x: entry.x, y: entry.y, width: entry.width, height: entry.height }
+        : undefined
+
+  return {
+    ...entry,
+    ...(pid !== undefined ? { processId: pid, pid } : {}),
+    ...(position !== undefined ? { position } : {})
+  }
+}
 
 export function formatIconDataUrl(raw?: string | null): string | null {
   if (!raw) return null
@@ -73,17 +222,47 @@ export class ActiveWindowService {
   private restartDelayMs = MONITOR_RESTART_DELAY_MS
   private lastActiveWindow: WindowInfo | null = null
   private readonly appIconCache = new Map<string, string | null>()
+  private readonly appNameAliases = new Map<string, string>()
   private readonly subscribers = new Set<ActiveWindowSubscriber>()
   private isRunning = false
+  private readonly execFileFn: typeof execFile
+  private readonly findBinaryFn: () => string | null
+  private readonly nowFn: () => number
+  private lastListAvailable = true
+  private windowListCache: {
+    atMs: number
+    available: boolean
+    windows: RawActiveWindow[]
+  } | null = null
 
-  constructor() {}
+  constructor(options: ActiveWindowServiceOptions = {}) {
+    this.execFileFn = options.execFile ?? execFile
+    this.findBinaryFn = options.findBinary ?? findActiveWindowListenerBinary
+    this.nowFn = options.now ?? (() => Date.now())
+  }
 
   getActiveWindow(): WindowInfo | null {
     return this.lastActiveWindow
   }
 
   getCachedAppIcon(appName: string): string | null {
-    return this.appIconCache.get(appName) ?? null
+    const direct = this.appIconCache.get(appName)
+    if (direct) return direct
+
+    const aliasedRaw = this.appNameAliases.get(appName)
+    if (aliasedRaw) {
+      const rawCached = this.appIconCache.get(aliasedRaw)
+      if (rawCached) return rawCached
+    }
+
+    if (this.lastActiveWindow?.appName === appName) {
+      if (this.lastActiveWindow.icon) return this.lastActiveWindow.icon
+      if (this.lastActiveWindow.processName) {
+        return this.appIconCache.get(this.lastActiveWindow.processName) ?? null
+      }
+    }
+
+    return null
   }
 
   subscribe(callback: ActiveWindowSubscriber): () => void {
