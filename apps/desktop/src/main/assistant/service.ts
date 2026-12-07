@@ -654,7 +654,14 @@ export class AssistantService {
       })
     }
 
-    const context = this.toolContext(dryRun, transcript, selectedText)
+    const context = this.toolContext(
+      dryRun,
+      transcript,
+      selectedText,
+      turnContext,
+      toggles,
+      targetEditable
+    )
     const prepared = await prepareTool(tool, call.arguments, context)
     if (prepared.outcome !== null && prepared.outcome !== undefined) {
       const response = outcomeResponse(prepared.outcome, dryRun)
@@ -842,6 +849,14 @@ export class AssistantService {
   }
 
   async askScreen(input: ScreenAskInput): Promise<ScreenAnswerResponse> {
+    const toggles = this.currentNativeActionToggles()
+    if (toggles.insertText === false) {
+      throw new AssistantHttpError(
+        403,
+        'Point and ask about your screen is turned off in Agent settings.'
+      )
+    }
+
     const mimeType = detectImageType(input.imageBase64)
     const started = performance.now()
 
@@ -868,7 +883,7 @@ export class AssistantService {
               model: activeModel
             },
             {
-              fetch: this.options.groqFetch,
+              fetch: this.options.providerFetch ?? this.options.groqFetch,
               onLearnedTextOnly: this.options.onLearnedTextOnly,
               getMemoryContext: this.options.getMemoryContext
             }
@@ -1138,11 +1153,33 @@ export class AssistantService {
     return { text, provider, latencyMs }
   }
 
+  private currentNativeActionToggles(): NativeActionToggles {
+    const raw = this.options.getNativeActionToggles?.()
+    if (!raw) {
+      return { ...DEFAULT_NATIVE_ACTION_TOGGLES }
+    }
+    return normalizeNativeActionToggles(raw)
+  }
+
+  private getInstalledAppNames(): string[] {
+    if (this.options.getInstalledAppNames) {
+      return this.options.getInstalledAppNames()
+    }
+    return this.executor.getCachedAppNames?.() ?? []
+  }
+
   private toolContext(
     dryRun: boolean,
     transcript?: string,
-    selectedText?: string | null
+    selectedText?: string | null,
+    turnContext?: AssistantTurnContext | null,
+    toggles?: NativeActionToggles,
+    targetEditable?: boolean | null
   ): ToolContext {
+    const schedulingTurnContext: TurnContext | null =
+      turnContext?.turnId !== undefined && turnContext?.attempt !== undefined
+        ? { turnId: turnContext.turnId, attempt: turnContext.attempt }
+        : null
     return {
       executor: this.executor,
       clock: this.clock,
@@ -1153,8 +1190,24 @@ export class AssistantService {
       weather: this.weather,
       transcript,
       selectedText: selectedText ?? null,
-      composeEmailReply: (input) => this.composeEmailReply(input)
+      targetEditable: targetEditable ?? turnContext?.targetEditable ?? null,
+      toggles: toggles ?? this.currentNativeActionToggles(),
+      promptInsert: this.promptInsert,
+      composeEmailReply: (input) => this.composeEmailReply(input),
+      scheduling: this.scheduling,
+      turnContext: schedulingTurnContext
     }
+  }
+
+  private isToolEnabledForPlanning(toolName: string): boolean {
+    if (!REMINDER_CREATION_TOOL_NAMES.has(toolName)) return true
+    return this.scheduling?.isRemindersEnabled?.() ?? true
+  }
+
+  private currentActiveNotificationContext(): string | null {
+    if (!this.scheduling?.getVisibleNotification) return null
+    const nowMs = (this.scheduling.now ?? (() => this.clock().getTime()))()
+    return getActiveNotificationContext(this.scheduling.getVisibleNotification, nowMs)
   }
 
   private shouldSynthesize(
@@ -1162,8 +1215,14 @@ export class AssistantService {
     transcript: string,
     outcome: ToolOutcome
   ): boolean {
-    // The edit_text result is already the final answer: the text to paste.
-    if (toolName === 'edit_text') return false
+    // The edit_text, draft_reply, and create_prompt results are already final.
+    if (
+      toolName === 'edit_text' ||
+      toolName === 'draft_reply' ||
+      toolName === 'create_prompt'
+    ) {
+      return false
+    }
 
     const output = (outcome.text || outcome.message || '').trim()
     if (!output) return false
@@ -1177,8 +1236,9 @@ export class AssistantService {
       return false
     }
 
-    // Skip web searches or weather cards which already format their spoken output
-    if (outcome.url || outcome.card?.type === 'weather') {
+    // Skip web searches or structured display cards (weather, email_list, schedule)
+    // which already format their card and spoken output.
+    if (outcome.url || outcome.card != null) {
       return false
     }
 
@@ -1223,9 +1283,10 @@ export class AssistantService {
     const model = config.model.trim() || getDefaultLanguageModel(provider)
     const baseUrl = config.baseUrl?.trim() ?? ''
     const customApiFormat = config.customApiFormat ?? ''
+    const learnedCount = Object.keys(config.learnedTextOnlyModels ?? {}).length
     const key = `${provider}\0${apiKey}\0${model}\0${baseUrl}\0${customApiFormat}\0${String(
       config.openRouterSupportsTemperature ?? ''
-    )}`
+    )}\0${String(config.acceptsImages ?? '')}\0${learnedCount}`
     if (this.cachedDynamic?.key === key) {
       return this.cachedDynamic
     }
@@ -1235,12 +1296,20 @@ export class AssistantService {
       apiKey,
       model,
       ...(baseUrl ? { baseUrl } : {}),
-      fetch: this.options.groqFetch,
+      fetch: this.options.providerFetch ?? this.options.groqFetch,
       promptClock: this.clock,
-      getMemoryContext: this.options.getMemoryContext
+      getMemoryContext: this.options.getMemoryContext,
+      getTimezone: this.scheduling?.getTimezone,
+      getActiveNotificationContext: () => this.currentActiveNotificationContext(),
+      onLearnedTextOnly: this.options.onLearnedTextOnly
     })
     const planner = new FallbackPlanner(
-      new GroqPlanner(this.registry, client, this.recentContext),
+      new GroqPlanner(
+        this.registry,
+        client,
+        this.recentContext,
+        (toolName) => this.isToolEnabledForPlanning(toolName)
+      ),
       new RulePlanner(this.clock)
     )
     this.cachedDynamic = { key, client, planner }
