@@ -864,7 +864,7 @@ html.dark .sidebar-brand-text {
   min-width: 0;
   height: 100%;
   position: relative;
-  background-color: rgba(36, 36, 36, 0.15);
+  background-color: var(--vowen-page);
 }
 
 .dashboard-content-frame {
