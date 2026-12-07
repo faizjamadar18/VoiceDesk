@@ -1,19 +1,77 @@
-import { desktopCapturer, screen } from 'electron'
+import * as electronNamespace from 'electron'
 import type { ScreenOverlayPoint } from '../shared/types'
-import type { ScreenDisplay } from './screen-service'
+import type { ScreenCropResult, ScreenDisplay, ScreenRect } from './screen-service'
 
 /** Keep the captured bitmap bounded on high-DPI or very large displays. */
 export const MAX_THUMBNAIL_EDGE = 1_600
 
 export const SCREEN_CAPTURE_MIME_TYPE = 'image/jpeg' as const
 
+interface NativeImageCroppedLike {
+  getSize(): { width: number; height: number }
+  resize(options: {
+    width: number
+    height: number
+    quality?: 'good' | 'better' | 'best'
+  }): {
+    getSize?(): { width: number; height: number }
+    toJPEG(quality: number): Buffer
+  }
+  toJPEG(quality: number): Buffer
+}
+
+interface NativeImageLike {
+  isEmpty(): boolean
+  getSize(): { width: number; height: number }
+  crop(rect: ScreenRect): NativeImageCroppedLike
+}
+
+interface ElectronRuntimeModule {
+  desktopCapturer?: typeof import('electron').desktopCapturer
+  screen?: typeof import('electron').screen
+  nativeImage?: {
+    createFromBuffer?: (buf: Buffer) => NativeImageLike | null | undefined
+  }
+}
+
+function getElectronModule(): ElectronRuntimeModule | undefined {
+  const ns = electronNamespace as unknown as ElectronRuntimeModule & {
+    default?: ElectronRuntimeModule
+  }
+  if (ns && (ns.desktopCapturer || ns.screen || ns.nativeImage)) {
+    return ns
+  }
+  if (ns?.default && typeof ns.default === 'object') {
+    return ns.default
+  }
+  return undefined
+}
+
+function requireScreenApi(): NonNullable<ElectronRuntimeModule['screen']> {
+  const screenApi = getElectronModule()?.screen
+  if (!screenApi) {
+    throw new Error('Electron screen API is unavailable.')
+  }
+  return screenApi
+}
+
+function requireDesktopCapturerApi(): NonNullable<ElectronRuntimeModule['desktopCapturer']> {
+  const capturerApi = getElectronModule()?.desktopCapturer
+  if (!capturerApi) {
+    throw new Error('Electron desktopCapturer API is unavailable.')
+  }
+  return capturerApi
+}
+
 export function cursorScreenPoint(): ScreenOverlayPoint {
-  const point = screen.getCursorScreenPoint()
+  const screenApi = requireScreenApi()
+  const point = screenApi.getCursorScreenPoint()
   return { x: point.x, y: point.y }
 }
 
 export function displayUnderCursor(): ScreenDisplay {
-  return toScreenDisplay(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()))
+  const screenApi = requireScreenApi()
+  return toScreenDisplay(screenApi.getDisplayNearestPoint(screenApi.getCursorScreenPoint()))
 }
 
 export function thumbnailSizeForDisplay(display: ScreenDisplay): {
@@ -45,7 +103,7 @@ export function thumbnailSizeForDisplay(display: ScreenDisplay): {
  * transparent overlay: the caller hides it and waits for a clean frame first.
  */
 export async function captureDisplay(display: ScreenDisplay): Promise<Uint8Array> {
-  const sources = await desktopCapturer.getSources({
+  const sources = await requireDesktopCapturerApi().getSources({
     types: ['screen'],
     thumbnailSize: thumbnailSizeForDisplay(display)
   })
