@@ -143,6 +143,61 @@ export function listSessionsForInsights(
   return rows.map(toSession)
 }
 
+/** Distinct non-empty app names from live sessions, scoped by user and sorted lexicographically. */
+export function listUsedAppNames(
+  userId: string | null = null,
+  db: DatabaseSync = getDatabase()
+): string[] {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT app_name FROM sessions
+       WHERE deleted_at IS NULL AND user_id IS ?
+         AND app_name IS NOT NULL AND TRIM(app_name) <> ''`
+    )
+    .all(userId)
+
+  const names = new Set<string>()
+  for (const row of rows) {
+    if (typeof row.app_name === 'string' && row.app_name.trim().length > 0) {
+      names.add(row.app_name)
+    }
+  }
+  return Array.from(names).sort()
+}
+
+/** Latest non-empty app icon per app name from live sessions, scoped by user. */
+export function listAppIconsByName(
+  userId: string | null = null,
+  db: DatabaseSync = getDatabase()
+): Record<string, string> {
+  const rows = db
+    .prepare(
+      `SELECT app_name, app_icon FROM sessions
+       WHERE deleted_at IS NULL AND user_id IS ?
+         AND app_name IS NOT NULL AND TRIM(app_name) <> ''
+         AND app_icon IS NOT NULL AND TRIM(app_icon) <> ''
+       ORDER BY created_at DESC, rowid DESC`
+    )
+    .all(userId)
+
+  const icons: Record<string, string> = {}
+  for (const row of rows) {
+    const appName = row.app_name
+    const appIcon = row.app_icon
+    if (typeof appName !== 'string' || typeof appIcon !== 'string') continue
+    if (appName.trim().length === 0 || appIcon.trim().length === 0) continue
+    if (!Object.hasOwn(icons, appName)) {
+      Object.defineProperty(icons, appName, {
+        value: appIcon,
+        enumerable: true,
+        configurable: true,
+        writable: true
+      })
+    }
+  }
+  return icons
+}
+
 /** Marks a session deleted; true when a live row changed. */
 export function softDeleteSession(id: string, db: DatabaseSync = getDatabase()): boolean {
   const now = new Date().toISOString()
