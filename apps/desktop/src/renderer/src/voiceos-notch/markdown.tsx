@@ -802,12 +802,36 @@ export function VoiceOsMarkdown({
         i++;
       }
       blocks.push(
-        <ul key={nextKey()} style={UL_STYLE}>
-          {items.map((item, ii) => (
-            <li key={ii} style={LI_STYLE}>
-              {renderInline(item, `ul-${ii}`)}
-            </li>
-          ))}
+        <ul key={nextKey()} style={isPrompt ? undefined : UL_STYLE}>
+          {items.map((item, ii) => {
+            const taskMatch = isPrompt ? TASK_ITEM_RE.exec(item) : null;
+            if (taskMatch) {
+              const checked = taskMatch[1].toLowerCase() === "x";
+              return (
+                <li key={ii} style={{ listStyleType: "none" }}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    readOnly
+                    tabIndex={-1}
+                    style={{ pointerEvents: "none" }}
+                  />
+                  {renderInline(taskMatch[2] ?? "", `ul-${ii}`, {
+                    isPrompt,
+                    decorateShots: isPrompt
+                  })}
+                </li>
+              );
+            }
+            return (
+              <li key={ii} style={isPrompt ? undefined : LI_STYLE}>
+                {renderInline(item, `ul-${ii}`, {
+                  isPrompt,
+                  decorateShots: isPrompt
+                })}
+              </li>
+            );
+          })}
         </ul>
       );
       continue;
@@ -821,10 +845,13 @@ export function VoiceOsMarkdown({
         i++;
       }
       blocks.push(
-        <ol key={nextKey()} style={OL_STYLE}>
+        <ol key={nextKey()} style={isPrompt ? undefined : OL_STYLE}>
           {items.map((item, ii) => (
-            <li key={ii} style={LI_STYLE}>
-              {renderInline(item, `ol-${ii}`)}
+            <li key={ii} style={isPrompt ? undefined : LI_STYLE}>
+              {renderInline(item, `ol-${ii}`, {
+                isPrompt,
+                decorateShots: isPrompt
+              })}
             </li>
           ))}
         </ol>
@@ -849,8 +876,11 @@ export function VoiceOsMarkdown({
       i++;
     }
     blocks.push(
-      <p key={nextKey()} style={P_STYLE}>
-        {renderInline(paragraph.join(" "), nextKey())}
+      <p key={nextKey()} style={isPrompt ? undefined : P_STYLE}>
+        {renderInline(paragraph.join(" "), nextKey(), {
+          isPrompt,
+          decorateShots: isPrompt
+        })}
       </p>
     );
   }
