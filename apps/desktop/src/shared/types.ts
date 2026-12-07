@@ -1112,6 +1112,7 @@ export const IPC = {
   accountDelete: 'kestrel:account-delete',
   sidebarRestoreHistory: 'kestrel:sidebar-restore-history',
   sidebarSetInteractive: 'kestrel:sidebar-set-interactive',
+  sidebarSetFocusable: 'kestrel:sidebar-set-focusable',
   sidebarTogglePin: 'kestrel:sidebar-toggle-pin',
   sidebarRegion: 'kestrel:sidebar-region',
   sidebarCollapse: 'kestrel:sidebar-collapse',
@@ -1158,7 +1159,35 @@ export const IPC = {
   agentMemoryUpdateProfile: 'kestrel:agent-memory:update-profile',
   agentMemorySavePreferences: 'kestrel:agent-memory:save-preferences',
   agentMemoryUndoPreferences: 'kestrel:agent-memory:undo-preferences',
-  navigateTab: 'kestrel:navigate-tab'
+  navigateTab: 'kestrel:navigate-tab',
+  schedulingNotificationShow: 'kestrel:scheduling-notification-show',
+  schedulingNotificationHide: 'kestrel:scheduling-notification-hide',
+  schedulingNotificationSpeech: 'kestrel:scheduling-notification-speech',
+  schedulingNotificationSpeechStop: 'kestrel:scheduling-notification-speech-stop',
+  schedulingNotificationSpeechFinished: 'kestrel:scheduling-notification-speech-finished',
+  schedulingNotificationReady: 'kestrel:scheduling-notification-ready',
+  schedulingNotificationShown: 'kestrel:scheduling-notification-shown',
+  schedulingNotificationMouseEvents: 'kestrel:scheduling-notification-mouse-events',
+  schedulingNotificationHoverRect: 'kestrel:scheduling-notification-hover-rect',
+  schedulingNotificationResult: 'kestrel:scheduling-notification-result',
+  schedulingNotificationBacklog: 'kestrel:scheduling-notification-backlog',
+  schedulingNotificationExpand: 'kestrel:scheduling-notification-expand',
+  schedulingListItems: 'kestrel:scheduling-list-items',
+  schedulingCancelItem: 'kestrel:scheduling-cancel-item',
+  schedulingPauseItem: 'kestrel:scheduling-pause-item',
+  schedulingResumeItem: 'kestrel:scheduling-resume-item',
+  schedulingListNotifications: 'kestrel:scheduling-list-notifications',
+  schedulingMarkNotificationRead: 'kestrel:scheduling-mark-notification-read',
+  schedulingMarkAllNotificationsRead: 'kestrel:scheduling-mark-all-notifications-read',
+  schedulingUnreadCount: 'kestrel:scheduling-unread-count',
+  schedulingNotificationsUpdated: 'kestrel:scheduling-notifications-updated',
+  nativeActionsList: 'native-actions:list',
+  nativeActionsToggle: 'native-actions:toggle',
+  openScreenRecordingSettings: 'open-screen-recording-settings',
+  notchCopyDraft: 'notch:copy-draft',
+  notchDismissDraft: 'notch:dismiss-draft',
+  notchCopyPrompt: 'notch:copy-prompt',
+  notchDismissPrompt: 'notch:dismiss-prompt'
 } as const
 
 /** Dedicated channels for the transparent screen overlay renderer. */
@@ -1171,8 +1200,28 @@ export const SCREEN_OVERLAY_IPC = {
   compose: 'kestrel:screen-overlay-compose',
   composed: 'kestrel:screen-overlay-composed',
   composeError: 'kestrel:screen-overlay-compose-error',
-  ready: 'kestrel:screen-overlay-ready'
+  ready: 'kestrel:screen-overlay-ready',
+  setGestures: 'kestrel:screen-overlay-set-gestures',
+  setPointerDown: 'kestrel:screen-overlay-set-pointer-down',
+  gestureDetected: 'kestrel:screen-overlay-gesture-detected',
+  captureGesture: 'kestrel:screen-overlay-capture-gesture',
+  gestureCaptured: 'kestrel:screen-overlay-gesture-captured',
+  gestureCaptureError: 'kestrel:screen-overlay-gesture-capture-error',
+  rejectGesture: 'kestrel:screen-overlay-reject-gesture'
 } as const
+
+export type DesktopPlatform =
+  | 'aix'
+  | 'android'
+  | 'darwin'
+  | 'freebsd'
+  | 'haiku'
+  | 'linux'
+  | 'openbsd'
+  | 'sunos'
+  | 'win32'
+  | 'cygwin'
+  | 'netbsd'
 
 export interface KestrelRuntimeState {
   hotkey: string
@@ -1185,6 +1234,7 @@ export interface KestrelRuntimeState {
   lastTriggeredAt: number | null
   windowFocused: boolean
   appVersion: string
+  platform?: DesktopPlatform
   /** True when the low-level key hook is running and can drive push-to-talk. */
   hookRunning: boolean
   /** Startup failure for the low-level key hook, surfaced instead of crashing. */
