@@ -5027,7 +5027,7 @@ html:not(.dark) .dictation-tag-badge,
 
 html:not(.dark) .dictation-preset-card-body,
 .light .dictation-preset-card-body {
-  background: linear-gradient(165deg, rgb(252, 252, 252), rgb(248, 248, 248));
+  background: var(--vowen-card);
   border: 2px solid transparent;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.055);
 }
