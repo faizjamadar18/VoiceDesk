@@ -24,6 +24,18 @@ function appliedIds(db: ReturnType<typeof openDatabase>) {
     .map((row) => String(row.id))
 }
 
+function indexNames(db: ReturnType<typeof openDatabase>) {
+  const rows = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")
+    .all()
+  return rows.map((row) => String(row.name)).sort()
+}
+
+function columnNames(db: ReturnType<typeof openDatabase>, table: string) {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all()
+  return rows.map((row) => String(row.name))
+}
+
 afterEach(() => {
   for (const db of databases.splice(0)) {
     try {
@@ -42,11 +54,28 @@ describe('runMigrations', () => {
 
     expect(tableNames(db)).toEqual([
       'migrations',
+      'scheduled_fires',
+      'scheduled_items',
       'session_insights',
       'sessions',
-      'turns'
+      'turns',
+      'user_notifications'
     ])
+    expect(indexNames(db)).toEqual([
+      'idx_scheduled_fires_state',
+      'idx_scheduled_items_due',
+      'idx_scheduled_items_user',
+      'idx_user_notifications_fire',
+      'idx_user_notifications_queue',
+      'idx_user_notifications_user',
+      'session_insights_user_idx',
+      'sessions_deleted_idx',
+      'sessions_user_created_idx',
+      'turns_session_sequence_idx'
+    ])
+    expect(columnNames(db, 'user_notifications')).toContain('spoken_at')
     expect(appliedIds(db)).toEqual(MIGRATIONS.map((migration) => migration.id))
+    expect(appliedIds(db)).toEqual(['001_initial', '002_scheduling'])
   })
 
   it('is a no-op the second time it runs', () => {
