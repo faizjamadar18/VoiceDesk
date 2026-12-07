@@ -824,12 +824,16 @@ function handleFinish(): void {
 
 function handleCancel(): void {
   hideTagImmediately()
+  clearRejectFeedback()
   if (animationFrameId !== null) {
     window.cancelAnimationFrame(animationFrameId)
     animationFrameId = null
   }
-  recordedPoints = []
+  strokes = []
+  currentStroke = null
   trailPoints = []
+  gestureStrokes.clear()
+  gestureRecognizer.reset()
   prevBox = null
   context.clearRect(0, 0, frameWidth, frameHeight)
 }
@@ -841,16 +845,157 @@ function describeError(error: unknown): string {
 async function handleCompose(payload: ScreenOverlayCompose): Promise<void> {
   hideTagImmediately()
   try {
-    const buffer = await compositeScreenshotWithAnnotations(
-      payload.image,
-      recordedPoints,
-      frameWidth,
-      frameHeight,
-      0.85
-    )
-    window.kestrelOverlay.sendComposed(buffer)
+    if (strokes.length <= 1) {
+      const buffer = await compositeScreenshotWithAnnotations(
+        payload.image,
+        strokes[0] ?? [],
+        frameWidth,
+        frameHeight,
+        0.85
+      )
+      window.kestrelOverlay.sendComposed(buffer)
+      return
+    }
+
+    const blob = parseImageBlob(payload.image)
+    const bitmap = await createImageBitmap(blob)
+    try {
+      const output = document.createElement('canvas')
+      output.width = bitmap.width
+      output.height = bitmap.height
+      const outputContext = output.getContext('2d')
+      if (!outputContext) {
+        throw new Error('Could not prepare the annotated screenshot.')
+      }
+
+      outputContext.drawImage(bitmap, 0, 0)
+      outputContext.save()
+      outputContext.scale(
+        bitmap.width / Math.max(1, frameWidth),
+        bitmap.height / Math.max(1, frameHeight)
+      )
+      for (const stroke of strokes) {
+        drawRecordedStroke(outputContext, stroke)
+      }
+      outputContext.restore()
+
+      const jpegBlob = await canvasToJpeg(output, 0.85)
+      window.kestrelOverlay.sendComposed(await jpegBlob.arrayBuffer())
+    } finally {
+      bitmap.close()
+    }
   } catch (error) {
     window.kestrelOverlay.sendComposeError(describeError(error))
+  }
+}
+
+async function handleCaptureGesture(
+  payload: ScreenOverlayGestureCaptureRequest
+): Promise<void> {
+  const stroke = gestureStrokes.get(payload.seq) ?? null
+  gestureStrokes.delete(payload.seq)
+  if (!stroke) {
+    window.kestrelOverlay.sendGestureCaptureError(
+      payload.seq,
+      'Gesture stroke was not found.'
+    )
+    return
+  }
+
+  try {
+    let paths = cursorPathsForCapture(payload.afterCaptureAtMs || 0, stroke.capturedAtMs)
+    if (paths.length === 0 && stroke.pts.length >= 2) {
+      paths = [stroke.pts]
+    }
+
+    const blob = parseImageBlob(payload.image)
+    const bitmap = await createImageBitmap(blob)
+    try {
+      const pxW = bitmap.width
+      const pxH = bitmap.height
+      if (!pxW || !pxH) {
+        throw new Error('Gesture crop bitmap was empty.')
+      }
+
+      const off = document.createElement('canvas')
+      off.width = pxW
+      off.height = pxH
+      const o = off.getContext('2d')
+      if (!o) {
+        throw new Error('Could not allocate gesture composite canvas.')
+      }
+
+      o.drawImage(bitmap, 0, 0)
+      drawCursorPathsInto(
+        o,
+        paths,
+        stroke.capturedAtMs,
+        payload.scale,
+        payload.rect.x,
+        payload.rect.y
+      )
+      drawBadgeInto(o, pxW, payload.badge)
+
+      const fullBlob = await canvasToJpeg(off, 0.9)
+      const full = await fullBlob.arrayBuffer()
+
+      let thumbDataUrl = ''
+      try {
+        const tW = Math.min(640, pxW)
+        const tH = Math.max(1, Math.round(pxH * (tW / pxW)))
+        const tc = document.createElement('canvas')
+        tc.width = tW
+        tc.height = tH
+        const t = tc.getContext('2d')
+        if (t) {
+          t.imageSmoothingEnabled = true
+          t.imageSmoothingQuality = 'high'
+          t.drawImage(bitmap, 0, 0, tW, tH)
+          const tScale = payload.scale * (tW / pxW)
+          drawCursorPathsInto(
+            t,
+            paths,
+            stroke.capturedAtMs,
+            tScale,
+            payload.rect.x,
+            payload.rect.y,
+            (2 * tW) / 320 / tScale
+          )
+          thumbDataUrl = tc.toDataURL('image/png')
+        }
+      } catch {
+        // Fallback below if PNG thumb encoding fails
+      }
+      if (!thumbDataUrl) {
+        try {
+          thumbDataUrl = off.toDataURL('image/jpeg', 0.9)
+        } catch {
+          thumbDataUrl = ''
+        }
+      }
+
+      window.kestrelOverlay.sendGestureCaptured({
+        seq: payload.seq,
+        full,
+        thumbDataUrl,
+        capturedAtMs: stroke.capturedAtMs
+      })
+    } finally {
+      bitmap.close()
+    }
+  } catch (error) {
+    window.kestrelOverlay.sendGestureCaptureError(payload.seq, describeError(error))
+  }
+}
+
+function handleRejectGesture(payload: ScreenOverlayGestureReject): void {
+  const stroke = gestureStrokes.get(payload.seq) ?? null
+  gestureStrokes.delete(payload.seq)
+  if (!stroke) return
+  try {
+    playLimitRejection(stroke, payload.count, payload.max)
+  } catch {
+    // Rejection animation is decorative
   }
 }
 
