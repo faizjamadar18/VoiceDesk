@@ -7047,7 +7047,7 @@ html:not(.dark) .profile-drawer-item:hover .profile-drawer-item-icon,
   max-width: 90vw;
   max-height: 86vh;
   border-radius: 20px;
-  background: var(--dark-modal-background, #1a1b1e);
+  background: var(--dark-modal-background, #1b1b1e);
   border: 1px solid var(--dark-modal-border, rgba(223, 226, 232, 0.08));
   box-shadow: 0 24px 64px -20px #000000d1, 0 0 0 1px rgba(255, 255, 255, 0.05);
   display: flex;
