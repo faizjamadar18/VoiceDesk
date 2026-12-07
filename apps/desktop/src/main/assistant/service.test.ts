@@ -908,7 +908,7 @@ describe('AssistantService dynamic BYOK language model config', () => {
     expect(service.plannerStatus()).toEqual({
       provider: 'groq',
       configured: false,
-      model: 'openai/gpt-oss-20b'
+      model: 'qwen/qwen3.8-27b'
     })
     await expect(
       service.askScreen({
