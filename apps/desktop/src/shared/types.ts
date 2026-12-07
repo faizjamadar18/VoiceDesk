@@ -1313,6 +1313,14 @@ export interface PillStatePayload {
   skipSound?: boolean
 }
 
+export interface PillPointerPayload {
+  inside: boolean
+  x: number
+  y: number
+}
+
+export type NotchPointerPayload = PillPointerPayload
+
 export interface HandsFreeHintPayload {
   currentShortcutKeys: string[]
   handsFreeShortcutKeys: string[]
@@ -1326,7 +1334,7 @@ export interface TimeLimitWarningPayload {
   remainingSeconds: number
 }
 
-export type NotchPhase = 'listening' | 'processing' | 'acting' | 'result' | 'error'
+export type NotchPhase = 'idle' | 'listening' | 'processing' | 'acting' | 'result' | 'error'
 
 export interface NotchWeatherCard {
   kind: 'weather'
@@ -1410,6 +1418,27 @@ export interface NotchEmailReplyCard {
   threadCount: number | null
 }
 
+export interface ScheduleGlanceEntry {
+  time?: string
+  title: string
+  note?: string
+  repeat?: boolean
+  state?: 'next' | 'now' | 'paused'
+}
+
+export interface ScheduleGlanceGroup {
+  label: string
+  entries: ScheduleGlanceEntry[]
+}
+
+export interface NotchScheduleCard {
+  kind: 'schedule'
+  title?: string
+  trailing?: string
+  groups: ScheduleGlanceGroup[]
+  footnote?: string
+}
+
 export type NotchCard =
   | NotchWeatherCard
   | NotchEmailListCard
@@ -1419,6 +1448,7 @@ export type NotchCard =
   | NotchDriveCard
   | NotchNotionCard
   | NotchSlackCard
+  | NotchScheduleCard
   | Record<string, unknown>
 
 /** One email row in {@link NotchEmailListCard}. Display-only. */
