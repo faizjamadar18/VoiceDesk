@@ -481,23 +481,181 @@ export function GeneralSettingsTab({
     }
   }
 
-  // General options
-  const [launchAtLogin, setLaunchAtLogin] = useState(true)
-  const [startInBackground, setStartInBackground] = useState(false)
-  const [closeToTray, setCloseToTray] = useState(true)
-
   // Visibility options
-  const [dictationPill, setDictationPill] = useState(false)
-  const [hideSideNotch, setHideSideNotch] = useState(false)
+  const [showBarAlways, setShowBarAlways] = useState(false)
+  const [hideSideNotchWhenMinimized, setHideSideNotchWhenMinimized] = useState(false)
+  const [sideNotchHiddenUntil, setSideNotchHiddenUntil] = useState(0)
   const [hideTopNotch, setHideTopNotch] = useState(false)
+  const isSideNotchHidden = useSideNotchHidden(hideSideNotchWhenMinimized, sideNotchHiddenUntil)
 
   // Audio options
-  const [selectedMic, setSelectedMic] = useState('Auto select')
+  const [micDeviceId, setMicDeviceId] = useState(DEFAULT_MIC_DEVICE_ID)
+  const [micSelected, setMicSelected] = useState(DEFAULT_MIC_SELECTED_LABEL)
+  const [preferredMicDeviceId, setPreferredMicDeviceId] = useState(DEFAULT_MIC_DEVICE_ID)
+  const [preferredMicSelected, setPreferredMicSelected] = useState(DEFAULT_MIC_SELECTED_LABEL)
+  const [micExplicitlySet, setMicExplicitlySet] = useState(false)
+  const [availableMicrophones, setAvailableMicrophones] = useState<MicrophoneOption[]>([])
   const [micDropdownOpen, setMicDropdownOpen] = useState(false)
+  const [micMenuPosition, setMicMenuPosition] = useState<CSSProperties>({})
   const [interactionSounds, setInteractionSounds] = useState(true)
   const [muteWhenDictating, setMuteWhenDictating] = useState(true)
 
-  const microphoneOptions = ['Auto select', 'Default - Microphone Array']
+  const micTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const micMenuRef = useRef<HTMLDivElement | null>(null)
+  const micRefreshSeqRef = useRef(0)
+
+  const refreshMicrophones = useCallback(async () => {
+    const seq = ++micRefreshSeqRef.current
+    try {
+      const mics = await getAvailableMicrophones()
+      if (micRefreshSeqRef.current === seq) {
+        setAvailableMicrophones(mics)
+      }
+    } catch {
+      // Ignore enumeration failures cleanly
+    }
+  }, [])
+
+  useEffect(() => {
+    if (micDropdownOpen) {
+      void refreshMicrophones()
+    }
+  }, [micDropdownOpen, refreshMicrophones])
+
+  useEffect(() => {
+    const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined
+    const handleReload = (): void => {
+      void refreshMicrophones()
+    }
+    mediaDevices?.addEventListener?.('devicechange', handleReload)
+    const offForceReload = window.kestrel?.onForceAudioDeviceReload?.(handleReload)
+
+    return () => {
+      micRefreshSeqRef.current += 1
+      mediaDevices?.removeEventListener?.('devicechange', handleReload)
+      offForceReload?.()
+    }
+  }, [refreshMicrophones])
+
+  useLayoutEffect(() => {
+    if (!micDropdownOpen) return
+
+    const updatePosition = (): void => {
+      setMicMenuPosition(
+        computeMicMenuPosition(
+          micTriggerRef.current,
+          micMenuRef.current,
+          availableMicrophones.length + 1
+        )
+      )
+    }
+
+    updatePosition()
+
+    const handleScroll = (event: Event): void => {
+      if (nodeContains(micMenuRef.current, event.target)) return
+      updatePosition()
+    }
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      event.stopImmediatePropagation?.()
+      setMicDropdownOpen(false)
+      micTriggerRef.current?.focus?.()
+    }
+    const handleMouseDown = (event: MouseEvent): void => {
+      const target = event.target
+      if (nodeContains(micMenuRef.current, target) || nodeContains(micTriggerRef.current, target)) {
+        return
+      }
+      setMicDropdownOpen(false)
+    }
+
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', handleScroll, true)
+    window.addEventListener('keydown', handleKeyDown, true)
+    document.addEventListener('mousedown', handleMouseDown)
+
+    return () => {
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', handleScroll, true)
+      window.removeEventListener('keydown', handleKeyDown, true)
+      document.removeEventListener('mousedown', handleMouseDown)
+    }
+  }, [micDropdownOpen, availableMicrophones.length])
+
+  const handleSelectMicrophone = async (
+    nextDeviceId: string,
+    nextLabel: string
+  ): Promise<void> => {
+    const previous = {
+      micDeviceId,
+      micSelected,
+      preferredMicDeviceId,
+      preferredMicSelected,
+      micExplicitlySet
+    }
+    setMicDeviceId(nextDeviceId)
+    setMicSelected(nextLabel)
+    setPreferredMicDeviceId(nextDeviceId)
+    setPreferredMicSelected(nextLabel)
+    setMicExplicitlySet(true)
+    setMicDropdownOpen(false)
+
+    const save = window.kestrel?.saveSettings
+    if (!save) return
+    try {
+      const result = await save({
+        micDeviceId: nextDeviceId,
+        micSelected: nextLabel,
+        preferredMicDeviceId: nextDeviceId,
+        preferredMicSelected: nextLabel,
+        micExplicitlySet: true
+      })
+      applySettings(result?.settings)
+      applyRuntimeState(result?.state)
+    } catch {
+      setMicDeviceId(previous.micDeviceId)
+      setMicSelected(previous.micSelected)
+      setPreferredMicDeviceId(previous.preferredMicDeviceId)
+      setPreferredMicSelected(previous.preferredMicSelected)
+      setMicExplicitlySet(previous.micExplicitlySet)
+    }
+  }
+
+  const selectedMicrophoneDisplay = useMemo(() => {
+    if (micDeviceId === DEFAULT_MIC_DEVICE_ID) {
+      return DEFAULT_MIC_SELECTED_LABEL
+    }
+    const matched = availableMicrophones.find((mic) => mic.deviceId === micDeviceId)
+    if (matched) {
+      return microphoneToRender(matched).title
+    }
+    return micSelected || DEFAULT_MIC_SELECTED_LABEL
+  }, [micDeviceId, micSelected, availableMicrophones])
+
+  const autoSelectOption = useMemo(
+    () => ({
+      deviceId: DEFAULT_MIC_DEVICE_ID,
+      rendered: microphoneToRender({
+        deviceId: DEFAULT_MIC_DEVICE_ID,
+        label: DEFAULT_MIC_SELECTED_LABEL
+      })
+    }),
+    []
+  )
+
+  const microphoneMenuItems = useMemo(
+    () => [
+      autoSelectOption,
+      ...availableMicrophones.map((mic) => ({
+        deviceId: mic.deviceId,
+        rendered: microphoneToRender(mic)
+      }))
+    ],
+    [autoSelectOption, availableMicrophones]
+  )
 
   const iconColor = isDarkMode ? 'text-gray-300' : 'text-gray-600'
   const titleColor = isDarkMode ? 'text-gray-100' : 'text-gray-900'
@@ -597,7 +755,7 @@ export function GeneralSettingsTab({
               doubleTapEnabled={dictationDoubleTapEnabled}
               doubleTapToggleLabel="Hands-Free Dictation: Double tap"
               onDoubleTapChange={(enabled) => {
-                void handleDoubleTapToggle('dictationDoubleTapEnabled', enabled)
+                void handleBooleanSettingToggle('dictationDoubleTapEnabled', enabled)
               }}
               pressOnceLabel="Press once"
               changeLabel="Change"
