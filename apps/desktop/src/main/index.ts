@@ -702,6 +702,13 @@ function applyAccountScope(accountId: string | null): void {
   if (composioIntegration) {
     void composioIntegration.switchAccount()
   }
+  if (schedulingRuntimeBuilt) {
+    if (!accountId) {
+      stopSchedulingOnLogout()
+    } else {
+      void initializeSchedulingForCurrentUser()
+    }
+  }
 }
 
 function effectiveAsrMode(): AsrMode {
@@ -718,6 +725,13 @@ function showMainWindow(): void {
   win.show()
   win.focus()
   broadcastState()
+}
+
+function openMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createMainWindow()
+  }
+  showMainWindow()
 }
 
 const tabNavigator = new TabNavigationCoordinator<BrowserWindow>({
@@ -741,7 +755,7 @@ function updateTray(): void {
   tray.setToolTip(`VoiceDesk — ${label}: hold to talk or circle`)
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Open VoiceDesk', click: showMainWindow },
+      { label: 'Open VoiceDesk', click: openMainWindow },
       { type: 'separator' },
       {
         label: 'Quit VoiceDesk',
@@ -754,7 +768,8 @@ function updateTray(): void {
   )
 }
 
-function createMainWindow(): BrowserWindow {
+function createMainWindow(options: { startHidden?: boolean } = {}): BrowserWindow {
+  const startHidden = options.startHidden === true
   const win = new BrowserWindow({
     width: 1080,
     height: 710,
