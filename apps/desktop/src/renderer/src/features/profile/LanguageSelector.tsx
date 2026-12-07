@@ -232,7 +232,7 @@ export function LanguageSelector({
                   onChange={(event) => setSearchQuery(event.target.value)}
                   className={`w-full pl-9 pr-3 py-2 text-xs rounded-lg outline-none transition-colors ${
                     isDarkMode
-                      ? 'bg-[var(--dark-modal-elevated)] text-gray-100 placeholder-gray-500 focus:bg-[#222327] border border-[var(--dark-modal-control-border)] focus:border-[var(--dark-modal-control-hover-border)]'
+                      ? 'bg-[var(--dark-modal-elevated)] text-gray-100 placeholder-gray-500 focus:bg-[var(--vowen-chip)] border border-[var(--dark-modal-control-border)] focus:border-[var(--dark-modal-control-hover-border)]'
                       : 'bg-gray-50 text-gray-900 placeholder-gray-400 focus:bg-gray-100 border border-gray-200'
                   }`}
                 />
