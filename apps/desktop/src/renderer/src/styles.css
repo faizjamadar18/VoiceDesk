@@ -4374,7 +4374,7 @@ html:not(.dark) .agent-md-strong,
   left: 0;
   width: 100%;
   min-width: 200px;
-  background: #1e1f23;
+  background: var(--vowen-card);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 14px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05);
