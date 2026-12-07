@@ -188,6 +188,36 @@ export class SidebarWindow {
     )
   }
 
+  setKeyboardFocusable(focusable: boolean): void {
+    if (this.disposed || this.win.isDestroyed()) return
+    if (focusable) {
+      if (typeof this.win.setFocusable === 'function') {
+        this.win.setFocusable(true)
+      }
+      if (typeof this.win.setSkipTaskbar === 'function') {
+        this.win.setSkipTaskbar(true)
+      }
+      if (typeof this.win.focus === 'function') {
+        this.win.focus()
+      }
+      if (typeof this.win.setSkipTaskbar === 'function') {
+        this.win.setSkipTaskbar(true)
+      }
+      return
+    }
+
+    if (typeof this.win.isFocused === 'function' && this.win.isFocused()) {
+      this.win.blur()
+    }
+    if (process.platform !== 'win32' && typeof this.win.setFocusable === 'function') {
+      this.win.setFocusable(false)
+    }
+    if (typeof this.win.setSkipTaskbar === 'function') {
+      this.win.setSkipTaskbar(true)
+    }
+    this.syncPointer()
+  }
+
   setIgnoreMouseEvents(ignore: boolean, options?: { forward?: boolean }): void {
     if (this.disposed || this.win.isDestroyed()) return
     if (process.platform === 'win32') {
@@ -217,7 +247,7 @@ export class SidebarWindow {
     const cursor = screen.getCursorScreenPoint()
     const localX = cursor.x - content.x
     const localY = cursor.y - content.y
-    const atLeftEdge = localX <= 1 && localY >= 0 && localY <= content.height
+    const atLeftEdge = localX >= 0 && localX <= 1 && localY >= 0 && localY <= content.height
     const insideInteractiveRegion =
       this.interactiveRegion !== null &&
       pointInInteractiveRegion(cursor, content, this.interactiveRegion)
