@@ -36,6 +36,12 @@ interface BoundingBox {
   maxY: number
 }
 
+interface StoredGestureStroke {
+  pts: GesturePoint[]
+  closed: boolean
+  capturedAtMs: number
+}
+
 const canvasElement = document.getElementById('overlay-canvas')
 if (!(canvasElement instanceof HTMLCanvasElement)) {
   throw new Error('Overlay canvas was not found.')
@@ -50,7 +56,11 @@ const context: CanvasRenderingContext2D = canvasContext
 const tagElement = document.getElementById('tag')
 const tagLabel = document.getElementById('tag-label')
 
-let recordedPoints: ScreenOverlayPoint[] = []
+const gestureRecognizer = new GestureRecognizer({ gesturesEnabled: false })
+const gestureStrokes = new Map<number, StoredGestureStroke>()
+
+let strokes: GesturePoint[][] = []
+let currentStroke: GesturePoint[] | null = null
 let trailPoints: TrailPoint[] = []
 let frameWidth = 1
 let frameHeight = 1
