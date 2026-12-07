@@ -951,6 +951,160 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
     }
   })
 
+  it('paints the hidden resting notch on the first frame from the synchronous settings snapshot', async () => {
+    const win = globalThis.window as unknown as { innerWidth: number }
+    const prevInnerWidth = win.innerWidth
+    win.innerWidth = 720
+    try {
+      const { api } = installFakeKestrelApi()
+      api.getSettingsSync.mockReturnValue({
+        hotkey: 'Control+Space',
+        onboardingCompleted: true,
+        hideTopNotch: true
+      })
+      // The async reply never lands; the first frame must already use the snapshot.
+      api.getSettings.mockReturnValue(new Promise(() => {}))
+
+      const { default: Notch } = await import('./Notch')
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      const veil = findNode(
+        container,
+        (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.clipPath !== undefined
+      )
+      expect((getProps(veil!)?.style as Record<string, unknown>)?.background).toBe(
+        'transparent'
+      )
+      expect(api.setNotchRegion).toHaveBeenLastCalledWith({
+        left: 272,
+        top: 0,
+        width: 176,
+        height: 4
+      })
+    } finally {
+      win.innerWidth = prevInnerWidth
+    }
+  })
+
+  it('ignores a stale getSettings reply that resolves after a live hideTopNotch broadcast', async () => {
+    const win = globalThis.window as unknown as { innerWidth: number }
+    const prevInnerWidth = win.innerWidth
+    win.innerWidth = 720
+    try {
+      const { api, callbacks } = installFakeKestrelApi()
+      let resolveSettings: ((settings: Record<string, unknown>) => void) | undefined
+      api.getSettings.mockReturnValueOnce(
+        new Promise<Record<string, unknown>>((resolve) => {
+          resolveSettings = resolve
+        }) as unknown as Promise<{ hotkey: string }>
+      )
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      // Live broadcast hides the notch before the mount hydration resolves.
+      await act(async () => {
+        callbacks.onSettingsChanged?.({ onboardingCompleted: true, hideTopNotch: true })
+        await flushMicrotasks()
+      })
+      const hiddenVeil = findNode(
+        container,
+        (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.clipPath !== undefined
+      )
+      expect((getProps(hiddenVeil!)?.style as Record<string, unknown>)?.background).toBe(
+        'transparent'
+      )
+      expect(api.setNotchRegion).toHaveBeenLastCalledWith({
+        left: 272,
+        top: 0,
+        width: 176,
+        height: 4
+      })
+
+      // The late, older hydration must not unhide the notch.
+      await act(async () => {
+        resolveSettings?.({ hotkey: 'Control+Space', onboardingCompleted: true, hideTopNotch: false })
+        await flushMicrotasks()
+      })
+      const veilAfterStaleHydration = findNode(
+        container,
+        (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.clipPath !== undefined
+      )
+      expect((getProps(veilAfterStaleHydration!)?.style as Record<string, unknown>)?.background).toBe(
+        'transparent'
+      )
+      expect(api.setNotchRegion).toHaveBeenLastCalledWith({
+        left: 272,
+        top: 0,
+        width: 176,
+        height: 4
+      })
+    } finally {
+      win.innerWidth = prevInnerWidth
+    }
+  })
+
+  it('keeps a live unhide after a stale getSettings reply that still has hideTopNotch true', async () => {
+    const win = globalThis.window as unknown as { innerWidth: number }
+    const prevInnerWidth = win.innerWidth
+    win.innerWidth = 720
+    try {
+      const { api, callbacks } = installFakeKestrelApi()
+      let resolveSettings: ((settings: Record<string, unknown>) => void) | undefined
+      api.getSettings.mockReturnValueOnce(
+        new Promise<Record<string, unknown>>((resolve) => {
+          resolveSettings = resolve
+        }) as unknown as Promise<{ hotkey: string }>
+      )
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      // Start hidden, then a live broadcast unhides it.
+      await act(async () => {
+        callbacks.onSettingsChanged?.({ onboardingCompleted: true, hideTopNotch: true })
+        await flushMicrotasks()
+      })
+      await act(async () => {
+        callbacks.onSettingsChanged?.({ hideTopNotch: false })
+        await flushMicrotasks()
+      })
+      const visibleVeil = findNode(
+        container,
+        (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.clipPath !== undefined
+      )
+      expect((getProps(visibleVeil!)?.style as Record<string, unknown>)?.background).toBe('#000')
+
+      // The late, older hydration still says hidden; it must not hide the notch again.
+      await act(async () => {
+        resolveSettings?.({ hotkey: 'Control+Space', onboardingCompleted: true, hideTopNotch: true })
+        await flushMicrotasks()
+      })
+      const veilAfterStaleHydration = findNode(
+        container,
+        (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.clipPath !== undefined
+      )
+      expect((getProps(veilAfterStaleHydration!)?.style as Record<string, unknown>)?.background).toBe(
+        '#000'
+      )
+      expect(api.setNotchRegion).toHaveBeenLastCalledWith({
+        left: 272,
+        top: 0,
+        width: 176,
+        height: 4
+      })
+    } finally {
+      win.innerWidth = prevInnerWidth
+    }
+  })
+
   it('renders ScheduleCard for schedule payload card with groups, timeline dots, repeat, footnote, and bottom hint', async () => {
     const { callbacks } = installFakeKestrelApi()
 
