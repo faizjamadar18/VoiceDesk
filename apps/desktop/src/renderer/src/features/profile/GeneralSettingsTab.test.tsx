@@ -367,6 +367,7 @@ describe('GeneralSettingsTab multi-shortcut wiring', () => {
   let root: Root | null = null
   let settingsChangedCb: ((settings: KestrelSettings) => void) | null = null
   let stateChangedCb: ((state: KestrelRuntimeState) => void) | null = null
+  let forceAudioDeviceReloadCb: (() => void) | null = null
   let setShortcutCaptureSpy: ReturnType<typeof vi.fn<(enabled: boolean) => void>>
   let getStateSpy: ReturnType<typeof vi.fn<() => Promise<KestrelRuntimeState>>>
   let saveSettingsSpy: ReturnType<
