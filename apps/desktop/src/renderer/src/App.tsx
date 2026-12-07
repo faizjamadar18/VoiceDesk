@@ -701,11 +701,13 @@ export function DashboardApp(): JSX.Element {
                   </div>
                 )}
 
-                {activeTab === 'history' && (
-                  <HistoryPage
-                    records={historyRecords}
-                    onDeleteRecord={handleDeleteHistoryRecord}
-                  />
+                {activeTab === 'dashboard' && dashboardView === 'history' && (
+                  <div className="dashboard-history-view @container w-full min-w-0">
+                    <HistoryPage
+                      records={historyRecords}
+                      onDeleteRecord={handleDeleteHistoryRecord}
+                    />
+                  </div>
                 )}
 
                 {activeTab === 'dictation' && (
