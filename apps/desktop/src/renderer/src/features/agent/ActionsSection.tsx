@@ -1,7 +1,9 @@
 import type { JSX } from 'react'
 import { ZapIcon } from '../../components/dashboard-icons'
+import { useSystemTheme } from '../../context/ThemeContext'
 import { AppleSwitch } from './AppleSwitch'
 import {
+  AlertTriangleIcon,
   AppLaunchIcon,
   ClockIcon,
   MusicIcon,
@@ -9,12 +11,19 @@ import {
   PromptDocumentIcon,
   TextSelectionIcon
 } from './icons'
+import {
+  SCREEN_PERMISSION_NEEDED_MESSAGE,
+  ScreenPermissionNotice
+} from './ScreenPermissionNotice'
 import type { AgentActionGlyph, AgentActionId, AgentActionItem } from './types'
 
 export interface ActionsSectionProps {
   actions: AgentActionItem[]
   onToggleAction: (actionId: AgentActionId, enabled: boolean) => void
   onSelectAction?: (actionId: AgentActionId) => void
+  screenPermissionNeeded?: boolean
+  error?: string | null
+  onOpenScreenRecordingSettings?: () => void
 }
 
 function renderActionGlyph(glyph: AgentActionGlyph): JSX.Element {
