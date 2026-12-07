@@ -1340,9 +1340,11 @@ export default function Notch(): JSX.Element {
       }
       if (state.phase === 'result' && !completionSoundRef.current) {
         completionSoundRef.current = true
-        // VoiceOS plays `manusComplete` only when the agent voice is silent
-        // (bundle 269040). With no spoken answer, the chirp is the cue.
-        playSound('manusComplete')
+        if (!state.skipSound && !state.stagedDraft && !state.stagedPrompt) {
+          // VoiceOS plays `manusComplete` only when the agent voice is silent
+          // and no staged draft/prompt card owns the turn (bundle 269040).
+          playSound('manusComplete')
+        }
       }
       if (state.phase === 'error' && !errorSoundRef.current) {
         errorSoundRef.current = true
@@ -1351,33 +1353,102 @@ export default function Notch(): JSX.Element {
       }
     })
 
-    const offHide = api.onNotchHide(() => {
+    const collapseToRestState = (): void => {
       dismissAnimator.cancel()
       setIsDismissing(false)
       setHandsFree(false)
       setIsEditingText(false)
       setTypedDraft('')
+      hoveredRef.current = false
+      setHovered(false)
       window.kestrel?.setNotchFocusable(false)
       cancelSpeech(() => setIsSpeaking(false))
       setIsSynthesizing(false)
       clearCountdown()
       endSoundGate()
-      setCard(null)
-      setResults(null)
-      setResultsLabel(null)
-      setDecision(null)
-      setRowError(null)
-      setOpeningId(null)
-      setAnsweredPlanIds([])
-      setConfirmationCard(null)
-      respondedPlanIdRef.current = null
+      resetContent()
       setSelectedText([])
+      setPhase('idle')
+    }
+
+    const offHide = api.onNotchHide(collapseToRestState)
+    const offCollapse = api.onNotchCollapse?.(collapseToRestState)
+
+    const offPointer = api.onNotchPointer?.((pointer) => {
+      if (
+        !onboardingCompletedRef.current ||
+        !shouldEnableNotchHoverAffordance({ hideTopNotch: hideTopNotchRef.current }) ||
+        phaseRef.current !== 'idle' ||
+        isEditingTextRef.current ||
+        hasExpandedContentRef.current ||
+        isDismissingRef.current
+      ) {
+        if (hoveredRef.current) {
+          hoveredRef.current = false
+          setHovered(false)
+        }
+        return
+      }
+      const currentSurface = surfaceRef.current
+      if (currentSurface.width <= 0 || currentSurface.height <= 0) return
+
+      const wasHovered = hoveredRef.current
+      const restingHeight = restingHoverValue(
+        currentSurface.height,
+        NOTCH_HOVER_AFFORDANCE_GROW_PX,
+        wasHovered,
+        wasHovered
+      )
+      const restingVisualWidth = restingHoverValue(
+        currentSurface.width,
+        NOTCH_HOVER_AFFORDANCE_WIDEN_PX,
+        wasHovered,
+        wasHovered
+      )
+      const restingSilhouetteWidth = Math.max(
+        0,
+        restingVisualWidth - NOTCH_COMPACT_CORNER_RADIUS_PX * 2
+      )
+      const restingSilhouette = getNotchSilhouetteGeometry(
+        restingSilhouetteWidth,
+        restingHeight
+      )
+      const region = computeNotchRegion(
+        { width: restingSilhouette.visualWidth, height: restingHeight },
+        window.innerWidth
+      )
+      if (!region) {
+        hoveredRef.current = false
+        setHovered(false)
+        return
+      }
+      const nextHovered = isPointOverHoverSurfaceWithHysteresis(
+        {
+          left: region.left,
+          top: region.top,
+          right: region.left + region.width,
+          bottom: region.top + region.height
+        },
+        pointer.x,
+        pointer.y,
+        {
+          horizontalInset: restingSilhouette.radiusX,
+          bottomPad: NOTCH_IDLE_HOVER_TARGET_PADDING_PX,
+          wasHovered,
+          exitPadding: NOTCH_IDLE_HOVER_EXIT_PADDING_PX
+        }
+      )
+      if (nextHovered !== wasHovered) {
+        hoveredRef.current = nextHovered
+        setHovered(nextHovered)
+      }
     })
 
     const offFocusInput = api.onNotchFocusInput?.(() => {
       dismissAnimator.cancel()
       setIsDismissing(false)
       setHandsFree(false)
+      stagedKeyboardFocusRef.current = false
       teardown(false, { skipSound: true })
       setPhase('result')
       setTranscript('')
@@ -1396,6 +1467,7 @@ export default function Notch(): JSX.Element {
     })
 
     const offDismiss = api.onNotchDismiss(() => {
+      stagedKeyboardFocusRef.current = false
       setIsEditingText(false)
       setTypedDraft('')
       window.kestrel?.setNotchFocusable(false)
@@ -1404,6 +1476,7 @@ export default function Notch(): JSX.Element {
 
     const offRestore = api?.onNotchRestoreHistory?.((payload) => {
       dismissAnimator.cancel()
+      stagedKeyboardFocusRef.current = false
       window.kestrel?.setNotchFocusable(false)
       stopLocalMedia()
 
@@ -1418,6 +1491,9 @@ export default function Notch(): JSX.Element {
       setResultsLabel(restored.resultsLabel)
       setDecision(restored.decision)
       setCard(restored.card)
+      setGestureShotThumbs(restored.gestureShotThumbs)
+      setStagedDraft(restored.stagedDraft)
+      setStagedPrompt(restored.stagedPrompt)
       setRowError(restored.rowError)
       setOpeningId(restored.openingId)
       setAnsweredPlanIds([])
@@ -1434,14 +1510,33 @@ export default function Notch(): JSX.Element {
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.repeat) return
-      if (isEditingTextRef.current) {
+      if (isEditingTopTextRef.current) {
         event.preventDefault()
         event.stopPropagation()
         cancelEditRef.current?.()
         return
       }
+      if (stagedKeyboardFocusRef.current) {
+        const target = event.target as { tagName?: string; nodeName?: string } | null
+        const tag = (target?.tagName ?? target?.nodeName ?? '').toLowerCase()
+        if (tag === 'textarea') {
+          return
+        }
+        event.preventDefault()
+        event.stopPropagation()
+        stagedKeyboardFocusRef.current = false
+        isEditingTextRef.current = false
+        window.kestrel?.setNotchFocusable?.(false)
+        return
+      }
       event.preventDefault()
       event.stopPropagation()
+      if (stagedPromptRef.current) {
+        window.kestrel?.dismissNotchPrompt?.(stagedPromptRef.current.promptId)
+      }
+      if (stagedDraftRef.current) {
+        window.kestrel?.dismissNotchDraft?.(stagedDraftRef.current.draftId)
+      }
       dismissAnimator.start()
     }
     window.addEventListener('keydown', handleKeyDown, true)
@@ -1461,6 +1556,8 @@ export default function Notch(): JSX.Element {
       offCancel()
       offState()
       offHide()
+      offCollapse?.()
+      offPointer?.()
       offFocusInput?.()
       offTimeLimitWarning?.()
       offAutoEnded?.()
@@ -1475,13 +1572,6 @@ export default function Notch(): JSX.Element {
       if (context) void context.close().catch(() => undefined)
     }
   }, [])
-
-  // Report the rendered surface rectangle so the main process can keep the
-  // window click-through everywhere except the notch itself.
-  useEffect(() => {
-    const region = computeNotchRegion(surface, window.innerWidth)
-    window.kestrel?.setNotchRegion(region)
-  }, [surface])
 
   const startDismissAnimation = (): void => {
     dismissAnimatorRef.current?.start()
