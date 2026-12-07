@@ -4671,7 +4671,7 @@ html:not(.dark) .sidebar,
 .sidebar.sidebar-vibrancy-light,
 html:not(.dark) .sidebar.sidebar-vibrancy-light,
 .light .sidebar.sidebar-vibrancy-light {
-  background: #f5f7fa26;
+  background: var(--vowen-page);
 }
 
 html:not(.dark) .sidebar-wordmark,
