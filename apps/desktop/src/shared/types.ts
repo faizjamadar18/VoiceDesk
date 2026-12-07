@@ -1025,6 +1025,7 @@ export const IPC = {
   summon: 'kestrel:summon',
   summonResult: 'kestrel:summon-result',
   getSettings: 'kestrel:get-settings',
+  getSettingsSync: 'kestrel:get-settings-sync',
   saveSettings: 'kestrel:save-settings',
   settingsChanged: 'kestrel:settings-changed',
   shortcutCapture: 'kestrel:shortcut-capture',
@@ -2350,6 +2351,12 @@ export interface KestrelApi {
   getState: () => Promise<KestrelRuntimeState>
   retryHotkey: () => Promise<KestrelRuntimeState>
   getSettings: () => Promise<KestrelSettings>
+  /**
+   * Synchronous settings snapshot, mirroring VoiceOS's `electron-store-get`
+   * sendSync read. Lets the notch paint `hideTopNotch` correctly on its first
+   * frame instead of waiting for an async IPC reply.
+   */
+  getSettingsSync?: () => KestrelSettings | null
   saveSettings: (settings: Partial<KestrelSettings>) => Promise<SaveSettingsResult>
   /** Suspend push-to-talk triggers while a shortcut is being recorded. */
   setShortcutCapture?: (enabled: boolean) => void
