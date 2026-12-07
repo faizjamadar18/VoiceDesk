@@ -39,6 +39,7 @@ export default defineConfig({
         input: {
           index: resolve('src/renderer/index.html'),
           notch: resolve('src/renderer/notch.html'),
+          notification: resolve('src/renderer/notification.html'),
           overlay: resolve('src/renderer/overlay.html'),
           pill: resolve('src/renderer/pill.html'),
           sidebar: resolve('src/renderer/sidebar.html')
