@@ -2669,6 +2669,10 @@ async function initialize(): Promise<void> {
     join(app.getAppPath(), '.env')
   ])
 
+  // Warm the native selection reader so an Agent capture is not delayed by a
+  // process spawn (VoiceOS starts it alongside its accessibility services).
+  initializeSelectionReader()
+
   initializeDatabase({
     filePath: process.env.KESTREL_DB_PATH ?? join(app.getPath('userData'), 'kestrel.db')
   })
@@ -2958,6 +2962,7 @@ if (!app.requestSingleInstanceLock()) {
     if (mediaDuck?.isActive()) {
       void mediaDuck.restoreIfActive('will-quit')
     }
+    stopSelectionReader()
     mediaDuck = null
     unsubscribeActiveWindowContext?.()
     unsubscribeActiveWindowContext = null
