@@ -252,3 +252,151 @@ describe('Dynamic memory injection in LLM clients', () => {
     expect(systemPrompts[2]).toContain('Agent knowledge:\n## About\n- Computer Scientist')
   })
 })
+
+describe('Groq default model and fallback chain', () => {
+  it('uses qwen/qwen3.8-27b as DEFAULT_GROQ_MODEL and falls back to GPT-OSS models in text mode', async () => {
+    expect(DEFAULT_GROQ_MODEL).toBe('qwen/qwen3.8-27b')
+    expect(GROQ_FALLBACK_MODELS).toEqual(['openai/gpt-oss-120b', 'openai/gpt-oss-20b'])
+    expect(modelChainFor('')).toEqual([
+      'qwen/qwen3.8-27b',
+      'openai/gpt-oss-120b',
+      'openai/gpt-oss-20b'
+    ])
+
+    const attemptedModels: string[] = []
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { model: string }
+      attemptedModels.push(body.model)
+      if (body.model === 'qwen/qwen3.8-27b') {
+        return new Response(
+          JSON.stringify({ error: { message: 'Rate limit exceeded' } }),
+          { status: 429, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'Fallback worked.' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    })
+
+    const client = resilientForConfig(
+      {
+        provider: 'groq',
+        apiKey: 'gsk_test',
+        fetch: fetchMock as unknown as typeof fetch,
+        promptClock: FIXED_CLOCK
+      },
+      { backoff: 0 }
+    )
+    expect(client.models).toEqual([
+      'qwen/qwen3.8-27b',
+      'openai/gpt-oss-120b',
+      'openai/gpt-oss-20b'
+    ])
+
+    const reply = await client.choose('say hello', [])
+    expect(reply.content).toBe('Fallback worked.')
+    expect(attemptedModels).toEqual(['qwen/qwen3.8-27b', 'openai/gpt-oss-120b'])
+  })
+})
+
+describe('Timezone, local time, and active notification context injection', () => {
+  it('includes Timezone and Local time in buildAssistantSystemPrompt and injects activeNotificationContext only when non-empty', () => {
+    const promptUtc = buildAssistantSystemPrompt(FIXED_CLOCK, null, {
+      timezone: 'UTC'
+    })
+    expect(promptUtc).toContain('Timezone: UTC')
+    expect(promptUtc).toContain('Local time:')
+    expect(promptUtc).toContain('UTC')
+    expect(promptUtc).not.toContain('ACTIVE NOTIFICATION CARD:')
+
+    const promptLa = buildAssistantSystemPrompt(FIXED_CLOCK, null, {
+      timezone: 'America/Los_Angeles',
+      activeNotificationContext:
+        'ACTIVE NOTIFICATION CARD: A VoiceOS notification is on the user\'s screen right now, shown just now: Reminder — "Call mom".'
+    })
+    expect(promptLa).toContain('Timezone: America/Los_Angeles')
+    expect(promptLa).toContain('Local time:')
+    expect(promptLa).toContain(
+      'ACTIVE NOTIFICATION CARD: A VoiceOS notification is on the user\'s screen right now, shown just now: Reminder — "Call mom".'
+    )
+
+    const omittedBlank = buildAssistantSystemPrompt(FIXED_CLOCK, null, {
+      timezone: 'UTC',
+      activeNotificationContext: '   '
+    })
+    expect(omittedBlank).toBe(promptUtc)
+  })
+
+  it('dynamically reads getTimezone and getActiveNotificationContext per turn across GroqClient, ProviderLlmClient, and ResilientLlmClient', async () => {
+    const systemPrompts: string[] = []
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as {
+        messages: Array<{ role: string; content: string }>
+      }
+      systemPrompts.push(body.messages.find((m) => m.role === 'system')?.content ?? '')
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'Done.' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    })
+
+    let currentTz = 'America/New_York'
+    let activeCard: string | null =
+      'ACTIVE NOTIFICATION CARD: Reminder — "Standup" is on the user\'s screen right now.'
+
+    const groqClient = new GroqClient('gsk_test', {
+      fetch: fetchMock as unknown as typeof fetch,
+      clock: FIXED_CLOCK,
+      getTimezone: () => currentTz,
+      getActiveNotificationContext: () => activeCard
+    })
+    await groqClient.choose('snooze it', [])
+    expect(systemPrompts[0]).toContain('Timezone: America/New_York')
+    expect(systemPrompts[0]).toContain('ACTIVE NOTIFICATION CARD: Reminder — "Standup"')
+
+    activeCard = null
+    currentTz = 'Europe/London'
+    await groqClient.choose('hello', [])
+    expect(systemPrompts[1]).toContain('Timezone: Europe/London')
+    expect(systemPrompts[1]).not.toContain('ACTIVE NOTIFICATION CARD:')
+
+    // Explicit per-turn activeNotificationContext overrides when provided to choose()
+    await groqClient.choose(
+      'dismiss it',
+      [],
+      [],
+      null,
+      'ACTIVE NOTIFICATION CARD: Reminder — "Per-turn card"'
+    )
+    expect(systemPrompts[2]).toContain('ACTIVE NOTIFICATION CARD: Reminder — "Per-turn card"')
+
+    // ProviderLlmClient + resilientForConfig dynamic forwarding
+    activeCard = 'ACTIVE NOTIFICATION CARD: Reminder — "Pay rent"'
+    const providerClient = new ProviderLlmClient(
+      { provider: 'openai', apiKey: 'sk-test', model: 'gpt-5.4-nano' },
+      {
+        fetch: fetchMock as unknown as typeof fetch,
+        clock: FIXED_CLOCK,
+        getTimezone: () => 'Asia/Tokyo',
+        getActiveNotificationContext: () => activeCard
+      }
+    )
+    await providerClient.choose('dismiss it', [])
+    expect(systemPrompts[3]).toContain('Timezone: Asia/Tokyo')
+    expect(systemPrompts[3]).toContain('ACTIVE NOTIFICATION CARD: Reminder — "Pay rent"')
+
+    const resilientClient = resilientForConfig({
+      provider: 'groq',
+      apiKey: 'gsk_test',
+      fetch: fetchMock as unknown as typeof fetch,
+      promptClock: FIXED_CLOCK,
+      getTimezone: () => currentTz,
+      getActiveNotificationContext: () => activeCard
+    })
+    activeCard = null
+    await resilientClient.choose('next turn', [])
+    expect(systemPrompts[4]).toContain('Timezone: Europe/London')
+    expect(systemPrompts[4]).not.toContain('ACTIVE NOTIFICATION CARD:')
+  })
+})
