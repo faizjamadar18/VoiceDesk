@@ -258,8 +258,31 @@ let unregisterSpeechIpc: (() => void) | null = null
 let unregisterLanguageModelIpc: (() => void) | null = null
 let unregisterSpeechStatusSync: (() => void) | null = null
 let unregisterLanguageModelSync: (() => void) | null = null
+let schedulingStore: SchedulingStore | null = null
+let schedulingEngine: SchedulingEngine | null = null
+let notificationWindow: SchedulingNotificationWindow | null = null
+let notificationPresenter: NotificationPresenter | null = null
+let schedulingRuntimeBuilt = false
+let schedulingInitialized = false
+let activeSchedulingUserId: string | null = null
+let schedulingLifecycleGeneration = 0
+let schedulingRecoveryPromise: Promise<void> | null = null
+let powerMonitorListenersRegistered = false
 
 const PROTOCOL_SCHEME = 'voicedesk'
+
+function loginItemContext(): LoginItemContext {
+  return {
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    execPath: process.execPath,
+    entryArg: !app.isPackaged
+      ? process.argv.length >= 2
+        ? process.argv[1]
+        : app.getAppPath()
+      : undefined
+  }
+}
 
 function apiBaseUrl(): string {
   return (process.env.KESTREL_API_URL?.trim() || DEFAULT_API_URL).replace(/\/+$/, '')
@@ -329,9 +352,13 @@ function sendToMain(channel: string, payload?: unknown): void {
 }
 
 function liveBrowserWindows(): BrowserWindow[] {
-  return [mainWindow, sidebarWindow?.window ?? null, notchWindow].filter(
-    (win): win is BrowserWindow => win !== null && !win.isDestroyed()
-  )
+  return [
+    mainWindow,
+    sidebarWindow?.window ?? null,
+    notchWindow,
+    pillController?.getWindow() ?? pillPresenter?.getWindow() ?? null,
+    notificationWindow?.getWindow() ?? null
+  ].filter((win): win is BrowserWindow => win !== null && !win.isDestroyed())
 }
 
 function runtimeState(): KestrelRuntimeState {
@@ -353,6 +380,7 @@ function runtimeState(): KestrelRuntimeState {
     lastTriggeredAt,
     windowFocused: mainWindow?.isFocused() ?? false,
     appVersion: app.getVersion(),
+    platform: process.platform,
     hookRunning: unifiedKeyHook !== null,
     hookError,
     settings,
@@ -402,18 +430,271 @@ function currentUserId(): string | null {
   return state && state.status === 'authenticated' ? state.user.id : null
 }
 
+function schedulingToolDeps(): SchedulingToolRuntimeDeps {
+  if (!schedulingStore) {
+    throw new Error('Scheduling store is not initialized.')
+  }
+  return {
+    store: schedulingStore,
+    getCurrentUserId: currentUserId,
+    isRemindersEnabled: () => settings.remindersEnabled !== false,
+    getTimezone: currentTimezone,
+    requestSweep: (reason) => schedulingEngine?.requestSweep(reason),
+    getVisibleNotification: () => notificationPresenter?.getAgentVisibleNotification() ?? null,
+    noteNotificationResolved: (notificationId) => {
+      notificationPresenter?.noteAgentResolved(notificationId)
+    }
+  }
+}
+
+function broadcastSchedulingUpdated(): void {
+  try {
+    broadcastToWindows(liveBrowserWindows(), IPC.schedulingNotificationsUpdated)
+  } catch (err) {
+    console.warn('[Scheduling] Failed to broadcast update:', err)
+  }
+}
+
+function onPowerResume(): void {
+  schedulingEngine?.requestSweep('system resumed')
+}
+
+function onUnlockScreen(): void {
+  attentionArbiter.setSignal('screenLocked', false)
+  schedulingEngine?.requestSweep('screen unlocked')
+}
+
+function onLockScreen(): void {
+  attentionArbiter.setSignal('screenLocked', true)
+}
+
+function buildSchedulingRuntime(): void {
+  if (schedulingRuntimeBuilt || !schedulingStore) return
+  schedulingRuntimeBuilt = true
+
+  const store = schedulingStore
+  const winManager = new SchedulingNotificationWindow({
+    onSurfaceUnavailable: () => presenter.handleSurfaceUnavailable()
+  })
+  const speechDeps = {
+    synthesizer: speechSynthesizer,
+    getSettings: () => settings
+  }
+
+  const presenter = new NotificationPresenter({
+    store,
+    arbiter: attentionArbiter,
+    now: () => Date.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (handle) => clearTimeout(handle),
+    showCard: (payload) => winManager.show(payload),
+    hideCard: (options) => winManager.hide(options),
+    prepareSpeech: (text) => prepareNotificationSpeech(text, speechDeps),
+    playPreparedSpeech: (notificationId, clip) => {
+      winManager.sendSpeech({
+        notificationId,
+        audioBase64: clip.audioBase64,
+        mimeType: clip.mimeType
+      })
+      return { stop: () => winManager.stopSpeech() }
+    },
+    speak: async (notificationId, text) => {
+      const clip = await prepareNotificationSpeech(text, speechDeps)
+      if (!clip) return null
+      winManager.sendSpeech({
+        notificationId,
+        audioBase64: clip.audioBase64,
+        mimeType: clip.mimeType
+      })
+      return { stop: () => winManager.stopSpeech() }
+    },
+    openUrl: (url) => openReminderUrl(url, (target) => shell.openExternal(target)),
+    snoozeReminder: (notification, minutes) => {
+      createSnoozeReminder(notification, minutes, {
+        db: store,
+        getTimezone: currentTimezone,
+        requestSweep: (reason) => schedulingEngine?.requestSweep(reason)
+      })
+    },
+    broadcastUpdated: broadcastSchedulingUpdated,
+    publishBacklog: (waiting) => winManager.updateBacklog(waiting),
+    resizeCard: (height, context) => winManager.resizeCard(height, context)
+  })
+
+  const reminderHandler = createReminderHandler({
+    db: store,
+    enqueueNotification: (input) => presenter.enqueue(input),
+    getTimezone: currentTimezone
+  })
+
+  const engine = createSchedulingEngine(store, {
+    reminder: reminderHandler
+  })
+
+  notificationWindow = winManager
+  notificationPresenter = presenter
+  schedulingEngine = engine
+
+  attentionArbiter.registerBusyCheck(
+    'agent-notch',
+    () =>
+      Boolean(notchController?.isVisible() || notchController?.isBusy()) ||
+      Boolean(notchWindow && !notchWindow.isDestroyed() && notchWindow.isFocused())
+  )
+
+  if (!powerMonitorListenersRegistered) {
+    powerMonitorListenersRegistered = true
+    powerMonitor.on('resume', onPowerResume)
+    powerMonitor.on('unlock-screen', onUnlockScreen)
+    powerMonitor.on('lock-screen', onLockScreen)
+  }
+}
+
+async function initializeSchedulingForCurrentUser(): Promise<void> {
+  buildSchedulingRuntime()
+  const userId = currentUserId()
+  if (!userId || !schedulingStore || !schedulingEngine || !notificationPresenter) {
+    console.log('[Scheduling] No signed-in user; scheduler idle')
+    return
+  }
+  if (schedulingStore.isUserSchedulingTombstoned(userId)) {
+    console.log('[Scheduling] User is being deleted; scheduler remains stopped')
+    return
+  }
+  if (schedulingInitialized && activeSchedulingUserId === userId) return
+  if (schedulingInitialized && activeSchedulingUserId !== userId) {
+    stopSchedulingOnLogout()
+  }
+
+  const generation = ++schedulingLifecycleGeneration
+  schedulingInitialized = true
+  activeSchedulingUserId = userId
+  notificationWindow?.ensureWindow()
+  notificationPresenter.setUser(userId)
+
+  const recovery = Promise.resolve().then(() => {
+    schedulingStore?.recoverInterruptedFires(Date.now(), userId)
+  })
+  schedulingRecoveryPromise = recovery
+  try {
+    await recovery
+  } catch (err) {
+    console.error('[Scheduling] Startup recovery failed:', err)
+  } finally {
+    if (schedulingRecoveryPromise === recovery) {
+      schedulingRecoveryPromise = null
+    }
+  }
+
+  if (
+    generation !== schedulingLifecycleGeneration ||
+    !schedulingInitialized ||
+    activeSchedulingUserId !== userId ||
+    schedulingStore.isUserSchedulingTombstoned(userId) ||
+    currentUserId() !== userId
+  ) {
+    console.log('[Scheduling] Startup cancelled by logout/account deletion')
+    return
+  }
+
+  schedulingEngine.start(userId)
+  schedulingEngine.requestSweep('startup catch-up')
+  console.log(`[Scheduling] Started for user ${userId}`)
+}
+
+function stopSchedulingOnLogout(): void {
+  schedulingLifecycleGeneration++
+  schedulingInitialized = false
+  activeSchedulingUserId = null
+  schedulingEngine?.stop()
+  notificationPresenter?.setUser(null)
+  console.log('[Scheduling] Stopped (logout)')
+}
+
+async function stopSchedulingForDataDeletion(): Promise<void> {
+  schedulingLifecycleGeneration++
+  schedulingInitialized = false
+  activeSchedulingUserId = null
+  notificationPresenter?.setUser(null)
+  const pendingRecovery = schedulingRecoveryPromise
+  await Promise.all([
+    schedulingEngine?.stopAndDrain(),
+    pendingRecovery?.catch((err) => {
+      console.error('[Scheduling] Recovery failed while draining:', err)
+    })
+  ])
+  console.log('[Scheduling] Stopped and drained for account deletion')
+}
+
+function shutdownScheduling(): void {
+  schedulingLifecycleGeneration++
+  schedulingInitialized = false
+  activeSchedulingUserId = null
+  schedulingRuntimeBuilt = false
+  if (powerMonitorListenersRegistered) {
+    powerMonitorListenersRegistered = false
+    powerMonitor.off('resume', onPowerResume)
+    powerMonitor.off('unlock-screen', onUnlockScreen)
+    powerMonitor.off('lock-screen', onLockScreen)
+  }
+  attentionArbiter.unregisterBusyCheck('agent-notch')
+  schedulingEngine?.stop()
+  schedulingEngine = null
+  notificationPresenter?.dispose()
+  notificationPresenter = null
+  notificationWindow?.dispose()
+  notificationWindow = null
+  schedulingStore = null
+}
+
 /**
  * Point every per-account store at the signed-in account (or at no account
  * when signed out), then broadcast the resulting device + account view.
  * Signing out never deletes stored account data.
  */
+function ensureNativePasteService(): NativePasteService {
+  if (!nativePasteService) {
+    nativePasteService = new NativePasteService()
+  }
+  return nativePasteService
+}
+
+function currentNativeActionToggles(): NativeActionToggles {
+  const raw = settingsStore ? settingsStore.load().nativeActionToggles : settings.nativeActionToggles
+  return normalizeNativeActionToggles(raw)
+}
+
+function isOwnWindowInfo(info: WindowInfo | null | undefined): boolean {
+  if (!info) return true
+  if (typeof info.processId === 'number' && info.processId === process.pid) return true
+  const appName = info.appName?.trim().toLowerCase() ?? ''
+  const procName = info.processName?.trim().toLowerCase() ?? ''
+  return (
+    appName === 'voicedesk' ||
+    appName === 'kestrel' ||
+    procName === 'voicedesk.exe' ||
+    procName === 'kestrel.exe'
+  )
+}
+
 function applyAccountScope(accountId: string | null): void {
   settingsStore?.setAccountId(accountId)
   providerKeyStore?.setAccountId(accountId)
   composioKeyStore?.setAccountId(accountId)
 
+  latestTargetEditable = null
+  notchController?.clearStagedState()
+  const activePromptInsert = promptInsertService ?? assistantService?.getPromptInsertService()
+  activePromptInsert?.clearStagedDraft()
+  activePromptInsert?.clearStagedPrompt()
+  activePromptInsert?.clearPromptTurnShots()
+
   settings = settingsStore ? settingsStore.load() : { ...DEFAULT_SETTINGS }
   syncShortcutEngineConfig()
+  notchController?.setRestingEnabled(Boolean(settings.onboardingCompleted))
+  if (!notchController) {
+    notchPresenter?.setRestingEnabled(Boolean(settings.onboardingCompleted))
+  }
   syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
   broadcastSettings()
   broadcastSystemTheme()
