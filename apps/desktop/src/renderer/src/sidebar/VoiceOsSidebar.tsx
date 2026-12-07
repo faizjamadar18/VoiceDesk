@@ -425,11 +425,105 @@ export function VoiceOsSidebar(): JSX.Element {
 
   // Popover placement
   const sliverCenterY = panelTopPx + collapsedTopPx + collapsedHeightPx / 2
-  const popoverTop = Math.max(8, Math.min(viewportHeight - 68 - 8, sliverCenterY - 34))
+  const popoverBounds = useMemo(
+    () =>
+      popoverView
+        ? sliverPopoverBounds(popoverView, sliverCenterY, viewportHeight, noticeHeight)
+        : null,
+    [popoverView, sliverCenterY, viewportHeight, noticeHeight]
+  )
+
+  const saveVisibility = useCallback(
+    (patch: { hideSideNotchWhenMinimized: boolean; sideNotchHiddenUntil: number }) => {
+      setHideSideNotchWhenMinimized(patch.hideSideNotchWhenMinimized)
+      setSideNotchHiddenUntil(patch.sideNotchHiddenUntil)
+      void Promise.resolve(window.kestrel?.saveSettings?.(patch))
+        .then((result) => {
+          if (result && typeof result === 'object' && 'settings' in result && result.settings) {
+            applySettings(result.settings)
+          }
+        })
+        .catch(() => {
+          // ignore persistence errors
+        })
+    },
+    [applySettings]
+  )
+
+  const hideSliver = useCallback(
+    (duration: HideDuration) => {
+      keyboardMenuAnchorRef.current = null
+      visibilityBeforeHideRef.current = {
+        hideSideNotchWhenMinimized,
+        sideNotchHiddenUntil
+      }
+      if (duration === 'always') {
+        saveVisibility({ hideSideNotchWhenMinimized: true, sideNotchHiddenUntil: 0 })
+      } else {
+        const deltaMs = duration === '10m' ? HIDE_10M_MS : HIDE_1H_MS
+        saveVisibility({
+          hideSideNotchWhenMinimized: false,
+          sideNotchHiddenUntil: Date.now() + deltaMs
+        })
+      }
+      setIsCollapsedHovered(false)
+      setIsLeftEdgeHovered(false)
+      showSliverNotice(
+        duration === 'always'
+          ? 'Side notch hidden.'
+          : duration === '10m'
+            ? 'Hidden for 10 minutes.'
+            : 'Hidden for 1 hour.'
+      )
+    },
+    [hideSideNotchWhenMinimized, sideNotchHiddenUntil, saveVisibility, showSliverNotice]
+  )
+
+  const undoSliverHide = useCallback(() => {
+    const previous = visibilityBeforeHideRef.current
+    if (!previous) return
+    visibilityBeforeHideRef.current = null
+    saveVisibility(previous)
+    dismissSliverPopover()
+  }, [saveVisibility, dismissSliverPopover])
+
+  const openMenuFromKeyboard = useCallback(() => {
+    if (!canShowSliver || isDragging) return
+    keyboardMenuAnchorRef.current = lastPointerRef.current ?? { x: -1, y: -1 }
+    openSliverMenu()
+  }, [canShowSliver, isDragging, openSliverMenu])
+
+  // Manage keyboard focusability for sliver menu / notice popover
+  const popoverKind = popoverView?.kind ?? null
+  const popoverNeedsFocus = popoverKind === 'menu' || popoverKind === 'notice'
+  useEffect(() => {
+    if (isExpanded) {
+      wasPopoverFocusableRef.current = false
+      return
+    }
+    if (!popoverNeedsFocus && !wasPopoverFocusableRef.current) {
+      return
+    }
+    wasPopoverFocusableRef.current = popoverNeedsFocus
+    let cancelled = false
+    void Promise.resolve(window.kestrel?.setSidebarFocusable?.(popoverNeedsFocus))
+      .then(() => {
+        if (popoverNeedsFocus && !cancelled) {
+          popoverHostRef.current?.querySelector?.('button')?.focus?.()
+        }
+      })
+      .catch(() => {
+        // ignore focus errors
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isExpanded, popoverKind, popoverNeedsFocus])
 
   // Mouse interactivity reconciliation
   const reconcilePointer = useCallback(
     (x: number, y: number, atLeftEdgeOverride?: boolean) => {
+      lastPointerRef.current = { x, y }
       if (dragPointerRef.current) return
       if (isExpanded) {
         return
@@ -437,29 +531,52 @@ export function VoiceOsSidebar(): JSX.Element {
 
       const sliverY = panelTopPx + collapsedTopPx
       const sliverInteractiveWidth = collapsedWidthPx + 4
-      const atEdge = atLeftEdgeOverride ?? isLeftEdgeHovered
+      const atEdge =
+        canShowSliver &&
+        (atLeftEdgeOverride ??
+          (isLeftEdgeHovered || (x >= 0 && x <= 1 && y >= 0 && y < viewportHeight)))
       const overSliver =
+        canShowSliver &&
         (isSliverVisible || atEdge) &&
         isPointInSliver(x, y, sliverInteractiveWidth, collapsedHeightPx, sliverY)
       const overPopover =
-        showPopover &&
-        x >= SLIVER_POPOVER_LEFT &&
-        x <= SLIVER_POPOVER_LEFT + 220 &&
-        y >= popoverTop &&
-        y <= popoverTop + 68
+        popoverBounds !== null &&
+        (isSliverVisible || x >= popoverBounds.left) &&
+        isPointInSliver(
+          x,
+          y,
+          popoverBounds.left + popoverBounds.width,
+          popoverBounds.height,
+          popoverBounds.top
+        )
+      const inside = overSliver || overPopover
 
-      setIsCollapsedHovered(overSliver || overPopover)
+      setIsCollapsedHovered(canShowSliver && inside)
+
+      const kbAnchor = keyboardMenuAnchorRef.current
+      if (kbAnchor && popoverView?.kind === 'menu') {
+        const pointerMoved = kbAnchor.x !== x || kbAnchor.y !== y
+        if (!pointerMoved && !inside) {
+          return
+        }
+        keyboardMenuAnchorRef.current = null
+      }
+
+      trackSliverPointer(inside)
     },
     [
       isExpanded,
+      canShowSliver,
       isSliverVisible,
       isLeftEdgeHovered,
+      viewportHeight,
       panelTopPx,
       collapsedTopPx,
       collapsedWidthPx,
       collapsedHeightPx,
-      showPopover,
-      popoverTop
+      popoverBounds,
+      popoverView?.kind,
+      trackSliverPointer
     ]
   )
 
@@ -467,7 +584,12 @@ export function VoiceOsSidebar(): JSX.Element {
   useEffect(() => {
     if (!window.kestrel?.onSidebarPointer) return undefined
     const unsubscribe = window.kestrel.onSidebarPointer((payload) => {
-      const atEdge = Boolean(payload.atLeftEdge || payload.x <= 1)
+      const atEdge =
+        canShowSliver &&
+        Boolean(
+          payload.atLeftEdge ||
+            (payload.x >= 0 && payload.x <= 1 && payload.y >= 0 && payload.y < viewportHeight)
+        )
       setIsLeftEdgeHovered(atEdge)
 
       if (!isExpanded) {
@@ -477,33 +599,7 @@ export function VoiceOsSidebar(): JSX.Element {
     return () => {
       unsubscribe()
     }
-  }, [isExpanded, reconcilePointer])
-
-  // Show popover after 800ms of hovering the sliver
-  useEffect(() => {
-    if (isCollapsedHovered && isSliverVisible && !isExpanded && !isDragging) {
-      if (popoverTimerRef.current) {
-        clearTimeout(popoverTimerRef.current)
-      }
-      popoverTimerRef.current = setTimeout(() => {
-        setShowPopover(true)
-        popoverTimerRef.current = null
-      }, 800)
-    } else {
-      if (popoverTimerRef.current) {
-        clearTimeout(popoverTimerRef.current)
-        popoverTimerRef.current = null
-      }
-      setShowPopover(false)
-    }
-
-    return () => {
-      if (popoverTimerRef.current) {
-        clearTimeout(popoverTimerRef.current)
-        popoverTimerRef.current = null
-      }
-    }
-  }, [isCollapsedHovered, isSliverVisible, isExpanded, isDragging])
+  }, [canShowSliver, viewportHeight, isExpanded, reconcilePointer])
 
   // Report interactive region to main process for pointer synchronization & passthrough
   useEffect(() => {
