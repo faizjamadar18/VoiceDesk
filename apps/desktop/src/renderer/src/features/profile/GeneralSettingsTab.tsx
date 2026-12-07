@@ -930,8 +930,8 @@ export function GeneralSettingsTab({
               </div>
             </div>
             <ToggleSwitch
-              checked={dictationPill}
-              onCheckedChange={setDictationPill}
+              checked={!showBarAlways}
+              onCheckedChange={(checked) => void handleHideDictationPillToggle(checked)}
               isDarkMode={isDarkMode}
               aria-label="Hide dictation pill"
             />
@@ -953,8 +953,8 @@ export function GeneralSettingsTab({
               </div>
             </div>
             <ToggleSwitch
-              checked={hideSideNotch}
-              onCheckedChange={setHideSideNotch}
+              checked={isSideNotchHidden}
+              onCheckedChange={(checked) => void handleHideSideNotchToggle(checked)}
               isDarkMode={isDarkMode}
               aria-label="Hide side notch when minimized"
             />
