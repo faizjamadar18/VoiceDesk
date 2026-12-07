@@ -6410,7 +6410,7 @@ html:not(.dark) .profile-drawer-item:hover .profile-drawer-item-icon,
   border-radius: 8px;
   font-size: 13px;
   color: #f3f4f6;
-  background: #151619;
+  background: var(--vowen-subtle);
   border: 1px solid rgba(255, 255, 255, 0.12);
   outline: none;
   box-sizing: border-box;
