@@ -98,7 +98,7 @@ export function TroubleshootModal({
       />
 
       {/* Modal Dialog */}
-      <div className="relative w-full max-w-md rounded-[20px] bg-[#f3f3f3] shadow-2xl border border-black/10 overflow-hidden flex flex-col max-h-[85vh] animate-in fade-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-md rounded-[20px] bg-[var(--vowen-panel)] shadow-2xl border border-black/10 overflow-hidden flex flex-col max-h-[85vh] animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="flex items-center justify-between px-6 pt-6 pb-4 shrink-0">
           <h3 id="troubleshoot-modal-title" className="text-lg font-semibold tracking-tight text-gray-900">
