@@ -8986,7 +8986,7 @@ html:not(.dark) .app-detail-setup-note,
 }
 
 :is(.kestrel-models-scope.is-dark, .kestrel-modal-scope.is-dark, .dark .kestrel-models-scope, .dark .kestrel-modal-scope) .mgr-expand-logo {
-  background-color: #232429;
+  background-color: var(--vowen-chip);
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.05);
 }
