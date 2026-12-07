@@ -7,7 +7,7 @@
  */
 
 import path from 'node:path'
-import { ActionExecutionError } from './actions'
+import { ActionExecutionError, isHttpUrl } from './actions'
 import { appLabel } from './app-catalog'
 import {
   FileNotFoundError,
@@ -16,14 +16,21 @@ import {
   TargetExists,
   UnsafeLocation
 } from './files'
+import { MAX_INSERT_TEXT_CHARS, PromptInsertService } from './prompt-insert'
+import {
+  createSchedulingTools,
+  type SchedulingToolRuntimeDeps
+} from '../scheduling/scheduling-tools'
 import { ToolRegistry } from './registry'
-import type {
-  JsonSchema,
-  Tool,
-  ToolContext,
-  ToolOutcome,
-  ToolPreparation,
-  ToolSpec
+import {
+  ToolGuardError,
+  type JsonSchema,
+  type NativeToolContext,
+  type Tool,
+  type ToolContext,
+  type ToolOutcome,
+  type ToolPreparation,
+  type ToolSpec
 } from './types'
 import { weatherToCard } from './weather'
 import { WindowsSearchUnavailable } from './windows-search'
@@ -60,31 +67,90 @@ function searchFilesError(error: unknown): ToolOutcome | null {
   return null
 }
 
+function readStringArg(
+  arguments_: Record<string, unknown>,
+  keys: readonly string[]
+): string {
+  for (const key of keys) {
+    const value = arguments_[key]
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim()
+    }
+  }
+  return ''
+}
+
 export class OpenAppTool implements Tool {
   readonly spec: ToolSpec = {
     name: 'open_app',
     description:
-      'Open an installed Windows app by its common name, such as Notion or ' +
-      'Calculator.',
+      "Open or focus a desktop app, OR open a web page in the user's browser — " +
+      'one call handles both. Pass the NAME the user said as `app` to launch/focus ' +
+      "an app ('open Spotify', 'switch to Slack', 'open Claude', 'open ChatGPT'; " +
+      'aliases like browser=Chrome, code=Cursor/VS Code resolve automatically). ' +
+      'IMPORTANT: for anything that is also a website (Slack, Notion, Claude, ' +
+      'ChatGPT, Spotify, Linear, …) STILL pass its NAME in `app` — never the ' +
+      'URL — and put the site in `url` as a fallback. VoiceDesk opens the ' +
+      'installed native app when present, otherwise `url` in the browser. ONLY ' +
+      'pass a full https URL as `app` when the user dictated an actual web ' +
+      "address ('open arxiv.org'). When the user names a browser ('open it in " +
+      "Brave/Edge'), also set `browser`.",
     parameters: objectSchema(
       {
         app: {
           type: 'string',
-          description: "The installed application's common name."
+          description:
+            "Name or alias of the app to open (e.g. 'Chrome', 'Spotify', 'Cursor', 'Slack'), OR a full https URL to open a web page."
+        },
+        app_name: {
+          type: 'string',
+          description: "Alias for `app`: the installed application's common name or a full https URL."
+        },
+        url: {
+          type: 'string',
+          description:
+            'Optional fallback website (full https URL) to open in the browser when the app is not installed.'
+        },
+        browser: {
+          type: 'string',
+          description:
+            "Optional browser name when opening a URL (e.g. 'Chrome', 'Edge', 'Brave', 'Firefox')."
         }
       },
-      ['app']
+      []
     ),
     risk: 'read',
     requiresConfirmation: false,
     actionLabel: 'open_app'
   }
 
-  async run(arguments_: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
-    const app = String(arguments_['app']).trim()
-    if (!ctx.dryRun) {
+  async run(
+    arguments_: Record<string, unknown>,
+    ctx: NativeToolContext
+  ): Promise<ToolOutcome> {
+    if (ctx.toggles?.openApp === false) {
+      throw new ToolGuardError('Open app is turned off in Agent settings.')
+    }
+
+    const app = readStringArg(arguments_, ['app', 'app_name', 'appName', 'name'])
+    if (!app) {
+      return {
+        status: 'error',
+        action: 'open_app',
+        message: 'app_name is required to open an app.'
+      }
+    }
+
+    const rawUrl = readStringArg(arguments_, ['url', 'website'])
+    const url = rawUrl && isHttpUrl(rawUrl) ? rawUrl : null
+    const browser = readStringArg(arguments_, ['browser', 'browser_name']) || null
+
+    if (!ctx.dryRun && ctx.executor) {
       try {
-        await ctx.executor.openApp(app)
+        await ctx.executor.openApp(app, {
+          ...(url ? { url } : {}),
+          ...(browser ? { browser } : {})
+        })
       } catch (error) {
         if (error instanceof ActionExecutionError) {
           return {
