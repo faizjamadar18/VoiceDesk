@@ -354,31 +354,30 @@ export function DashboardApp(): JSX.Element {
       className="dashboard-root"
       style={{ backgroundColor: 'transparent', overflow: 'hidden' }}
     >
-      <div
-        className="top-drag-strip transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1.0)]"
-        style={{
-          left: isSidebarCollapsed ? `${COLLAPSED_SIDEBAR_WIDTH}px` : `${EXPANDED_SIDEBAR_WIDTH}px`
-        }}
-        aria-hidden="true"
-      />
-
-      <div className="stoplight-controls">
-        {STOPLIGHTS.map(({ action, ariaLabel, color }) => (
-          <button
-            key={action}
-            type="button"
-            className="stoplight-btn"
-            style={{ backgroundColor: color }}
-            onClick={() => runWindowAction(action)}
-            aria-label={ariaLabel}
-          >
-            <StoplightGlyph action={action} />
-          </button>
-        ))}
-      </div>
+      {activeTab !== 'dashboard' && (
+        <>
+          <div
+            className="top-drag-strip transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1.0)]"
+            style={{
+              left: isSidebarCollapsed ? `${COLLAPSED_SIDEBAR_WIDTH}px` : `${EXPANDED_SIDEBAR_WIDTH}px`
+            }}
+            aria-hidden="true"
+          />
+          <div className="global-toolbar-actions">
+            <ToolbarActions
+              onOpenSettings={() => {
+                setSettingsDefaultTab('general')
+                setIsSettingsOpen(true)
+              }}
+              onOpenHelpCenter={() => setIsHelpCenterOpen(true)}
+              userName={userName}
+            />
+          </div>
+        </>
+      )}
 
       <aside
-        className={`sidebar flex flex-col flex-shrink-0 transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1.0)] relative z-[60] sidebar-vibrancy ${
+        className={`sidebar flex flex-col flex-shrink-0 relative z-[60] sidebar-vibrancy ${
           isDarkMode ? 'sidebar-vibrancy-dark' : 'sidebar-vibrancy-light'
         }`}
         style={{
