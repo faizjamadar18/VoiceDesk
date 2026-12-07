@@ -789,7 +789,7 @@ export function AuthenticatedRouter(): JSX.Element {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-screen w-screen bg-[#16171a] text-white">
+      <div className="flex items-center justify-center h-screen w-screen bg-[#0e0e10] text-white">
         <div className="w-8 h-8 border-2 border-white/20 border-t-white rounded-full animate-spin" />
       </div>
     )
