@@ -4,14 +4,21 @@ import {
   resolveKokoroVoiceId
 } from '../shared/agent-voices'
 import {
+  DEFAULT_MIC_DEVICE_ID,
+  DEFAULT_MIC_SELECTED_LABEL,
   IPC,
+  WIRED_NATIVE_ACTION_IDS,
   findIntegrationAction,
   hotkeyLabel,
   integrationActionPermissionKey,
   isIntegrationId,
+  isWiredNativeActionId,
   normalizeAgentMemorySettings,
   normalizeAppearanceTheme,
   normalizeIntegrationActionPermissions,
+  normalizeNativeActionToggles,
+  normalizeNonEmptyString,
+  normalizeSideNotchHiddenUntil,
   shortcutKey,
   type AgentMemorySettings,
   type AppearanceTheme,
@@ -19,8 +26,14 @@ import {
   type DictationSettings,
   type EffectiveTheme,
   type KestrelSettings,
+  type NativeActionStatus,
+  type NativeActionToggles,
+  type NativeActionsListResult,
+  type NativeActionsToggleResult,
   type SettingsNavigationTab,
-  type SpeechSynthesizeOptions
+  type SpeechSynthesizeOptions,
+  type SystemPermissionRequestResult,
+  type SystemPermissionStatus
 } from '../shared/types'
 import { isElectronAccelerator } from './hotkey'
 
@@ -126,11 +139,28 @@ export interface NonProviderSettingsInput {
   agentDoubleTapEnabled?: boolean
   asrMode: AsrMode
   appearanceTheme?: AppearanceTheme
+  launchAtLogin?: boolean
+  startInBackground?: boolean
+  closeToTray?: boolean
+  onboardingCompleted?: boolean
+  toggleSounds?: boolean
+  muteWhenDictating?: boolean
+  micDeviceId?: string
+  micSelected?: string
+  preferredMicDeviceId?: string
+  preferredMicSelected?: string
+  micExplicitlySet?: boolean
   agentVoiceId?: string
   agentVoiceSpeed?: number
   agentVoiceEnabled?: boolean
+  remindersEnabled?: boolean
+  showBarAlways?: boolean
+  hideSideNotchWhenMinimized?: boolean
+  sideNotchHiddenUntil?: number
+  hideTopNotch?: boolean
   agentMemory?: AgentMemorySettings
   integrationActionPermissions?: Record<string, boolean>
+  nativeActionToggles?: NativeActionToggles
   dictation: DictationSettings
 }
 
