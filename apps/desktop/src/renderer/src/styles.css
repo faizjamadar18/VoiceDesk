@@ -5886,7 +5886,7 @@ html:not(.dark) .profile-drawer-item:hover .profile-drawer-item-icon,
   border-radius: 10px;
   overflow: hidden;
   position: relative;
-  background: #16171a;
+  background: var(--vowen-panel);
   transition: filter 150ms ease;
 }
 
