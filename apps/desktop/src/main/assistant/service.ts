@@ -16,7 +16,9 @@ import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import {
+  DEFAULT_NATIVE_ACTION_TOGGLES,
   getDefaultLanguageModel,
+  normalizeNativeActionToggles,
   type ActionResponse,
   type AgentContactEvidence,
   type AgentMemoryContext,
@@ -26,6 +28,7 @@ import {
   type IntegrationId,
   type IntegrationsStatus,
   type LanguageModelProviderId,
+  type NativeActionToggles,
   type ScreenAnswerResponse,
   type ScreenAskInput
 } from '../../shared/types'
@@ -41,9 +44,16 @@ import {
   type ActiveLanguageModelConfig
 } from '../language-model-service'
 import { ProviderVisionUnsupportedError } from '../language-providers'
+import {
+  REMINDER_CREATION_TOOL_NAMES,
+  getActiveNotificationContext,
+  type SchedulingToolRuntimeDeps
+} from '../scheduling/scheduling-tools'
+import type { TurnContext } from '../scheduling/timezone'
 import { McpManager } from './mcp/registry'
 import { PendingStore } from './pending'
 import { FallbackPlanner, GroqPlanner, RulePlanner } from './planner'
+import { PromptInsertService } from './prompt-insert'
 import { ToolRegistry } from './registry'
 import {
   FakeTranscriber,
@@ -53,21 +63,25 @@ import {
   type Transcriber
 } from './transcribers'
 import { buildDefaultRegistry } from './tools'
-import type {
-  ActionExecutor,
-  ChatTurn,
-  Directive,
-  EmailReplyRequest,
-  FileSearch,
-  FileOpsLike,
-  JsonSchema,
-  LlmClient,
-  Planner,
-  Tool,
-  ToolContext,
-  ToolOutcome,
-  ToolPreparation,
-  ToolSpec
+import {
+  ToolGuardError,
+  type ActionExecutor,
+  type AssistantActionResponse,
+  type AssistantTurnContext,
+  type ChatTurn,
+  type Directive,
+  type EmailReplyRequest,
+  type FileSearch,
+  type FileOpsLike,
+  type JsonSchema,
+  type LlmClient,
+  type Planner,
+  type PromptShotSummary,
+  type Tool,
+  type ToolContext,
+  type ToolOutcome,
+  type ToolPreparation,
+  type ToolSpec
 } from './types'
 import {
   DEFAULT_VISION_MODEL,
@@ -130,6 +144,8 @@ export interface AgentTurnCompletedEvent {
 export interface AssistantServiceOptions {
   transcriberFactory?: TranscriberFactory
   actionExecutor?: ActionExecutor
+  /** Alias for `actionExecutor`. */
+  executor?: ActionExecutor
   clock?: () => Date
   planner?: Planner
   /** LLM client for tool synthesis; defaults to the planner's client or resilientFromEnv. */
@@ -165,12 +181,24 @@ export interface AssistantServiceOptions {
   allowEnvFallback?: boolean
   /** Optional fetch implementation for dynamically created language/vision clients. */
   groqFetch?: FetchLike
+  /** Alias for `groqFetch` used across all multi-provider requests. */
+  providerFetch?: FetchLike
   /** Dynamic Agent Mode user identity & preferences markdown resolver. */
   getMemoryContext?: () => AgentMemoryContext | null
   /** Fire-and-forget callback invoked after an Agent Mode turn completes cleanly. */
   onAgentTurnCompleted?: (turn: AgentTurnCompletedEvent) => void | Promise<void>
   /** Optional runtime policy override determining whether a tool needs confirmation. */
   shouldConfirmTool?: (toolName: string, defaultRequiresConfirmation: boolean) => boolean
+  /** Optional scheduling runtime dependencies for reminder & notification tools. */
+  scheduling?: SchedulingToolRuntimeDeps | null
+  /** Dynamic getter for native action toggles; defaults to all actions enabled. */
+  getNativeActionToggles?: () => NativeActionToggles
+  /** Staging/paste-follow service for `draft_reply` and `create_prompt`. */
+  promptInsert?: PromptInsertService
+  /** Optional cached installed app names resolver for `open_app` description hints. */
+  getInstalledAppNames?: () => string[]
+  /** Optional fallback resolver for whether the focused external field is editable. */
+  getTargetEditable?: () => boolean | null
 }
 
 export interface HealthResponse {
@@ -228,7 +256,12 @@ function actionResponse(partial: {
   target?: string | null
   card?: Record<string, unknown> | null
   spokenResponse?: string | null
-}): ActionResponse {
+  draftId?: string | null
+  promptId?: string | null
+  prompt?: string | null
+  shots?: PromptShotSummary[] | null
+  availableBadges?: number[] | null
+}): AssistantActionResponse {
   return {
     status: partial.status,
     action: partial.action,
@@ -242,7 +275,14 @@ function actionResponse(partial: {
     canUndo: partial.canUndo ?? null,
     target: partial.target ?? null,
     card: partial.card ?? null,
-    spokenResponse: partial.spokenResponse ?? null
+    spokenResponse: partial.spokenResponse ?? null,
+    ...(partial.draftId !== undefined ? { draftId: partial.draftId } : {}),
+    ...(partial.promptId !== undefined ? { promptId: partial.promptId } : {}),
+    ...(partial.prompt !== undefined ? { prompt: partial.prompt } : {}),
+    ...(partial.shots !== undefined ? { shots: partial.shots } : {}),
+    ...(partial.availableBadges !== undefined
+      ? { availableBadges: partial.availableBadges }
+      : {})
   }
 }
 
