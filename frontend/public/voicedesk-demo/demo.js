@@ -45,6 +45,11 @@
 
   const stage = document.querySelector(".hero-stage");
   if (!stage) return;
+
+  // Apply the pre-rendered WhatsApp front instantly. Without this the back
+  // windows transition from their static markup into the deck arrangement,
+  // which reads as a scatter the moment the section scrolls into view.
+  stage.setAttribute("data-instant", "");
   const cards = {};
   stage.querySelectorAll(".hero-deck-card").forEach((card) => {
     cards[card.getAttribute("data-deck-app")] = card;
@@ -198,6 +203,10 @@
   ORDER.forEach((app) => setLanded(app, false));
   setPhase("landed");
   play(0);
+  // Flush the placement while transitions are off, then let later app
+  // rotations animate normally.
+  void stage.offsetHeight;
+  requestAnimationFrame(() => stage.removeAttribute("data-instant"));
 
   let last = 0;
   const start = performance.now();
