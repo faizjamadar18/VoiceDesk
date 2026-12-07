@@ -4,7 +4,7 @@ import { runMigrations } from './migrations'
 
 export { openDatabase } from './connection'
 export { MIGRATIONS, runMigrations, type Migration } from './migrations'
-export { V1_SCHEMA } from './schema'
+export { V1_SCHEMA, V2_SCHEDULING_SCHEMA } from './schema'
 
 let database: DatabaseSync | null = null
 
