@@ -418,8 +418,16 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   )
   const micAudioSentRef = useRef<boolean>(false)
   const agcRef = useRef<AgcNormalizer>(new AgcNormalizer())
+  const toggleSoundsRef = useRef<boolean>(true)
+  const micSettingsRef = useRef<Pick<KestrelSettings, 'micDeviceId' | 'micSelected'>>({
+    micDeviceId: DEFAULT_MIC_DEVICE_ID,
+    micSelected: DEFAULT_MIC_SELECTED_LABEL
+  })
 
   const [primaryHotkey, setPrimaryHotkey] = useState<string>(DEFAULT_DICTATION_HOTKEY)
+  const [showBarAlways, setShowBarAlways] = useState<boolean>(false)
+  const [onboardingCompleted, setOnboardingCompleted] = useState<boolean>(true)
+  const [isIdleHovered, setIsIdleHovered] = useState<boolean>(false)
   const [hoveredControl, setHoveredControl] = useState<'cancel' | 'finish' | null>(null)
   const [handsFreeHint, setHandsFreeHint] = useState<HandsFreeHintPayload | null>(null)
   const [spaceHandsFreeHint, setSpaceHandsFreeHint] =
@@ -431,6 +439,8 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   const pillBoxRef = useRef<HTMLDivElement | null>(null)
   const popupStackRef = useRef<HTMLDivElement | null>(null)
   const lastReportedRegionRef = useRef<string | null | undefined>(undefined)
+  const prevReportedModeRef = useRef<PillStatePayload['mode'] | null>(null)
+  const isIdlePillEnabledRef = useRef<boolean>(false)
 
   const handsFreeHintTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const spaceHintTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -510,20 +520,42 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     const kestrel = window.kestrel
     if (!kestrel) return
 
-    const applyHotkeyFromSettings = (settings: Partial<KestrelSettings> | null | undefined): void => {
-      const configured = settings?.dictationHotkeys?.find((key) => key.trim().length > 0)
+    const applySettings = (settings: Partial<KestrelSettings> | null | undefined): void => {
+      if (!settings) return
+      const configured = settings.dictationHotkeys?.find((key) => key.trim().length > 0)
       if (configured) {
         setPrimaryHotkey(configured)
+      }
+      if (typeof settings.showBarAlways === 'boolean') {
+        setShowBarAlways(settings.showBarAlways)
+      }
+      if (typeof settings.onboardingCompleted === 'boolean') {
+        setOnboardingCompleted(settings.onboardingCompleted)
+      }
+      if (typeof settings.toggleSounds === 'boolean') {
+        toggleSoundsRef.current = settings.toggleSounds
+      }
+      if (typeof settings.micDeviceId === 'string') {
+        micSettingsRef.current = {
+          ...micSettingsRef.current,
+          micDeviceId: settings.micDeviceId
+        }
+      }
+      if (typeof settings.micSelected === 'string') {
+        micSettingsRef.current = {
+          ...micSettingsRef.current,
+          micSelected: settings.micSelected
+        }
       }
     }
 
     void kestrel
       .getSettings?.()
-      ?.then((loaded) => applyHotkeyFromSettings(loaded))
+      ?.then((loaded) => applySettings(loaded))
       .catch(() => undefined)
 
     const unsubSettings = kestrel.onSettingsChanged?.((nextSettings) => {
-      applyHotkeyFromSettings(nextSettings)
+      applySettings(nextSettings)
     })
 
     const unsubState = kestrel.onPillState?.((nextState) => {
@@ -538,7 +570,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
           ownedElsewhere: false,
           isRecording: true,
           skipSound: Boolean(nextState.skipSound),
-          soundEligible: true
+          soundEligible: toggleSoundsRef.current
         }).state
       } else if (wasRecording && !isRecordingNext) {
         micAudioSentRef.current = false
@@ -547,7 +579,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
           ownedElsewhere: false,
           isRecording: false,
           skipSound: Boolean(nextState.skipSound),
-          soundEligible: true
+          soundEligible: toggleSoundsRef.current
         })
         soundGateRef.current = gate.state
         if (gate.play === 'toggleOff') {
@@ -555,7 +587,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
         }
       }
 
-      if (nextState.mode === 'error') {
+      if (nextState.mode === 'error' && toggleSoundsRef.current) {
         playSound('error')
       }
 
@@ -614,12 +646,49 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       }, DICTATION_AUTO_ENDED_DURATION)
     })
 
+    const unsubPointer = kestrel.onPillPointer?.((payload) => {
+      if (!isIdlePillEnabledRef.current) {
+        setIsIdleHovered(false)
+        return
+      }
+      setIsIdleHovered(Boolean(payload?.inside))
+    })
+
+    const clearHoverOnWindowExit = (): void => {
+      setIsIdleHovered(false)
+    }
+    const handleVisibilityChange = (): void => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        setIsIdleHovered(false)
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('blur', clearHoverOnWindowExit)
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+    }
+
+    const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined
+    const handleDeviceChange = (): void => {
+      window.kestrel?.notifyAudioDevicesChanged?.()
+    }
+    mediaDevices?.addEventListener?.('devicechange', handleDeviceChange)
+
     kestrel.notifyPillReady?.()
 
     return () => {
+      mediaDevices?.removeEventListener?.('devicechange', handleDeviceChange)
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('blur', clearHoverOnWindowExit)
+      }
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange)
+      }
       unsubSettings?.()
       unsubState?.()
       unsubAudio?.()
+      unsubPointer?.()
       unsubHandsFreeHint?.()
       unsubSpaceHint?.()
       unsubTimeWarning?.()
