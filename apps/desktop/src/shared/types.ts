@@ -19,8 +19,17 @@ export const DEFAULT_HOTKEY = 'Control+Alt'
 export const HOTKEY = DEFAULT_HOTKEY
 export const DEFAULT_DICTATION_HOTKEY = 'Control+Shift'
 export const DEFAULT_HANDS_FREE_HOTKEY = 'Control+Shift+Space'
+export const DEFAULT_MIC_DEVICE_ID = 'default'
+export const DEFAULT_MIC_SELECTED_LABEL = 'Auto select'
 export const MAX_SHORTCUTS_PER_MODE = 5
 export const TAP_THRESHOLD_MS = 300
+
+/** Return trimmed non-empty string, or `fallback` when blank or non-string. */
+export function normalizeNonEmptyString(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : fallback
+}
 
 export function hotkeyLabel(hotkey: string): string[] {
   return hotkey.split('+').map((key) => (key === 'Control' ? 'Ctrl' : key))
@@ -120,6 +129,11 @@ export type EffectiveTheme = 'light' | 'dark'
 /** Normalize any stored or caller-supplied appearance theme to `'system' | 'light' | 'dark'`. */
 export function normalizeAppearanceTheme(value: unknown): AppearanceTheme {
   return value === 'light' || value === 'dark' ? value : 'system'
+}
+
+/** Normalize a temporary side-notch hide deadline (epoch ms) to a finite non-negative number. */
+export function normalizeSideNotchHiddenUntil(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0
 }
 
 export const WHISPER_LOCAL_SPEECH_MODEL_IDS = [
@@ -472,19 +486,19 @@ export interface LanguageProviderMeta {
 
 export const GROQ_LANGUAGE_MODELS: readonly LanguageModelOption[] = [
   {
+    id: 'qwen/qwen3.8-27b',
+    label: 'Qwen 3.8 27B (Recommended)',
+    description: 'Vision-capable Groq model'
+  },
+  {
     id: 'openai/gpt-oss-20b',
-    label: 'GPT-OSS 20B (Recommended)',
-    description: 'Fast, balanced Groq default model'
+    label: 'GPT-OSS 20B (Text only)',
+    description: 'Fast text-only Groq model'
   },
   {
     id: 'openai/gpt-oss-120b',
-    label: 'GPT-OSS 120B',
-    description: 'Higher capability Groq model'
-  },
-  {
-    id: 'qwen/qwen3.8-27b',
-    label: 'Qwen 3.8 27B',
-    description: 'Vision-capable Groq model'
+    label: 'GPT-OSS 120B (Text only)',
+    description: 'Higher capability text-only Groq model'
   }
 ] as const
 
@@ -618,7 +632,7 @@ export const LANGUAGE_MODEL_PROVIDERS: readonly LanguageProviderMeta[] = [
     name: 'Groq',
     sublabel: 'Fast Llama',
     apiKeyUrl: 'https://console.groq.com/keys',
-    defaultModel: 'openai/gpt-oss-20b',
+    defaultModel: 'qwen/qwen3.8-27b',
     apiUrl: 'https://api.groq.com/openai/v1/chat/completions'
   },
   {
