@@ -7,11 +7,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type {
-  AgentContactEvidence,
-  AgentMemoryContext,
-  HistoryRecord,
-  NewHistoryRecord
+import {
+  DEFAULT_NATIVE_ACTION_TOGGLES,
+  type AgentContactEvidence,
+  type AgentMemoryContext,
+  type HistoryRecord,
+  type NativeActionToggles,
+  type NewHistoryRecord
 } from '../../shared/types'
 import type { SqliteHistoryStore } from '../history/sqlite-store'
 import {
