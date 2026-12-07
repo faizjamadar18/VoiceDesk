@@ -691,7 +691,7 @@ export class NotchController {
       this.options.onTurnComplete?.()
       return
     }
-    void this.fail(session, message)
+    void this.fail(session, message, null, null, false)
   }
 
   /**
@@ -704,6 +704,7 @@ export class NotchController {
     if (active && this.escapeHideTimer !== null) return
     this.speechActive = active
     this.options.presenter.setSpeechActive?.(active)
+    this.options.mediaDuck?.onAgentSpeakingChanged(active)
 
     if (active) {
       this.clearSpeechSafety()
@@ -711,6 +712,7 @@ export class NotchController {
         this.speechSafetyTimer = null
         this.speechActive = false
         this.options.presenter.setSpeechActive?.(false)
+        this.options.mediaDuck?.onAgentSpeakingChanged(false)
         if (this.hideWhenSpeechEnds) {
           this.hideWhenSpeechEnds = false
           this.hideIfSpeechDone()
@@ -733,6 +735,8 @@ export class NotchController {
    * `presenter.hide()`, letting the renderer finish its collapse animation first.
    */
   cancelActiveWork(): void {
+    this.pendingTargetEditable = undefined
+    this.clearStagedState()
     this.clearActiveState({ cancelPresenterSession: false, logLabel: 'cancel-active' })
     this.options.onTurnComplete?.()
   }
