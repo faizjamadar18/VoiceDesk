@@ -1651,6 +1651,7 @@ export default function Notch(): JSX.Element {
   }
 
   const handleSubmitText = (newText: string): void => {
+    stagedKeyboardFocusRef.current = false
     window.kestrel?.setNotchFocusable(false)
     setIsEditingText(false)
     setTypedDraft('')
@@ -1658,6 +1659,9 @@ export default function Notch(): JSX.Element {
     setPhase('acting')
     setMessage(null)
     setCard(null)
+    setGestureShotThumbs(null)
+    setStagedDraft(null)
+    setStagedPrompt(null)
     setResults(null)
     setResultsLabel(null)
     setDecision(null)
@@ -1665,6 +1669,28 @@ export default function Notch(): JSX.Element {
     setConfirmationCard(null)
     respondedPlanIdRef.current = null
     window.kestrel?.submitNotchText(newText)
+  }
+
+  const handleCopyDraft = (draftId: string, text: string): void => {
+    if (typeof window.kestrel?.copyNotchDraft === 'function') {
+      window.kestrel.copyNotchDraft(draftId, text)
+    } else {
+      window.kestrel?.copyToClipboard?.(text)
+    }
+  }
+
+  const handleCopyPrompt = (promptId: string, text: string): void => {
+    if (typeof window.kestrel?.copyNotchPrompt === 'function') {
+      window.kestrel.copyNotchPrompt(promptId, text)
+    } else {
+      window.kestrel?.copyToClipboard?.(text)
+    }
+  }
+
+  const handleRequestStagedKeyboardFocus = (focused: boolean): void => {
+    stagedKeyboardFocusRef.current = focused
+    isEditingTextRef.current = isEditingTopTextRef.current || focused
+    window.kestrel?.setNotchFocusable?.(focused)
   }
 
   const handleCancelEdit = (): void => {
@@ -1705,8 +1731,11 @@ export default function Notch(): JSX.Element {
 
   const {
     source,
+    stagedPrompt: resolvedStagedPrompt,
+    stagedDraft: resolvedStagedDraft,
     weather,
     emailList,
+    scheduleCard,
     emailCompose,
     emailReply,
     calendarEvent,
@@ -1722,10 +1751,14 @@ export default function Notch(): JSX.Element {
     decision,
     answeredPlanIds,
     message,
-    phase
+    phase,
+    stagedPrompt,
+    stagedDraft
   })
 
   const showCards = !isSynthesizing && (phase === 'result' || phase === 'error')
+  const hasActiveStagedCard =
+    !isSynthesizing && (resolvedStagedPrompt !== null || resolvedStagedDraft !== null)
   // `text` is empty whenever a card owns the body, so the answer bubble and a
   // card can never light together.
   const showAnswer = showCards && source === 'text'
@@ -1742,6 +1775,9 @@ export default function Notch(): JSX.Element {
       results,
       weather,
       emailList,
+      scheduleCard,
+      stagedDraft: resolvedStagedDraft,
+      stagedPrompt: resolvedStagedPrompt,
       hasPreviewModel
     }) || (phase === 'result' && selectedTextItems.length > 0)
   // A pinned selection never expands the notch by itself. While the surface is
@@ -1751,8 +1787,10 @@ export default function Notch(): JSX.Element {
     isEditingText,
     hasTranscript,
     showAnswer,
-    showCards,
-    hasCardContent: results !== null || showsCard
+    showCards: showCards || hasActiveStagedCard,
+    hasCardContent: results !== null || showsCard,
+    stagedDraft: resolvedStagedDraft,
+    stagedPrompt: resolvedStagedPrompt
   })
   const contextPlacement = getAgentNotchContextPlacement({
     contextItems: selectedTextItems,
@@ -1767,12 +1805,41 @@ export default function Notch(): JSX.Element {
     isDismissing,
     handsFree
   })
+  hasExpandedContentRef.current = hasExpandedContent
+  const shouldHideRestingSurface =
+    !onboardingCompleted && presentation.mode === 'idle' && !isDismissing
+  const hoverEligible =
+    onboardingCompleted &&
+    shouldEnableNotchHoverAffordance({ hideTopNotch }) &&
+    presentation.mode === 'idle' &&
+    !presentation.expanded &&
+    !isDismissing
+
+  useEffect(() => {
+    if (!hoverEligible && hovered) {
+      hoveredRef.current = false
+      setHovered(false)
+    }
+  }, [hoverEligible, hovered])
+
+  // Report the rendered surface rectangle so the main process can keep the
+  // window click-through everywhere except the notch itself.
+  useEffect(() => {
+    if (shouldHideRestingSurface) {
+      window.kestrel?.setNotchRegion(null)
+      return
+    }
+    const region = computeNotchRegion(surface, window.innerWidth)
+    window.kestrel?.setNotchRegion(region)
+  }, [shouldHideRestingSurface, surface])
 
   return (
     <VoiceOsNotch
       key={sessionKey}
       mode={presentation.mode}
       expanded={presentation.expanded}
+      hovered={hoverEligible && hovered}
+      collapsedNotchHidden={shouldHideRestingSurface || hideTopNotch}
       volumeRef={audioLevelRef}
       voiceId={agentVoiceId}
       agentVoiceEnabled={agentVoiceEnabled}
