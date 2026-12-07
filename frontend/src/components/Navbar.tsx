@@ -10,7 +10,7 @@ import {
 
 const NAV_LINKS = [
   { label: "Apps", href: "#productivity-graph" },
-  { label: "Agent", href: "#voice-to-action" },
+  { label: "Agent", href: "#stay-on-task" },
   { label: "Dictation", href: "#dictation" },
   { label: "Private", href: "#private" },
 ];
