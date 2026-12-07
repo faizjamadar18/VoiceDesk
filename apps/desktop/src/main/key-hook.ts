@@ -412,8 +412,18 @@ export async function startUnifiedKeyHook(
 ): Promise<KeyHookHandle> {
   const { uIOhook, UiohookKey } = await import('uiohook-napi')
   const keyMap = UiohookKey as unknown as KeyCodeMap
+  const platform = options.platform ?? process.platform
+  const pasteDetector = callbacks.onPasteChord
+    ? createPasteChordDetector(
+        keyMap,
+        platform,
+        options.isEventSuppressed,
+        callbacks.onPasteChord
+      )
+    : null
 
   const onKeyDown = (event: UiohookKeyboardEvent): void => {
+    pasteDetector?.onKeyDown(event)
     if (options.isEventSuppressed?.()) return
     const key = uiohookKeycodeToToken(event.keycode, keyMap)
     try {
@@ -428,6 +438,7 @@ export async function startUnifiedKeyHook(
   }
 
   const onKeyUp = (event: UiohookKeyboardEvent): void => {
+    pasteDetector?.onKeyUp(event)
     if (options.isEventSuppressed?.()) return
     const key = uiohookKeycodeToToken(event.keycode, keyMap)
     try {
@@ -441,53 +452,49 @@ export async function startUnifiedKeyHook(
     }
   }
 
-  const onMouseDown = callbacks.onMouseDown
-    ? (event: UiohookMouseEvent): void => {
-        try {
-          callbacks.onMouseDown?.({ x: event.x, y: event.y })
-        } catch (error) {
-          console.error('[hotkey] unified mousedown handler failed', error)
-        }
-      }
-    : null
+  const onMouseDown = createMouseDownListener(callbacks.onMouseDown, 'unified mousedown')
+  const onMouseUp = createMouseUpListener(callbacks.onMouseUp, 'unified mouseup')
 
   const removeListeners = (): void => {
     uIOhook.off('keydown', onKeyDown)
     uIOhook.off('keyup', onKeyUp)
     if (onMouseDown) uIOhook.off('mousedown', onMouseDown)
+    if (onMouseUp) uIOhook.off('mouseup', onMouseUp)
   }
 
   uIOhook.on('keydown', onKeyDown)
   uIOhook.on('keyup', onKeyUp)
   if (onMouseDown) uIOhook.on('mousedown', onMouseDown)
+  if (onMouseUp) uIOhook.on('mouseup', onMouseUp)
 
-  nativeHook.handles += 1
-  if (!nativeHook.started) {
-    try {
-      uIOhook.start()
-      nativeHook.started = true
-    } catch (error) {
-      removeListeners()
-      nativeHook.handles = Math.max(0, nativeHook.handles - 1)
-      throw error
-    }
+  return createNativeHookHandle(uIOhook, removeListeners)
+}
+
+/**
+ * Observes manual Ctrl+V (Windows/Linux) or Cmd+V (macOS) paste chords using
+ * the shared `nativeHook` refcount.
+ */
+export async function startPasteChordObserver(
+  onPasteChord: (capturedAtMs: number) => void,
+  options: KeyHookOptions = {}
+): Promise<KeyHookHandle> {
+  const { uIOhook, UiohookKey } = await import('uiohook-napi')
+  const keyMap = UiohookKey as unknown as KeyCodeMap
+  const platform = options.platform ?? process.platform
+  const detector = createPasteChordDetector(
+    keyMap,
+    platform,
+    options.isEventSuppressed,
+    onPasteChord
+  )
+
+  const removeListeners = (): void => {
+    uIOhook.off('keydown', detector.onKeyDown)
+    uIOhook.off('keyup', detector.onKeyUp)
   }
 
-  let stopped = false
-  return {
-    stop: () => {
-      if (stopped) return
-      stopped = true
-      removeListeners()
-      nativeHook.handles = Math.max(0, nativeHook.handles - 1)
-      if (nativeHook.handles === 0 && nativeHook.started) {
-        nativeHook.started = false
-        try {
-          uIOhook.stop()
-        } catch (error) {
-          console.error('[hotkey] key-hook stop failed', error)
-        }
-      }
-    }
-  }
+  uIOhook.on('keydown', detector.onKeyDown)
+  uIOhook.on('keyup', detector.onKeyUp)
+
+  return createNativeHookHandle(uIOhook, removeListeners)
 }
