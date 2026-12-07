@@ -711,6 +711,146 @@ export class EditTextTool implements Tool {
   }
 }
 
+export class DraftReplyTool implements Tool {
+  readonly spec: ToolSpec = {
+    name: 'draft_reply',
+    description:
+      'Draft a REPLY or MESSAGE to a conversation the user is looking at, for them to review. ' +
+      'Use this ONLY when the user explicitly asks you to reply to, respond to, answer, or ' +
+      "write back to a message, comment, email, chat, DM, or post they are looking at ('reply to this', " +
+      "'answer him', 'write back saying I am in'). Do NOT call it to search, navigate, open something, " +
+      'or answer a question about the screen. Write the full reply yourself from the attached screen ' +
+      'context. The reply is staged as an editable card and copied to the clipboard — nothing is pasted ' +
+      'or sent automatically. Call once and stop without a spoken wrap-up.',
+    parameters: objectSchema(
+      {
+        text: {
+          type: 'string',
+          description:
+            'The complete, final reply text to stage for review. Write it yourself from the screen/conversation content — the full reply, not a summary or placeholder.'
+        }
+      },
+      ['text']
+    ),
+    risk: 'write',
+    requiresConfirmation: false,
+    actionLabel: 'draft_reply'
+  }
+
+  run(arguments_: Record<string, unknown>, ctx: NativeToolContext): ToolOutcome {
+    if (ctx.toggles?.insertText === false) {
+      throw new ToolGuardError(
+        'Point and ask about your screen is turned off in Agent settings.'
+      )
+    }
+
+    const raw =
+      typeof arguments_['text'] === 'string'
+        ? arguments_['text']
+        : typeof arguments_['new_text'] === 'string'
+          ? arguments_['new_text']
+          : ''
+    const text = raw.trim()
+    if (!text) {
+      return {
+        status: 'error',
+        action: 'draft_reply',
+        message: 'text is required — provide the complete reply text to stage.'
+      }
+    }
+    if (text.length > MAX_INSERT_TEXT_CHARS) {
+      return {
+        status: 'error',
+        action: 'draft_reply',
+        message: `Text is too long (${text.length} chars). Keep replies under ${MAX_INSERT_TEXT_CHARS} characters.`
+      }
+    }
+
+    const promptInsert = ctx.promptInsert ?? new PromptInsertService()
+    const staged = promptInsert.stageScreenInsert({ text })
+    return {
+      status: 'ok',
+      action: 'draft_reply',
+      message: staged.message,
+      text: staged.text,
+      draftId: staged.draftId,
+      spokenResponse: null
+    }
+  }
+}
+
+const CREATE_PROMPT_DESCRIPTION = [
+  'Create a ready-to-paste prompt for another AI only when the user asks to create/write/make/build a prompt, or revise a staged prompt. Circling is pointing: screenshots, including AI apps, never imply a prompt request. Answer ordinary questions directly.',
+  "Keep the prompt as close as possible to the user's own words, language, tone, order, and level of detail. Remove only nonsemantic fillers such as um/uh and accidental repetition, clean punctuation, resolve explicit self-corrections, and remove the 'create a prompt' wrapper. Preserve every actual request and constraint, including phrases like 'I think', 'maybe', and 'a little'. Use plain prose by default; do not rewrite into an expanded brief unless asked.",
+  'For Create Prompt, include ALL captured screenshots by default: omit only true duplicates or screenshots the user explicitly asks to exclude. Use [img N] inline where helpful, and pass all available screenshot_badges minus duplicates and explicit exclusions (or omit on first draft to attach all captures, or on wording-only revisions to preserve existing attachments; pass [] only when requested or when there are no captures).',
+  'The prompt is staged with the selected images for review; nothing is pasted or sent by this tool. Do not use draft_reply. After success, stop without an assistant reply or spoken confirmation.'
+].join('\n')
+
+export class CreatePromptTool implements Tool {
+  readonly spec: ToolSpec = {
+    name: 'create_prompt',
+    description: CREATE_PROMPT_DESCRIPTION,
+    parameters: objectSchema(
+      {
+        prompt: {
+          type: 'string',
+          description:
+            "The complete prompt, staying close to the user's own words with light cleanup only. No expanded explanation or breakdown. Use [img N] where helpful; omitting a prose reference does not detach its screenshot."
+        },
+        screenshot_badges: {
+          type: 'array',
+          items: { type: 'integer', minimum: 1 },
+          description:
+            'Include ALL available screenshot badges by default. Remove only true duplicates or user-requested exclusions, never based on relevance or necessity. Omit on a first draft to attach all captures, or on wording-only revisions to preserve existing attachments. [] removes all and is only for no captures or an explicit user request for no screenshots.'
+        }
+      },
+      ['prompt']
+    ),
+    risk: 'write',
+    requiresConfirmation: false,
+    actionLabel: 'create_prompt'
+  }
+
+  run(arguments_: Record<string, unknown>, ctx: NativeToolContext): ToolOutcome {
+    if (ctx.toggles?.createPrompt === false) {
+      throw new ToolGuardError('Create prompt is turned off in Agent settings.')
+    }
+
+    const rawPrompt =
+      typeof arguments_['prompt'] === 'string' ? arguments_['prompt'] : ''
+    const promptInsert = ctx.promptInsert ?? new PromptInsertService()
+    let staged
+    try {
+      staged = promptInsert.stageCreatePrompt({
+        prompt: rawPrompt.trim(),
+        screenshot_badges: arguments_['screenshot_badges']
+      })
+    } catch (error) {
+      return {
+        status: 'error',
+        action: 'create_prompt',
+        message: errorMessage(error)
+      }
+    }
+
+    return {
+      status: 'ok',
+      action: 'create_prompt',
+      message: staged.message,
+      promptId: staged.promptId,
+      prompt: staged.prompt,
+      shots: staged.shots.map((shot) => ({
+        badge: shot.badge,
+        thumb: shot.thumbDataUrl,
+        appName: shot.appName ?? null,
+        windowTitle: shot.windowTitle ?? null
+      })),
+      availableBadges: staged.availableBadges,
+      spokenResponse: null
+    }
+  }
+}
+
 function isFileWriteError(error: unknown): boolean {
   return (
     error instanceof UnsafeLocation ||
@@ -728,7 +868,22 @@ function quotePlus(value: string): string {
     .replace(/%20/g, '+')
 }
 
-export function builtinTools(): Tool[] {
+export interface DefaultRegistryOptions {
+  scheduling?: SchedulingToolRuntimeDeps | null
+}
+
+function resolveSchedulingDeps(
+  options?: DefaultRegistryOptions | SchedulingToolRuntimeDeps | null
+): SchedulingToolRuntimeDeps | null {
+  if (!options) return null
+  if ('store' in options) return options
+  return options.scheduling ?? null
+}
+
+export function builtinTools(
+  options?: DefaultRegistryOptions | SchedulingToolRuntimeDeps | null
+): Tool[] {
+  const scheduling = resolveSchedulingDeps(options)
   return [
     new OpenAppTool(),
     new WebSearchTool(),
@@ -740,17 +895,25 @@ export function builtinTools(): Tool[] {
     new CreateFileTool(),
     new DeleteFileTool(),
     new GetWeatherTool(),
-    new EditTextTool()
+    new EditTextTool(),
+    new DraftReplyTool(),
+    new CreatePromptTool(),
+    ...(scheduling ? createSchedulingTools(scheduling) : [])
   ]
 }
 
-export function builtinToolNames(): ReadonlySet<string> {
-  return new Set(builtinTools().map((tool) => tool.spec.name))
+export function builtinToolNames(
+  options?: DefaultRegistryOptions | SchedulingToolRuntimeDeps | null
+): ReadonlySet<string> {
+  return new Set(builtinTools(options).map((tool) => tool.spec.name))
 }
 
-export function buildDefaultRegistry(_fileOps?: unknown): ToolRegistry {
+export function buildDefaultRegistry(
+  _fileOps?: unknown,
+  options?: DefaultRegistryOptions | SchedulingToolRuntimeDeps | null
+): ToolRegistry {
   const registry = new ToolRegistry()
-  for (const tool of builtinTools()) {
+  for (const tool of builtinTools(options)) {
     registry.register(tool)
   }
   return registry
