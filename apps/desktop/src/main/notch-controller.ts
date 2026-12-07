@@ -109,6 +109,12 @@ export interface NotchControllerOptions {
   polishLlm?: TranscriptPolisher
   /** Read per final transcript so display polish follows the live setting. */
   getDictationSettings?: () => DictationSettings
+  getActionToggles?: () => NativeActionToggles
+  getTargetEditable?: () => boolean | null
+  onClearStagedPrompt?: () => void
+  onClearStagedDraft?: () => void
+  mediaDuck?: AgentMediaDuck
+  restingEnabled?: boolean
   onActivity?: (activity: NotchActivity) => void
 
   onTurnComplete?: () => void
@@ -157,6 +163,16 @@ interface ActiveSession {
   endTimer: NodeJS.Timeout | null
   turnError: Error | null
   screenTurn: Promise<ScreenTurn> | null
+  targetEditable?: boolean | null
+}
+
+interface ActionTurnContext {
+  source: 'voice' | 'typed'
+  rawTranscript: string
+  displayTranscript: string
+  isCurrent: () => boolean
+  completeSession: () => void
+  fail: (message: string, spoken?: string | null) => Promise<void>
 }
 
 const MAX_SESSION_SECONDS = 120
@@ -164,12 +180,34 @@ const FILE_RESULTS_SAFETY_MS = 120_000
 const DEFAULT_SCREEN_QUESTION = 'What is this?'
 const DEFAULT_SCREEN_RESULT_VISIBLE_MS = 8_000
 const REPLACE_SELECTION_FAILED = "Couldn't replace your selection."
+const SCREEN_ACTION_DISABLED_MESSAGE =
+  'Point and ask about your screen is turned off in Agent settings.'
 /** A short beat after the voice ends before the notch leaves. */
 const SPEECH_END_GRACE_MS = 1_200
 /** Safety cap if the renderer never reports the end of speech. */
 const SPEECH_SAFETY_MS = 120_000
 /** Safety deadline if the renderer does not complete its dismiss animation. */
 const ESCAPE_DISMISS_FALLBACK_MS = 260
+
+function isPointingPromptOrDraftIntent(
+  transcript: string,
+  toggles: NativeActionToggles
+): boolean {
+  const trimmed = transcript.trim()
+  if (!trimmed) return false
+  if (toggles.createPrompt !== false && transcriptMentionsPrompt(trimmed)) {
+    return true
+  }
+  if (
+    toggles.insertText !== false &&
+    /\b(?:draft(?:\s+a)?\s+reply|reply\s+to\s+(?:this|that|him|her|them)|respond\s+to\s+(?:this|that|him|her|them)|write\s+back)\b/i.test(
+      trimmed
+    )
+  ) {
+    return true
+  }
+  return false
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
