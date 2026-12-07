@@ -189,47 +189,75 @@
       // This runs one beat after the final word, so offsets are measured from here.
       const afterWord = WORD_MS;
       const landDelay = LAND_AFTER - afterWord;
-      setTimeout(() => setPhase("finalizing"), FINALIZE_AFTER - afterWord);
-      setTimeout(() => {
+      later(() => setPhase("finalizing"), FINALIZE_AFTER - afterWord);
+      later(() => {
         setPhase("landed");
         setLanded(app, true);
       }, landDelay);
-      setTimeout(() => play((frontIndex + 1) % ORDER.length), landDelay + NEXT_AFTER);
+      later(() => play((frontIndex + 1) % ORDER.length), landDelay + NEXT_AFTER);
       return;
     }
     words[index].setAttribute("data-said", "");
-    setTimeout(() => reveal(app, words, index + 1), WORD_MS);
+    later(() => reveal(app, words, index + 1), WORD_MS);
   };
 
   const play = (index) => {
+    running = true;
     const prev = ORDER[frontIndex];
     const app = ORDER[index];
     if (prev !== app) setLanded(prev, false);
     frontIndex = index;
     setFront(app);
     setLanded(app, false);
-    setTimeout(() => {
+    later(() => {
       setPhase("rest");
       const words = renderWords(app);
-      setTimeout(() => {
+      later(() => {
         setPhase("listening");
         reveal(app, words, 0);
       }, 500);
     }, 900);
   };
 
-  ORDER.forEach((app) => setLanded(app, false));
-  setPhase("landed");
-  play(0);
-  // Flush the placement while transitions are off, then let later app
-  // rotations animate normally.
-  void stage.offsetHeight;
-  requestAnimationFrame(() => stage.removeAttribute("data-instant"));
+  const reset = () => {
+    clearTimers();
+    stage.setAttribute("data-instant", "");
+    ORDER.forEach((app) => setLanded(app, false));
+    frontIndex = 0;
+    setFront("messages");
+    setPhase("landed");
+    caption?.setAttribute("data-empty", "");
+    void stage.offsetHeight;
+    requestAnimationFrame(() => stage.removeAttribute("data-instant"));
+  };
+
+  const restart = () => {
+    reset();
+    play(0);
+  };
+
+  const pause = () => {
+    running = false;
+    clearTimers();
+  };
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const data = event.data;
+    if (!data || data.type !== "voicedesk-dictation") return;
+    if (data.action === "restart") restart();
+    else if (data.action === "pause") pause();
+  });
+
+  // Embedded, the parent starts the loop when the section reaches the screen.
+  // Opened on its own, the deck still runs without a parent to drive it.
+  reset();
+  if (window.parent === window) restart();
 
   let last = 0;
   const start = performance.now();
   const tick = (now) => {
-    if (now - last >= 32) {
+    if (running && now - last >= 32) {
       last = now;
       const active = phase === "listening" || phase === "finalizing";
       const time = (now - start) / 1000;
