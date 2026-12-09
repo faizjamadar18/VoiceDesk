@@ -636,18 +636,16 @@ export function resolveEvent(
 // --- tool schemas ------------------------------------------------------
 
 const LIST_DESCRIPTION =
-  "List upcoming calendar events and meetings on the user's schedule."
+  'List events on the primary calendar within a time window.'
 
 const CREATE_DESCRIPTION =
-  'Create a calendar event from an exact ISO 8601 start time, never a ' +
-  'relative date.'
+  'Create a calendar event at an exact ISO 8601 time, not a relative date.'
 
 const MOVE_DESCRIPTION =
-  'Move or reschedule an existing calendar event to an exact ISO 8601 start ' +
-  'time.'
+  'Reschedule an existing calendar event to an exact ISO 8601 start time.'
 
 const CANCEL_DESCRIPTION =
-  'Cancel or delete an existing calendar event.'
+  'Delete a calendar event and notify guests.'
 
 export function createCalendarTools(options: CalendarToolOptions): Tool[] {
   const callTool = options.callTool
