@@ -826,6 +826,9 @@ export function VoiceOsNotch({
               }}
             >
               {children}
+              {isThinking && activitySteps.length > 0 && (
+                <AgentActivityFooter steps={activitySteps} />
+              )}
             </div>
           </div>
         </div>
