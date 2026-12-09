@@ -1141,6 +1141,7 @@ export function VoiceOsPrompt({
             }
           }}
           style={{
+            display: "block",
             width: "100%",
             background: "transparent",
             border: "none",
