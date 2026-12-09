@@ -33,7 +33,8 @@ import {
   optionalString,
   specFor,
   stringOf,
-  truncate
+  truncate,
+  withCategory
 } from './support'
 
 export interface SlackChannel {
