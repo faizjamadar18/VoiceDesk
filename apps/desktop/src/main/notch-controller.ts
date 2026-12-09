@@ -1396,6 +1396,7 @@ export class NotchController {
     }
 
     this.acting = true
+    this.resetTurnSteps()
     this.emit('acting', displayTranscript, 'Working on it…')
     const targetEditable = this.resolveTurnTargetEditable(session)
 
