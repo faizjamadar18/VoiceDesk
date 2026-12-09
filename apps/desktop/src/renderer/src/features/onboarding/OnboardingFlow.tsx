@@ -149,7 +149,7 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
       <div className="w-full h-full">
         {currentStep === 1 && (
           <Screen1Permissions
-            onNext={() => setCurrentStep(2)}
+            onNext={() => goToStep(2)}
             screenPermissionGranted={screenPermissionGranted}
             onGrantScreenPermission={handleGrantScreenPermission}
           />
