@@ -820,7 +820,8 @@ export class CreatePromptTool implements Tool {
     ),
     risk: 'write',
     requiresConfirmation: false,
-    actionLabel: 'create_prompt'
+    actionLabel: 'create_prompt',
+    category: 'writing'
   }
 
   run(arguments_: Record<string, unknown>, ctx: NativeToolContext): ToolOutcome {
