@@ -1839,8 +1839,8 @@ export default function Notch(): JSX.Element {
     handsFree
   })
   hasExpandedContentRef.current = hasExpandedContent
-  const shouldHideRestingSurface =
-    !onboardingCompleted && presentation.mode === 'idle' && !isDismissing
+  // Temporarily hide the resting notch completely so it only opens on keystrokes.
+  const shouldHideRestingSurface = presentation.mode === 'idle' && !isDismissing
   const hoverEligible =
     onboardingCompleted &&
     shouldEnableNotchHoverAffordance({ hideTopNotch }) &&
