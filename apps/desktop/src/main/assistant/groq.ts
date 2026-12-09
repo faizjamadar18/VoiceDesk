@@ -1154,6 +1154,63 @@ export class ResilientLlmClient implements LlmClient {
       }
       if (!progressed) break
     }
+    if (requestTooLarge !== null) {
+      throw requestTooLarge
+    }
+    throw new GroqError('All Groq models failed: ' + failures.join('; '))
+  }
+
+  /** Raw completion for the category router, with the same model fallback. */
+  async complete(
+    prompt: string,
+    options: {
+      system?: string
+      maxTokens?: number
+      temperature?: number
+    } = {}
+  ): Promise<string> {
+    const failures: string[] = []
+    const now = this.clock()
+    const order = this.ordered()
+    const spent = new Map<string, number>()
+    let remainingAttempts = this.maxAttempts
+
+    while (remainingAttempts > 0) {
+      let progressed = false
+      for (const client of order) {
+        if (remainingAttempts <= 0) break
+        if (typeof client.complete !== 'function') continue
+        const cooling = (this.skipUntil.get(client.model) ?? 0) > now
+        const limit = cooling ? 1 : this.attempts
+        const used = spent.get(client.model) ?? 0
+        if (used >= limit) continue
+
+        progressed = true
+        remainingAttempts -= 1
+        spent.set(client.model, used + 1)
+        try {
+          if (used > 0) {
+            await this.sleep(this.backoff * used)
+          }
+          return await client.complete(prompt, options)
+        } catch (error) {
+          if (
+            error instanceof GroqQuotaError ||
+            error instanceof GroqRequestTooLargeError
+          ) {
+            this.skipUntil.set(client.model, this.clock() + this.cooldown)
+            failures.push(`${client.model}: ${error.message}`)
+            continue
+          }
+          if (error instanceof GroqError) {
+            failures.push(`${client.model}: ${error.message}`)
+            continue
+          }
+          throw error
+        }
+      }
+      if (!progressed) break
+    }
     throw new GroqError('All Groq models failed: ' + failures.join('; '))
   }
 }
