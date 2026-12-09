@@ -1159,6 +1159,7 @@ describe('AssistantService dynamic BYOK language model config', () => {
     expect(openAiRes.message).toBe('Completions reply.')
     expect(urls).toEqual([
       'https://api.openai.com/v1/chat/completions',
+      'https://api.openai.com/v1/chat/completions',
       'https://api.openai.com/v1/chat/completions'
     ])
 
