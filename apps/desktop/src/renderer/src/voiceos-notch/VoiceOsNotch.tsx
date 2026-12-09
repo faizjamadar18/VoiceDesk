@@ -464,8 +464,6 @@ export function VoiceOsNotch({
     transition: rendererGeometryTransition
   };
 
-  const expandedBottomInsetPx = EXPANDED_SURFACE_CONTENT_BOTTOM_INSET_PX;
-
   return (
     <div
       style={{
