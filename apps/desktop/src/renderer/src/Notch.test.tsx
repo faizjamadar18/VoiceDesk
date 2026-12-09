@@ -956,6 +956,96 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
       expect((getProps(recollapsedVeil!)?.style as Record<string, unknown>)?.background).toBe(
         'transparent'
       )
+      expect((getProps(recollapsedVeil!)?.style as Record<string, unknown>)?.opacity).toBe(0)
+    } finally {
+      win.innerWidth = prevInnerWidth
+    }
+  })
+
+  it('toggles hideTopNotch false -> true -> false in real time with opacity 0/1 while keeping surface clickable and resets stale idle content', async () => {
+    const win = globalThis.window as unknown as { innerWidth: number }
+    const prevInnerWidth = win.innerWidth
+    win.innerWidth = 720
+    try {
+      const { api, callbacks } = installFakeKestrelApi()
+      api.getSettingsSync.mockReturnValue({
+        hotkey: 'Control+Space',
+        onboardingCompleted: true,
+        hideTopNotch: false
+      })
+      api.getSettings.mockResolvedValueOnce({
+        hotkey: 'Control+Space',
+        onboardingCompleted: true,
+        hideTopNotch: false
+      } as unknown as { hotkey: string })
+
+      const { default: Notch } = await import('./Notch')
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      // Produce a completed turn with transcript/message, then transition to idle via onState
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'result',
+          transcript: 'What is the weather?',
+          selectedText: [],
+          message: 'Sunny 72F',
+          spoken: null,
+          at: Date.now()
+        })
+      })
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'idle',
+          transcript: null,
+          message: null,
+          at: Date.now()
+        })
+      })
+
+      // Visible at rest when hideTopNotch is false
+      const visibleVeil = findNode(
+        container,
+        (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.clipPath !== undefined
+      )
+      expect((getProps(visibleVeil!)?.style as Record<string, unknown>)?.background).toBe('#000')
+      expect((getProps(visibleVeil!)?.style as Record<string, unknown>)?.opacity).toBe(1)
+
+      // Toggle hideTopNotch -> true via live broadcast
+      await act(async () => {
+        callbacks.onSettingsChanged?.({ onboardingCompleted: true, hideTopNotch: true })
+        await flushMicrotasks()
+      })
+
+      const surfaceNode = findNode(
+        container,
+        (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined
+      )
+      expect(getAttr(surfaceNode!, 'data-agent-notch-geometry-key')).toBe('150|176|4|4')
+      expect((getProps(surfaceNode!)?.style as Record<string, unknown>)?.pointerEvents).toBe('auto')
+      const hiddenVeil = findNode(
+        container,
+        (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.clipPath !== undefined
+      )
+      expect((getProps(hiddenVeil!)?.style as Record<string, unknown>)?.background).toBe(
+        'transparent'
+      )
+      expect((getProps(hiddenVeil!)?.style as Record<string, unknown>)?.opacity).toBe(0)
+
+      // Toggle hideTopNotch -> false via live broadcast
+      await act(async () => {
+        callbacks.onSettingsChanged?.({ onboardingCompleted: true, hideTopNotch: false })
+        await flushMicrotasks()
+      })
+
+      const restoredVeil = findNode(
+        container,
+        (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.clipPath !== undefined
+      )
+      expect((getProps(restoredVeil!)?.style as Record<string, unknown>)?.background).toBe('#000')
+      expect((getProps(restoredVeil!)?.style as Record<string, unknown>)?.opacity).toBe(1)
     } finally {
       win.innerWidth = prevInnerWidth
     }
