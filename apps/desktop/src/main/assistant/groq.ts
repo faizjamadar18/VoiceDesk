@@ -18,6 +18,7 @@ import {
   completeProviderText,
   getOpenRouterModelMetadata,
   isImageRejectionError,
+  ProviderRequestError,
   type ProviderRuntimeConfig
 } from '../language-providers'
 import { currentTimezone } from '../scheduling/timezone'
