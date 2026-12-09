@@ -1404,6 +1404,10 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
     patch.onboardingCompleted !== undefined
       ? patch.onboardingCompleted
       : current.onboardingCompleted === true
+  const nextOnboardingStep =
+    patch.onboardingStep !== undefined ? Math.floor(patch.onboardingStep) : current.onboardingStep
+  const nextSkippedDictation =
+    patch.skippedDictation !== undefined ? patch.skippedDictation : current.skippedDictation
   const nextToggleSounds =
     patch.toggleSounds !== undefined ? patch.toggleSounds : current.toggleSounds !== false
   const nextMuteWhenDictating =
