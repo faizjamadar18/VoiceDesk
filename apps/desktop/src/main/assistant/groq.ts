@@ -155,7 +155,8 @@ export class GroqClient implements LlmClient {
     history: ChatTurn[] = [],
     selectedText?: string | null,
     activeNotificationContext?: string | null,
-    images?: readonly AssistantTurnImage[] | null
+    images?: readonly AssistantTurnImage[] | null,
+    requireTool = false
   ): Promise<LlmReply> {
     return this.chooseWithMemory(
       transcript,
