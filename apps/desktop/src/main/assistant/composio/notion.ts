@@ -303,13 +303,13 @@ export function parseSpokenTarget(name: string): {
 // --- tool schemas ------------------------------------------------------
 
 const SEARCH_DESCRIPTION =
-  'Find Notion pages and databases by title, name, or keywords.'
+  'Find Notion pages and databases by title.'
 const READ_DESCRIPTION =
-  'Read the text, notes, and content on a Notion page. Use this when the user asks to read, see, or summarize a page by name or id.'
+  'Read text from up to 100 top-level blocks of a Notion page by name or ID.'
 const QUERY_DESCRIPTION =
-  'Read, search, and filter rows or entries from a Notion database or table.'
+  'Read rows from a Notion database by name or ID; no row filtering.'
 const CREATE_DESCRIPTION =
-  'Create a new Notion page inside a parent page or database, with a title and optional text.'
+  'Create a titled Notion page under a page or database, with optional Markdown.'
 
 export function createNotionTools(options: NotionToolOptions): Tool[] {
   const callTool = options.callTool
