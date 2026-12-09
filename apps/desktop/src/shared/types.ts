@@ -2381,6 +2381,7 @@ export interface KestrelApi {
   saveSettings: (settings: Partial<KestrelSettings>) => Promise<SaveSettingsResult>
   /** Suspend push-to-talk triggers while a shortcut is being recorded. */
   setShortcutCapture?: (enabled: boolean) => void
+  onKeyEvent?: (callback: (event: KeyEventPayload) => void) => () => void
   hideWindow: () => void
   quitApp: () => void
   minimizeWindow: () => void
