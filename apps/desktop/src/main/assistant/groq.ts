@@ -230,6 +230,8 @@ export class GroqClient implements LlmClient {
         : undefined
     let response: Response | undefined
     let elapsedMs = 0
+    let systemSuffix: string | null = null
+    let requireToolCall = requireTool
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const body = this.buildBody(
         transcript,
