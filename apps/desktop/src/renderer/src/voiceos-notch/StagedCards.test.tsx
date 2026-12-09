@@ -395,17 +395,20 @@ describe('VoiceOS 0.1.45 transcript shot markers & prompt markdown', () => {
     expect(chip).not.toBeNull()
     expect(getAttr(chip!, 'aria-label')).toBe('Screenshot 1')
 
-    // Without shot tags, preserves VoiceOsMarkdown (e.g., strong bold tag)
+    // Without shot tags, renders plain text inside .vos-prompt-reveal without <p> margin wrapper
     await act(async () => {
       root.render(
         createElement(VoiceOsPrompt, {
-          text: 'Plain **bold** prompt',
+          text: 'Plain prompt text',
           gestureShotThumbs: { 1: thumb }
         })
       )
     })
     expect(findNode(container, (n) => hasClass(n, 'agent-notch-prompt-image-ref'))).toBeNull()
-    expect(findNode(container, (n) => tagOf(n) === 'strong')).not.toBeNull()
+    const reveal = findNode(container, (n) => hasClass(n, 'vos-prompt-reveal'))
+    expect(reveal).not.toBeNull()
+    expect(textOf(reveal!)).toBe('Plain prompt text')
+    expect(findNode(container, (n) => tagOf(n) === 'p')).toBeNull()
   })
 
   it('VoiceOsMarkdown variant="prompt" avoids conflicting inline styles, renders inline shot refs in p/li/h1-h3, and supports task checkboxes', async () => {
