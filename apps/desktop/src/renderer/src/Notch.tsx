@@ -1881,7 +1881,7 @@ export default function Notch(): JSX.Element {
       onCancel={startDismissAnimation}
       handsFree={presentation.showHandsFreeLock}
       onCancelHandsFree={handleCancelHandsFree}
-      onActivate={onboardingCompleted ? handleStartTypingFromIdle : undefined}
+      onActivate={!shouldHideRestingSurface && onboardingCompleted ? handleStartTypingFromIdle : undefined}
       onToggleVoice={handleToggleVoice}
       remainingSeconds={remainingSeconds}
       bandAccessory={
