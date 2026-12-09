@@ -200,6 +200,8 @@ export interface AssistantServiceOptions {
   getInstalledAppNames?: () => string[]
   /** Optional fallback resolver for whether the focused external field is editable. */
   getTargetEditable?: () => boolean | null
+  /** Progress callback for the pill UI: routing, chosen categories, tool stages. */
+  onTurnStage?: (stage: TurnStage) => void
 }
 
 export interface HealthResponse {
