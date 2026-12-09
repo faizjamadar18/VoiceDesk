@@ -285,7 +285,8 @@ export class SearchFilesTool implements Tool {
     ),
     risk: 'read',
     requiresConfirmation: false,
-    actionLabel: 'search_files'
+    actionLabel: 'search_files',
+    category: 'local_files'
   }
 
   async run(arguments_: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
