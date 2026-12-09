@@ -4,6 +4,7 @@ import skyClouds from '../../assets/skyClouds.webp'
 import notionIcon from '../../assets/notion.webp'
 import { DemoPill } from './DemoPill'
 import { getKeyDisplay } from './KeyboardKey'
+import { detectShortcutPlatform } from '../profile/shortcut-keys'
 
 const DEMO_CLEAN_TEXT = 'The deadline is Friday.'
 const DEMO_SPOKEN_TEXT = 'umm.. the deadline is Tuesday, actually Friday'
