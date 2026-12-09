@@ -1390,7 +1390,16 @@ describe('AssistantService agent memory injection & turn completion', () => {
       const body = JSON.parse(String(init.body)) as {
         messages: Array<{ role: string; content: string }>
       }
-      seenSystemPrompts.push(body.messages.find((m) => m.role === 'system')?.content ?? '')
+      const system = body.messages.find((m) => m.role === 'system')?.content ?? ''
+      if (system.includes('Choose which available category')) {
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: '{"categories":["chat"]}' } }]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      seenSystemPrompts.push(system)
       return new Response(
         JSON.stringify({ choices: [{ message: { content: 'Answer from model.' } }] }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
