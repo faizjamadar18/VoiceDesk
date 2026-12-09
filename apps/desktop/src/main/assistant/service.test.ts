@@ -2810,8 +2810,8 @@ describe('Phase 2B: Toggle gating, PromptInsert integration, OpenApp parity, and
       images: [{ imageBase64: PNG_BASE64, mimeType: 'image/png', label: 'Screenshot 1' }]
     })
     expect(resOn.status).toBe('ok')
-    expect(openAiFetch).toHaveBeenCalledTimes(1)
-    const serializedOn = JSON.stringify(fetchBodies[0])
+    expect(openAiFetch).toHaveBeenCalledTimes(2)
+    const serializedOn = JSON.stringify(workerBodies[0])
     expect(serializedOn).toContain(`data:image/png;base64,${PNG_BASE64}`)
 
     // With insertText disabled, images must NOT be forwarded.
