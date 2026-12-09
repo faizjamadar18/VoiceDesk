@@ -278,8 +278,17 @@ export interface LlmClient {
     history?: ChatTurn[],
     selectedText?: string | null,
     activeNotificationContext?: string | null,
-    images?: readonly AssistantTurnImage[] | null
+    images?: readonly AssistantTurnImage[] | null,
+    requireTool?: boolean
   ): Promise<LlmReply>
+  /**
+   * Raw text completion with no tools and no history, used for the small
+   * category-router call. Optional so existing test fakes stay valid.
+   */
+  complete?(
+    prompt: string,
+    options?: { system?: string; maxTokens?: number; temperature?: number }
+  ): Promise<string>
 }
 
 export interface PendingRecord {
