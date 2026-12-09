@@ -26,6 +26,7 @@ import {
   type DictationSettings,
   type EffectiveTheme,
   type KestrelSettings,
+  type KeyEventPayload,
   type NativeActionStatus,
   type NativeActionToggles,
   type NativeActionsListResult,
