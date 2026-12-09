@@ -27,7 +27,11 @@ export interface KeyDisplayInfo {
 
 const LEGACY_KEY_MAP: Record<string, string> = {
   command: 'command-left',
+  cmd: 'command-left',
+  meta: 'command-left',
+  win: 'command-left',
   control: 'control-left',
+  ctrl: 'control-left',
   option: 'option-left',
   shift: 'shift-left',
   alt: 'option-left'
