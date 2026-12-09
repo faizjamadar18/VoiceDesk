@@ -409,10 +409,13 @@ export class GroqClient implements LlmClient {
       messages: [
         {
           role: 'system',
-          content: buildAssistantSystemPrompt(this.clock, memoryContext, {
-            timezone: resolvedTimezone,
-            activeNotificationContext: resolvedNotificationContext
-          })
+          content:
+            buildAssistantSystemPrompt(this.clock, memoryContext, {
+              timezone: resolvedTimezone,
+              activeNotificationContext: resolvedNotificationContext,
+              activeCategories: activeCategoriesFromSpecs(specs)
+            }) +
+            (systemSuffix ? `\n\n${systemSuffix}` : '')
         },
         ...history.map((turn) => ({ role: turn.role, content: turn.content })),
         {
