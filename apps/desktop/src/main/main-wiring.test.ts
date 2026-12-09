@@ -1325,3 +1325,124 @@ describe('native actions IPC helpers', () => {
     )
   })
 })
+
+describe('onboarding progress & key-event forwarding helpers', () => {
+  it('passes onboardingStep and skippedDictation through buildNonProviderSettingsPatch when valid', () => {
+    const omitted = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS
+    })
+    expect('onboardingStep' in omitted).toBe(false)
+    expect('skippedDictation' in omitted).toBe(false)
+
+    const valid = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      onboardingStep: 3.9,
+      skippedDictation: true
+    })
+    expect(valid.onboardingStep).toBe(3)
+    expect(valid.skippedDictation).toBe(true)
+
+    const invalid = buildNonProviderSettingsPatch({
+      hotkey: 'Control+Alt',
+      asrMode: 'nemo',
+      dictation: DEFAULT_DICTATION_SETTINGS,
+      onboardingStep: 0,
+      skippedDictation: 'true' as unknown as boolean
+    })
+    expect('onboardingStep' in invalid).toBe(false)
+    expect(invalid.skippedDictation).toBe(false)
+  })
+
+  it('applies and restores Shift+CapsLock without globalShortcut reservation', async () => {
+    const registered = new Set<string>()
+    const register = vi.fn((hotkey: string) => {
+      if (hotkey.toLowerCase().includes('capslock')) return false
+      registered.add(hotkey)
+      return true
+    })
+    const unregister = vi.fn((hotkey: string) => {
+      registered.delete(hotkey)
+    })
+    const backend: HotkeyRegistrationBackend = {
+      isRegistered: (hotkey) => registered.has(hotkey),
+      register,
+      unregister,
+      isCaptureActive: () => false,
+      applyState: vi.fn(),
+      restartAgentHook: vi.fn(async () => ({ ok: true, error: null })),
+      restartDictationHook: vi.fn(async () => ({ ok: true, error: null })),
+      restartHandsFreeHook: vi.fn(async () => ({ ok: true, error: null }))
+    }
+
+    const result = await applyCrossModeHotkeys(
+      {
+        agentHotkeys: ['Control+Alt'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: DEFAULT_HANDS_FREE_HOTKEY
+      },
+      {
+        agentHotkeys: ['Shift+CapsLock'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: DEFAULT_HANDS_FREE_HOTKEY
+      },
+      backend
+    )
+    expect(result).toEqual({ ok: true, error: null })
+    expect(register).not.toHaveBeenCalledWith('Shift+CapsLock')
+
+    const restored = restoreShortcutsAfterCapture(
+      {
+        agentHotkeys: ['Shift+CapsLock'],
+        dictationHotkeys: ['Control+Shift'],
+        handsFreeHotkey: DEFAULT_HANDS_FREE_HOTKEY
+      },
+      backend
+    )
+    expect(restored.hotkeyRegistered).toBe(true)
+    expect(restored.hotkeyError).toBeNull()
+    expect(register).not.toHaveBeenCalledWith('Shift+CapsLock')
+  })
+
+  it('forwards IPC.keyEvent only when capture is enabled and mainWindow is alive and visible', () => {
+    const event = { type: 'keydown' as const, key: 'control-left', eventTimeMs: 12345 }
+    const send = vi.fn()
+    const visibleWin = {
+      isDestroyed: () => false,
+      isVisible: () => true,
+      webContents: { isDestroyed: () => false, send }
+    }
+
+    expect(forwardCapturedKeyEvent(visibleWin, false, event)).toBe(false)
+    expect(forwardCapturedKeyEvent(null, true, event)).toBe(false)
+    expect(
+      forwardCapturedKeyEvent(
+        { ...visibleWin, isVisible: () => false },
+        true,
+        event
+      )
+    ).toBe(false)
+    expect(
+      forwardCapturedKeyEvent(
+        { ...visibleWin, isDestroyed: () => true },
+        true,
+        event
+      )
+    ).toBe(false)
+    expect(
+      forwardCapturedKeyEvent(
+        { ...visibleWin, webContents: { isDestroyed: () => true, send } },
+        true,
+        event
+      )
+    ).toBe(false)
+    expect(send).not.toHaveBeenCalled()
+
+    expect(forwardCapturedKeyEvent(visibleWin, true, event)).toBe(true)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledWith(IPC.keyEvent, event)
+  })
+})
