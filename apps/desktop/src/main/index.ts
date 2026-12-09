@@ -1707,6 +1707,9 @@ function setShortcutCapture(enabled: boolean): void {
     // Drop any in-flight trigger state so releasing the keys in the recorder cannot
     // finish a dictation or agent turn that started before the editor opened.
     shortcutEngine?.setEnabled(false)
+    if (unifiedKeyHook === null) {
+      void ensureUnifiedKeyHook()
+    }
     return
   }
 
