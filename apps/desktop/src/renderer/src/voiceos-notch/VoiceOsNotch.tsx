@@ -506,7 +506,7 @@ export function VoiceOsNotch({
               position: "absolute",
               inset: 0,
               background: effectiveCollapsedNotchHidden ? "transparent" : "#000",
-              opacity: 1,
+              opacity: effectiveCollapsedNotchHidden ? 0 : 1,
               boxShadow: "none",
               clipPath,
               WebkitClipPath: clipPath,
