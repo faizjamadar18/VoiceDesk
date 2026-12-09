@@ -1209,7 +1209,7 @@ describe('AssistantService dynamic BYOK language model config', () => {
     }
     const customRespRes = await service.act('hello')
     expect(customRespRes.message).toBe('Responses reply.')
-    expect(urls[4]).toBe('http://127.0.0.1:9000/v1/responses')
+    expect(urls[7]).toBe('http://127.0.0.1:9000/v1/responses')
 
     // 5. Custom with blank baseUrl is treated as disconnected.
     activeConfig = {
