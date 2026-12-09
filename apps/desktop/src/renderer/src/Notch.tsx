@@ -55,6 +55,7 @@ import { openMicrophoneStream } from './features/profile/microphone'
 import { ScheduleCard } from './voiceos-notch/ScheduleCard'
 import { StagedDraftCard, StagedPromptCard } from './voiceos-notch/StagedCards'
 import VoiceOsNotch from './voiceos-notch/VoiceOsNotch'
+import { AgentActivityFooter } from './voiceos-notch/AgentActivitySteps'
 import {
   VoiceOsAnswer,
   VoiceOsBottomHint,
