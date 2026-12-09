@@ -103,6 +103,7 @@ import {
   buildMainWindowAppearanceOptions,
   buildNonProviderSettingsPatch,
   extractSpeechSynthesizeOptions,
+  forwardCapturedKeyEvent,
   handleExternalWindowOpen,
   listNativeActions,
   openScreenRecordingSettings,
