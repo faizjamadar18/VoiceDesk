@@ -227,7 +227,11 @@ describe('Dynamic memory injection in LLM clients', () => {
       clock: FIXED_CLOCK
     })
     await plainClient.choose('hello', [])
-    expect(systemMessages[0]).toBe(buildAssistantSystemPrompt(FIXED_CLOCK))
+    // With no specs offered, the worker prompt is chat-only: no provider blocks.
+    const chatPrompt = buildAssistantSystemPrompt(FIXED_CLOCK, null, {
+      activeCategories: new Set()
+    })
+    expect(systemMessages[0]).toBe(chatPrompt)
 
     // Dynamic getMemoryContext updates between calls without rebuilding client
     let memory: AgentMemoryContext | null = {
