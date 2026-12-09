@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { CSSProperties, JSX } from 'react'
 import { useSystemTheme } from '../../context/ThemeContext'
+import { detectShortcutPlatform } from './shortcut-keys'
 
 export type KeyboardKeyVariant = 'tile' | 'inline'
 
