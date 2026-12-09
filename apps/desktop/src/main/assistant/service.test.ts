@@ -2222,6 +2222,14 @@ describe('AssistantService scheduling & reminders integration', () => {
           messages: Array<{ role: string; content: string }>
           tools?: Array<{ function: { name: string } }>
         }
+        if (String(init.body).includes('Choose which available category')) {
+          return new Response(
+            JSON.stringify({
+              choices: [{ message: { content: '{"categories":["reminders"]}' } }]
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        }
         seenSystemPrompts.push(body.messages.find((m) => m.role === 'system')?.content ?? '')
         seenToolNamesPerCall.push((body.tools ?? []).map((t) => t.function.name))
 
