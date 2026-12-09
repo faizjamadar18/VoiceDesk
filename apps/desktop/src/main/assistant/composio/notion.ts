@@ -784,5 +784,8 @@ export function createNotionTools(options: NotionToolOptions): Tool[] {
     }
   }
 
-  return [search, readPage, queryDatabase, createPage]
+  return withCategory(
+    [search, readPage, queryDatabase, createPage],
+    'notion'
+  )
 }
