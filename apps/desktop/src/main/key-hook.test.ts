@@ -62,6 +62,7 @@ vi.mock('uiohook-napi', () => ({
 }))
 
 import {
+  buildKeyBinding,
   startKeyHooks,
   startUnifiedKeyHook,
   uiohookKeycodeToToken,
