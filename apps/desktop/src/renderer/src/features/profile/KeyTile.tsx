@@ -115,7 +115,7 @@ function getDirectionalIndicator(side: string | undefined, showText = false): st
   return getSideHintLabel(side)
 }
 
-function getKeyDisplay(
+export function getKeyDisplay(
   keyboardKey: string,
   platform: string,
   options: { showDirectionalText?: boolean; format?: 'symbol' | 'label' | 'both' } = {}
