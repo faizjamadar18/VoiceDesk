@@ -118,6 +118,8 @@ export interface VoiceOsNotchProps {
   bandAccessory?: ReactNode;
   /** Reports the rendered surface size so the host can set its hit region. */
   onGeometryChange?: (geometry: { width: number; height: number }) => void;
+  /** Live progress tags shown in thinking mode, oldest first. */
+  activitySteps?: NotchActivityStep[];
   /** The expanded body: any Kestrel content. */
   children?: ReactNode;
 }
