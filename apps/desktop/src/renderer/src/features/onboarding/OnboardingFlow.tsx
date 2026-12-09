@@ -7,18 +7,70 @@ import { Screen2LocalModel } from './Screen2LocalModel'
 import { Screen2AgentKeyTester } from './Screen2AgentKeyTester'
 import { Screen3DictationIntro } from './Screen3DictationIntro'
 import { Screen4DictationKeyTester } from './Screen4DictationKeyTester'
+import {
+  OnboardingMusicButton,
+  useOnboardingAmbientMusic
+} from './OnboardingMusicButton'
 import { useDocumentThemeOverride } from '../../context/ThemeContext'
 import { useAuth } from '../auth/useAuth'
 import { completeOnboarding } from './onboarding-gate'
 
+function clampOnboardingStep(step: unknown): OnboardingStep {
+  if (typeof step !== 'number' || !Number.isFinite(step)) {
+    return 1
+  }
+  const rounded = Math.floor(step)
+  if (rounded <= 1) return 1
+  if (rounded >= 5) return 5
+  return rounded as OnboardingStep
+}
+
 export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element {
   useDocumentThemeOverride('light')
-  const [currentStep, setCurrentStep] = useState<OnboardingStep>(1)
+  const { muted: isMusicMuted, toggleMuted: toggleMusicMuted } = useOnboardingAmbientMusic()
+  const [currentStep, setCurrentStep] = useState<OnboardingStep>(() =>
+    clampOnboardingStep(window.kestrel?.getSettingsSync?.()?.onboardingStep)
+  )
   const [screenPermissionGranted, setScreenPermissionGranted] = useState(false)
   const modelBackHandlerRef = useRef<(() => boolean) | null>(null)
+  const hasUserNavigatedRef = useRef(false)
   const { signOut, user } = useAuth()
+
+  useEffect(() => {
+    const syncStep = window.kestrel?.getSettingsSync?.()?.onboardingStep
+    if (typeof syncStep === 'number') {
+      return
+    }
+    const getSettings = window.kestrel?.getSettings
+    if (typeof getSettings !== 'function') return
+
+    let active = true
+    void Promise.resolve(getSettings())
+      .then((settings) => {
+        if (!active || hasUserNavigatedRef.current) return
+        if (typeof settings?.onboardingStep === 'number') {
+          setCurrentStep(clampOnboardingStep(settings.onboardingStep))
+        }
+      })
+      .catch(() => {})
+
+    return () => {
+      active = false
+    }
+  }, [])
+
   const handleGrantScreenPermission = useCallback(() => {
     setScreenPermissionGranted(true)
+  }, [])
+
+  const goToStep = useCallback((nextStep: OnboardingStep): void => {
+    hasUserNavigatedRef.current = true
+    setCurrentStep(nextStep)
+    try {
+      void window.kestrel?.saveSettings?.({ onboardingStep: nextStep })
+    } catch {
+      // ignore missing IPC in tests
+    }
   }, [])
 
   // Calculate progress
