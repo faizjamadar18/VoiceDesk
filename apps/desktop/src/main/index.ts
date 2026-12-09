@@ -1383,6 +1383,14 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
   ) {
     throw new Error('Invalid side notch hidden-until timestamp.')
   }
+  if (
+    patch.onboardingStep !== undefined &&
+    (typeof patch.onboardingStep !== 'number' ||
+      !Number.isFinite(patch.onboardingStep) ||
+      patch.onboardingStep < 1)
+  ) {
+    throw new Error('Invalid onboarding step setting.')
+  }
 
   const nextLaunchAtLogin =
     patch.launchAtLogin !== undefined ? patch.launchAtLogin : current.launchAtLogin !== false
