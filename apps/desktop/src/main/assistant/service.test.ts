@@ -1107,12 +1107,18 @@ describe('AssistantService dynamic BYOK language model config', () => {
           JSON.stringify({
             object: 'response',
             status: 'completed',
-            output: [{ type: 'message', content: [{ type: 'output_text', text: 'Responses reply.' }] }]
+            output: [
+              {
+                type: 'message',
+                content: [{ type: 'output_text', text: text ?? 'Responses reply.' }]
+              }
+            ]
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         )
       }
-      if (urls.length === 1) {
+      if (!isRouter && !toolCallSent) {
+        toolCallSent = true
         return new Response(
           JSON.stringify({
             choices: [
