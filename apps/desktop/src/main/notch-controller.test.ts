@@ -2526,9 +2526,353 @@ describe('NotchController resting idle lifecycle', () => {
 
     // Re-enabling resting mode then disposing still force-hides on teardown
     context.controller.setRestingEnabled(true)
+    // Repeating the same restingEnabled state is a no-op (does not re-notify presenter)
+    context.controller.setRestingEnabled(true)
+    expect(context.presenter.restingStates).toEqual([true, false, true])
+
     context.controller.openTextComposerFromTap()
     context.controller.dispose()
     expect(context.presenter.hidden).toBe(2)
+  })
+})
+
+describe('NotchController turn stages', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function holdAct(context: ReturnType<typeof setup>) {
+    let release: (response: ActionResponse) => void = () => {}
+    context.actionClient.act = vi.fn(
+      () =>
+        new Promise<ActionResponse>((resolve) => {
+          release = resolve
+        })
+    )
+    return {
+      release: (response: ActionResponse = { status: 'ok', action: 'none', message: 'Done.' }) =>
+        release(response)
+    }
+  }
+
+  function lastPayload(context: ReturnType<typeof setup>): NotchStatePayload | undefined {
+    return context.presenter.payloads.at(-1)
+  }
+
+  it('produces no activity pills on routing while updating message to Thinking…', async () => {
+    const context = setup()
+    const held = holdAct(context)
+    const pending = context.controller.submitText('send an email')
+
+    context.controller.applyTurnStage({ kind: 'routing' })
+
+    const payload = lastPayload(context)
+    expect(payload?.phase).toBe('acting')
+    expect(payload?.steps ?? []).toEqual([])
+    expect(payload?.message).toBe('Thinking…')
+
+    held.release()
+    await pending
+  })
+
+  it('produces no activity pills on route while updating status message', async () => {
+    const context = setup()
+    const held = holdAct(context)
+    const pending = context.controller.submitText('send an email')
+
+    context.controller.applyTurnStage({ kind: 'routing' })
+    context.controller.applyTurnStage({ kind: 'route', categories: ['gmail', 'slack'] })
+
+    expect(lastPayload(context)?.steps ?? []).toEqual([])
+    expect(lastPayload(context)?.message).toContain('Gmail')
+
+    context.controller.applyTurnStage({ kind: 'route', categories: ['apps'] })
+    expect(lastPayload(context)?.steps ?? []).toEqual([])
+    expect(lastPayload(context)?.message).toBe('Opening app…')
+
+    context.controller.applyTurnStage({ kind: 'route', categories: ['writing'] })
+    expect(lastPayload(context)?.steps ?? []).toEqual([])
+    expect(lastPayload(context)?.message).toBe('Writing…')
+
+    held.release()
+    await pending
+  })
+
+  it('adds a running pill with id and toolName on tool, marks prior tool done, and deduplicates repeated running tool calls', async () => {
+    const context = setup()
+    const held = holdAct(context)
+    const pending = context.controller.submitText('send an email')
+
+    context.controller.applyTurnStage({ kind: 'routing' })
+    context.controller.applyTurnStage({ kind: 'route', categories: ['gmail'] })
+    context.controller.applyTurnStage({
+      kind: 'tool',
+      tool: 'send_email',
+      label: 'Send email'
+    })
+
+    const firstSteps = lastPayload(context)?.steps ?? []
+    expect(firstSteps).toHaveLength(1)
+    expect(firstSteps[0]).toMatchObject({
+      toolName: 'send_email',
+      label: 'Running Send email…',
+      state: 'running'
+    })
+    const firstId = firstSteps[0]?.id
+    expect(typeof firstId).toBe('string')
+    expect(firstId?.length).toBeGreaterThan(0)
+
+    // Repeating the same running tool/label does not push a duplicate pill.
+    context.controller.applyTurnStage({
+      kind: 'tool',
+      tool: 'send_email',
+      label: 'Send email'
+    })
+    const dedupedSteps = lastPayload(context)?.steps ?? []
+    expect(dedupedSteps).toHaveLength(1)
+    expect(dedupedSteps[0]?.id).toBe(firstId)
+    expect(dedupedSteps[0]?.state).toBe('running')
+
+    // Starting a different tool marks the prior running pill done and appends the new one.
+    context.controller.applyTurnStage({
+      kind: 'tool',
+      tool: 'read_calendar',
+      label: 'Read calendar'
+    })
+    const twoSteps = lastPayload(context)?.steps ?? []
+    expect(twoSteps).toHaveLength(2)
+    expect(twoSteps[0]).toEqual({
+      id: firstId,
+      toolName: 'send_email',
+      label: 'Running Send email…',
+      state: 'done'
+    })
+    expect(twoSteps[1]).toMatchObject({
+      toolName: 'read_calendar',
+      label: 'Running Read calendar…',
+      state: 'running'
+    })
+    expect(twoSteps[1]?.id).toBeTruthy()
+    expect(twoSteps[1]?.id).not.toBe(firstId)
+
+    held.release()
+    await pending
+  })
+
+  it('marks the matching running tool pill done on tool_done while preserving id and toolName', async () => {
+    const context = setup()
+    const held = holdAct(context)
+    const pending = context.controller.submitText('send an email')
+
+    context.controller.applyTurnStage({ kind: 'routing' })
+    context.controller.applyTurnStage({ kind: 'route', categories: ['gmail'] })
+    context.controller.applyTurnStage({
+      kind: 'tool',
+      tool: 'send_email',
+      label: 'Send email'
+    })
+
+    const runningStep = lastPayload(context)?.steps?.[0]
+    expect(runningStep?.id).toBeTruthy()
+
+    context.controller.applyTurnStage({ kind: 'tool_done', tool: 'send_email' })
+
+    expect(lastPayload(context)?.steps).toEqual([
+      {
+        id: runningStep?.id,
+        toolName: 'send_email',
+        label: 'Running Send email…',
+        state: 'done'
+      }
+    ])
+
+    held.release()
+    await pending
+  })
+
+  it('marks still-running tool pills done on answering without adding a Writing the reply… pill', async () => {
+    // Read-then-answer turn: only the 1 tool pill exists and is marked done.
+    const context = setup()
+    const held = holdAct(context)
+    const pending = context.controller.submitText('summarize my latest email')
+
+    context.controller.applyTurnStage({ kind: 'routing' })
+    context.controller.applyTurnStage({ kind: 'route', categories: ['gmail'] })
+    context.controller.applyTurnStage({
+      kind: 'tool',
+      tool: 'gmail_search',
+      label: 'Search Gmail'
+    })
+    const toolId = lastPayload(context)?.steps?.[0]?.id
+
+    context.controller.applyTurnStage({ kind: 'answering' })
+
+    expect(lastPayload(context)?.steps).toEqual([
+      {
+        id: toolId,
+        toolName: 'gmail_search',
+        label: 'Running Search gmail…',
+        state: 'done'
+      }
+    ])
+    expect(lastPayload(context)?.message).toBe('Writing the reply…')
+
+    held.release()
+    await pending
+
+    // Plain chat turn with no tool: 0 pills exist.
+    const chatHeld = holdAct(context)
+    const chatPending = context.controller.submitText('tell me a joke')
+    context.controller.applyTurnStage({ kind: 'routing' })
+    context.controller.applyTurnStage({ kind: 'route', categories: ['chat'] })
+    context.controller.applyTurnStage({ kind: 'answering' })
+
+    expect(lastPayload(context)?.steps ?? []).toEqual([])
+    expect(lastPayload(context)?.message).toBe('Writing the reply…')
+
+    chatHeld.release()
+    await chatPending
+  })
+
+  it('turns raw tool names and action labels into short human tags', async () => {
+    const context = setup()
+    const held = holdAct(context)
+    const pending = context.controller.submitText('do the thing')
+
+    context.controller.applyTurnStage({
+      kind: 'tool',
+      tool: 'gmail_send_email',
+      label: 'send an email'
+    })
+    expect(lastPayload(context)?.steps?.at(-1)).toMatchObject({
+      toolName: 'gmail_send_email',
+      label: 'Running Send email…',
+      state: 'running'
+    })
+
+    context.controller.applyTurnStage({ kind: 'tool_done', tool: 'gmail_send_email' })
+    expect(lastPayload(context)?.steps?.at(-1)).toMatchObject({
+      toolName: 'gmail_send_email',
+      label: 'Running Send email…',
+      state: 'done'
+    })
+
+    context.controller.applyTurnStage({ kind: 'tool', tool: 'open_app', label: 'open_app' })
+    expect(lastPayload(context)?.steps?.at(-1)).toMatchObject({
+      toolName: 'open_app',
+      label: 'Running Open app…',
+      state: 'running'
+    })
+
+    held.release()
+    await pending
+  })
+
+  it('caps the visible list at four tool pills, dropping the oldest done tag before a running one', async () => {
+    const context = setup()
+    const held = holdAct(context)
+    const pending = context.controller.submitText('check everything')
+
+    const tools = [
+      { tool: 'gmail_list', label: 'Check Gmail' },
+      { tool: 'slack_list', label: 'Check Slack' },
+      { tool: 'calendar_list', label: 'Check Calendar' },
+      { tool: 'drive_list', label: 'Check Drive' },
+      { tool: 'notion_search', label: 'Search Notion' }
+    ]
+
+    for (const item of tools) {
+      context.controller.applyTurnStage({ kind: 'tool', ...item })
+      context.controller.applyTurnStage({ kind: 'tool_done', tool: item.tool })
+    }
+
+    const steps = lastPayload(context)?.steps ?? []
+    expect(steps).toHaveLength(4)
+    expect(steps.map((step) => step.label)).toEqual([
+      'Running Check slack…',
+      'Running Check calendar…',
+      'Running Check drive…',
+      'Running Search notion…'
+    ])
+
+    held.release()
+    await pending
+  })
+
+  it('clears turnSteps on new turn, response, fail, and dismiss', async () => {
+    const context = setup()
+
+    // 1. Response clears turnSteps
+    const firstHold = holdAct(context)
+    const firstPending = context.controller.submitText('send an email')
+    context.controller.applyTurnStage({ kind: 'tool', tool: 'send_email', label: 'Send email' })
+    expect(lastPayload(context)?.steps).toHaveLength(1)
+    firstHold.release({ status: 'ok', action: 'none', message: 'Sent.' })
+    await firstPending
+    expect(lastPayload(context)?.phase).toBe('result')
+    expect(lastPayload(context)?.steps).toBeUndefined()
+
+    // 2. New turn starts without previous steps
+    const secondHold = holdAct(context)
+    const secondPending = context.controller.submitText('open notepad')
+    expect(lastPayload(context)?.steps).toBeUndefined()
+    expect(lastPayload(context)?.message).toBe('Working on it…')
+    context.controller.applyTurnStage({ kind: 'routing' })
+    expect(lastPayload(context)?.steps ?? []).toEqual([])
+    secondHold.release()
+    await secondPending
+
+    // 3. Fail clears turnSteps
+    let rejectAct: (err: Error) => void = () => {}
+    context.actionClient.act = vi.fn(
+      () =>
+        new Promise<ActionResponse>((_, reject) => {
+          rejectAct = reject
+        })
+    )
+    const failPending = context.controller.submitText('fail turn')
+    context.controller.applyTurnStage({ kind: 'tool', tool: 'bad_tool', label: 'Bad tool' })
+    expect(lastPayload(context)?.steps).toHaveLength(1)
+    rejectAct(new Error('boom'))
+    await failPending
+    expect(lastPayload(context)?.phase).toBe('error')
+    expect(lastPayload(context)?.steps).toBeUndefined()
+
+    // 4. Dismiss clears turnSteps so a subsequent turn has no stale steps
+    const dismissHold = holdAct(context)
+    const dismissPending = context.controller.submitText('dismiss turn')
+    context.controller.applyTurnStage({ kind: 'tool', tool: 'slow_tool', label: 'Slow tool' })
+    expect(lastPayload(context)?.steps).toHaveLength(1)
+    context.controller.dismissResults()
+    // Late stage after dismiss is ignored
+    context.controller.applyTurnStage({ kind: 'answering' })
+    dismissHold.release()
+    await dismissPending
+
+    const afterDismissHold = holdAct(context)
+    const afterDismissPending = context.controller.submitText('fresh turn')
+    context.controller.applyTurnStage({ kind: 'routing' })
+    expect(lastPayload(context)?.steps ?? []).toEqual([])
+    afterDismissHold.release()
+    await afterDismissPending
+  })
+
+  it('keeps the fixed Working on it… fallback when no stages arrive', async () => {
+    const context = setup()
+    const held = holdAct(context)
+    const pending = context.controller.submitText('open notepad')
+
+    const acting = lastPayload(context)
+    expect(acting?.phase).toBe('acting')
+    expect(acting?.message).toBe('Working on it…')
+    expect(acting?.steps).toBeUndefined()
+
+    held.release()
+    await pending
   })
 })
 
