@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
-import type { JSX } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CSSProperties, JSX } from 'react'
 import type { OnboardingStep, OnboardingFlowProps } from './types'
 import { OnboardingProgress } from './OnboardingProgress'
 import { Screen1Permissions } from './Screen1Permissions'
