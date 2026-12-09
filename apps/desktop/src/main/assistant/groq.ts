@@ -1271,7 +1271,8 @@ export class ProviderLlmClient implements LlmClient {
         timezone: readTimezoneSafely(this.getTimezone),
         activeNotificationContext:
           activeNotificationContext ??
-          readNotificationContextSafely(this.getActiveNotificationContext)
+          readNotificationContextSafely(this.getActiveNotificationContext),
+        activeCategories: activeCategoriesFromSpecs(specs)
       }
     )
     const userPrompt = buildAssistantUserPrompt(transcript, selectedText)
