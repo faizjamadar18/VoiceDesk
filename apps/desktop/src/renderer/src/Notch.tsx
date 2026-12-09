@@ -1890,6 +1890,7 @@ export default function Notch(): JSX.Element {
         ) : undefined
       }
       onGeometryChange={setSurface}
+      activitySteps={undefined}
     >
       {hasExpandedContent && contextPlacement === 'before-turn' && (
         <NotchContextStack
