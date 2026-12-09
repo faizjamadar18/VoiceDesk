@@ -15,9 +15,10 @@ export interface KeyboardKeyProps {
   hideModifierSide?: boolean
   isDarkMode?: boolean
   isPressed?: boolean
+  onClick?: () => void
 }
 
-interface KeyDisplayInfo {
+export interface KeyDisplayInfo {
   label: string
   symbol?: string
   isModifier?: boolean
