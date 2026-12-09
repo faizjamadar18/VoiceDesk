@@ -206,6 +206,8 @@ const DEVICE_SETTING_KEYS = [
 /** Settings that belong to one signed-in account. */
 const ACCOUNT_SETTING_KEYS = [
   'onboardingCompleted',
+  'onboardingStep',
+  'skippedDictation',
   'agentVoiceId',
   'agentVoiceSpeed',
   'agentVoiceEnabled',
