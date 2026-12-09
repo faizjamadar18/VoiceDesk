@@ -127,7 +127,7 @@ export function DictationDemo({
                     letterSpacing: '-0.18px'
                   }}
                 >
-                  {getKeyDisplay(key)}
+                  {getKeyDisplay(key, platform)}
                 </span>
               </div>
               <div
