@@ -1067,13 +1067,17 @@ export class ResilientLlmClient implements LlmClient {
     history: ChatTurn[] = [],
     selectedText?: string | null,
     activeNotificationContext?: string | null,
-    images?: readonly AssistantTurnImage[] | null
+    images?: readonly AssistantTurnImage[] | null,
+    requireTool = false
   ): Promise<LlmReply> {
     const failures: string[] = []
     const now = this.clock()
     const order = this.ordered()
     const spent = new Map<string, number>()
     let remainingAttempts = this.maxAttempts
+    // Kept so the caller can shrink and retry when every model rejected the
+    // same oversized body; the aggregate error below would hide the 413.
+    let requestTooLarge: GroqRequestTooLargeError | null = null
     const resolvedNotification =
       activeNotificationContext ??
       readNotificationContextSafely(this.getActiveNotificationContext)
