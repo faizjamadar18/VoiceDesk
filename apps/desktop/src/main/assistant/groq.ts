@@ -936,6 +936,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** Category IDs present in a worker request, for the prompt sections. */
+function activeCategoriesFromSpecs(specs: readonly ToolSpec[]): Set<string> {
+  const categories = new Set<string>()
+  for (const spec of specs) {
+    if (typeof spec.category === 'string' && spec.category.trim() !== '') {
+      categories.add(spec.category)
+    }
+  }
+  return categories
+}
+
+/** Re-throw a provider 413 as the distinct too-large error, if it is one. */
+function asRequestTooLarge(error: unknown): GroqRequestTooLargeError | null {
+  if (error instanceof GroqRequestTooLargeError) {
+    return error
+  }
+  if (error instanceof ProviderRequestError && error.status === 413) {
+    return new GroqRequestTooLargeError(error.message, { status: 413 })
+  }
+  return null
+}
+
 function errorName(error: unknown): string {
   if (error instanceof Error) {
     if (error instanceof DOMException && error.name) {
