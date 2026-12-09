@@ -1357,7 +1357,7 @@ export class ProviderLlmClient implements LlmClient {
         }
         reply = await sendToolChoice([])
       } else {
-        throw error
+        throw asRequestTooLarge(error) ?? error
       }
     }
 
