@@ -87,6 +87,124 @@ describe('buildAssistantMemoryContextBlock & buildAssistantSystemPrompt', () => 
     )
     expect(prompt.toLowerCase()).toContain('without inventing facts')
   })
+
+  it('emits provider routing rules only for active categories', () => {
+    const all = buildAssistantSystemPrompt(FIXED_CLOCK, null)
+    const gmailOnly = buildAssistantSystemPrompt(FIXED_CLOCK, null, {
+      activeCategories: new Set(['gmail'])
+    })
+
+    expect(gmailOnly).toContain('For email use only these tools')
+    expect(gmailOnly).not.toContain('notion_read_page')
+    expect(gmailOnly).not.toContain('slack_send_message')
+
+    // All categories active: every block appears exactly once, as before.
+    expect(all.split('For email use only these tools')).toHaveLength(2)
+    expect(all.split('notion_create_page')).toHaveLength(2)
+    expect(all.split('slack_send_message')).toHaveLength(2)
+  })
+})
+
+describe('Groq 400 handling', () => {
+  const openAppSpec = {
+    name: 'open_app',
+    description: 'Open an installed application.',
+    parameters: { type: 'object', properties: { app: { type: 'string' } } },
+    risk: 'write',
+    requiresConfirmation: false
+  }
+  const brokenSpec = {
+    ...openAppSpec,
+    name: 'broken_tool'
+  }
+
+  it('retries the same tools when Groq fails to generate a valid tool call', async () => {
+    const sentToolNames: string[][] = []
+    let attempt = 0
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as {
+        tools?: Array<{ function: { name: string } }>
+      }
+      sentToolNames.push((body.tools ?? []).map((tool) => tool.function.name))
+      attempt += 1
+      if (attempt === 1) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: 'Failed to call a function. See the failed_generation field.',
+              code: 'tool_use_failed'
+            }
+          }),
+          { status: 400 }
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                tool_calls: [
+                  {
+                    id: 'call_1',
+                    type: 'function',
+                    function: { name: 'open_app', arguments: '{"app":"Notepad"}' }
+                  }
+                ]
+              }
+            }
+          ]
+        }),
+        { status: 200 }
+      )
+    })
+
+    const client = new GroqClient('gsk_test', {
+      fetch: fetchMock as unknown as typeof fetch,
+      clock: FIXED_CLOCK
+    })
+    const reply = await client.choose('Open Notepad', [openAppSpec])
+
+    expect(attempt).toBe(2)
+    expect(sentToolNames).toEqual([['open_app'], ['open_app']])
+    expect(reply.calls[0]?.name).toBe('open_app')
+  })
+
+  it('still drops a tool named in a real schema rejection', async () => {
+    const sentToolNames: string[][] = []
+    let attempt = 0
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as {
+        tools?: Array<{ function: { name: string } }>
+      }
+      sentToolNames.push((body.tools ?? []).map((tool) => tool.function.name))
+      attempt += 1
+      if (attempt === 1) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: "Invalid schema for function 'broken_tool': parameters is not valid.",
+              code: 'invalid_request_error'
+            }
+          }),
+          { status: 400 }
+        )
+      }
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'Done.' } }] }),
+        { status: 200 }
+      )
+    })
+
+    const client = new GroqClient('gsk_test', {
+      fetch: fetchMock as unknown as typeof fetch,
+      clock: FIXED_CLOCK
+    })
+    await client.choose('Do something', [openAppSpec, brokenSpec])
+
+    expect(attempt).toBe(2)
+    expect(sentToolNames[0]).toEqual(['open_app', 'broken_tool'])
+    expect(sentToolNames[1]).toEqual(['open_app'])
+  })
 })
 
 describe('Dynamic memory injection in LLM clients', () => {
