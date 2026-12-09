@@ -810,6 +810,7 @@ const TOOL_DEFS: readonly InternalToolDef[] = [
       },
       risk: 'write',
       requiresConfirmation: false,
+      category: 'reminders',
       actionLabel: 'pause_scheduled'
     },
     execute: (args, deps) => execPauseScheduled(args, deps)
