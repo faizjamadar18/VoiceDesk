@@ -324,6 +324,16 @@ function findNode(node: MockDomNode, predicate: (n: MockDomNode) => boolean): Mo
   return null
 }
 
+function findNodes(
+  node: MockDomNode,
+  predicate: (n: MockDomNode) => boolean,
+  out: MockDomNode[] = []
+): MockDomNode[] {
+  if (predicate(node)) out.push(node)
+  for (const child of node.childNodes ?? []) findNodes(child, predicate, out)
+  return out
+}
+
 function textOf(node: MockDomNode): string {
   if (typeof node.data === 'string') return node.data
   if (!node.childNodes || node.childNodes.length === 0) {
