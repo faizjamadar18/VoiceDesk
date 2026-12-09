@@ -52,6 +52,27 @@ export interface NavigableWindowLike extends BroadcastWindowLike {
   }
 }
 
+export interface KeyEventForwardWindowLike extends BroadcastWindowLike {
+  isVisible(): boolean
+}
+
+/**
+ * Forward a raw native key event to `win` only while shortcut capture is active
+ * and the settings/onboarding window is alive and visible.
+ */
+export function forwardCapturedKeyEvent(
+  win: KeyEventForwardWindowLike | null | undefined,
+  captureEnabled: boolean,
+  event: KeyEventPayload
+): boolean {
+  if (!captureEnabled) return false
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed() || !win.isVisible()) {
+    return false
+  }
+  win.webContents.send(IPC.keyEvent, event)
+  return true
+}
+
 /**
  * Send an IPC message to every live, non-destroyed window in `windows`.
  */
