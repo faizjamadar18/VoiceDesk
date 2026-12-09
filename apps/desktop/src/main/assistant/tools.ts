@@ -607,7 +607,8 @@ export class GetWeatherTool implements Tool {
     },
     risk: 'read',
     requiresConfirmation: false,
-    actionLabel: 'Weather'
+    actionLabel: 'Weather',
+    category: 'information'
   }
 
   prepare(arguments_: Record<string, unknown>): ToolPreparation {
