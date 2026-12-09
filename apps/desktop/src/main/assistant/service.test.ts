@@ -1177,7 +1177,10 @@ describe('AssistantService dynamic BYOK language model config', () => {
     })
     const antRes = await service.act('hello')
     expect(antRes.message).toBe('Anthropic reply.')
-    expect(urls[2]).toBe('https://api.anthropic.com/v1/messages')
+    expect(urls.slice(3)).toEqual([
+      'https://api.anthropic.com/v1/messages',
+      'https://api.anthropic.com/v1/messages'
+    ])
 
     // 3. Switch to custom without API key (completions).
     activeConfig = {
