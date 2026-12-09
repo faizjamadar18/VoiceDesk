@@ -1023,6 +1023,10 @@ async function captureHighlightedText(): Promise<void> {
 }
 
 async function ensureUnifiedKeyHook(): Promise<boolean> {
+  if (unifiedKeyHookPromise !== null) {
+    return unifiedKeyHookPromise
+  }
+
   hookError = null
   if (unifiedKeyHook !== null) {
     syncShortcutEngineConfig()
