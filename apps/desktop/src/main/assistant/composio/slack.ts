@@ -1521,7 +1521,10 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
     }
   }
 
-  return [sendMessage, scheduleMessage, readMessages, openDm, createReminder]
+  return withCategory(
+    [sendMessage, scheduleMessage, readMessages, openDm, createReminder],
+    'slack'
+  )
 }
 
 /** Fold card edits into the prepared arguments, ignoring malformed fields. */
