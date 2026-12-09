@@ -1198,8 +1198,8 @@ describe('AssistantService dynamic BYOK language model config', () => {
     })
     const customCompRes = await service.act('hello')
     expect(customCompRes.message).toBe('Completions reply.')
-    expect(urls[3]).toBe('http://localhost:11434/v1/chat/completions')
-    expect(authHeaders[3]).toBeUndefined()
+    expect(urls[5]).toBe('http://localhost:11434/v1/chat/completions')
+    expect(authHeaders[5]).toBeUndefined()
 
     // 4. Mutate custom baseUrl and customApiFormat -> cache must invalidate immediately.
     activeConfig = {
