@@ -158,7 +158,8 @@ const DOM_CODE_MAP: Record<string, string> = {
   BracketLeft: '[',
   Backslash: '\\',
   BracketRight: ']',
-  Quote: "'"
+  Quote: "'",
+  CapsLock: 'caps'
 }
 
 export interface DuplicateShortcutValidationOptions {
