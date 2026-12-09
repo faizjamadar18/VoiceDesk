@@ -830,6 +830,7 @@ const TOOL_DEFS: readonly InternalToolDef[] = [
       },
       risk: 'write',
       requiresConfirmation: false,
+      category: 'reminders',
       actionLabel: 'resume_scheduled'
     },
     execute: (args, deps) => execResumeScheduled(args, deps)
