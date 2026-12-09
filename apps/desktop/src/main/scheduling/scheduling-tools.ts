@@ -959,6 +959,7 @@ export function getActiveNotificationContext(
     : "was on the user's screen moments ago (it hides while they speak to you and returns afterwards if unresolved)"
   return (
     `ACTIVE NOTIFICATION CARD: A VoiceOS notification ${presence}, shown ${fired}: ${what}. ` +
+    `For snooze or dismiss, use notification_id ${JSON.stringify(n.id)}. ` +
     `When the user says "it", "that notification", or "the reminder", they mean this one. ` +
     `To mark it done / dismiss it: dismiss_notification. ` +
     (canSnooze
