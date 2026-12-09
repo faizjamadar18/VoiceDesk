@@ -157,21 +157,22 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
 
         {currentStep === 2 && (
           <Screen2LocalModel
-            onNext={() => setCurrentStep(3)}
+            onNext={() => goToStep(3)}
             backHandlerRef={modelBackHandlerRef}
           />
         )}
 
         {currentStep === 3 && (
           <Screen2AgentKeyTester
-            onNext={() => setCurrentStep(4)}
+            onNext={() => goToStep(4)}
             onSignOut={signOut}
           />
         )}
 
         {currentStep === 4 && (
           <Screen3DictationIntro
-            onNext={() => setCurrentStep(5)}
+            onNext={() => goToStep(5)}
+            onSkip={handleSkipDictation}
           />
         )}
 
