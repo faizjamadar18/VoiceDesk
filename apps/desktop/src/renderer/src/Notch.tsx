@@ -18,6 +18,7 @@ import {
   type HistoryRestorePayload,
   type KestrelSettings,
   type NotchCard,
+  type NotchActivityStep,
   type NotchDecision,
   type NotchDecisionAction,
   type NotchDecisionEdits,
