@@ -63,6 +63,7 @@ export function DictationDemo({
     }
   }, [runCycle])
 
+  const platform = detectShortcutPlatform()
   const showShortcut = phase === 'shortcut'
   const isRecording = phase === 'recording'
   const isTyping = phase === 'typing'
