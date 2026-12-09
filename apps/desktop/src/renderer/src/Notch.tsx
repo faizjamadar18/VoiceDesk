@@ -1690,6 +1690,7 @@ export default function Notch(): JSX.Element {
     setTranscript(newText)
     setPhase('acting')
     setMessage(null)
+    setActivitySteps(null)
     setCard(null)
     setGestureShotThumbs(null)
     setStagedDraft(null)
