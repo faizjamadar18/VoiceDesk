@@ -97,11 +97,35 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
       return
     }
     if (currentStep > 1) {
-      setCurrentStep((prev) => (prev - 1) as OnboardingStep)
+      goToStep((currentStep - 1) as OnboardingStep)
     }
   }
 
+  const handleSkipDictation = (): void => {
+    try {
+      void window.kestrel?.saveSettings?.({
+        skippedDictation: true,
+        onboardingCompleted: true
+      })
+    } catch {
+      // ignore missing IPC in tests
+    }
+    try {
+      completeOnboarding(localStorage, user?.id)
+    } catch (e) {
+      console.warn('Failed to save onboarding completion to localStorage', e)
+    }
+    onComplete()
+  }
+
   const handleFinishOnboarding = (): void => {
+    try {
+      void window.kestrel?.saveSettings?.({
+        onboardingCompleted: true
+      })
+    } catch {
+      // ignore missing IPC in tests
+    }
     try {
       completeOnboarding(localStorage, user?.id)
     } catch (e) {
