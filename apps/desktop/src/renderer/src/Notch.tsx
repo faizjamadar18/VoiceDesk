@@ -1533,6 +1533,7 @@ export default function Notch(): JSX.Element {
 
       setTranscript(restored.transcript)
       setMessage(restored.message)
+      setActivitySteps(null)
       setPhase(restored.phase)
 
       completionSoundRef.current = true
