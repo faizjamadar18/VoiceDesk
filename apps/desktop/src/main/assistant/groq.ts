@@ -424,7 +424,7 @@ export class GroqClient implements LlmClient {
         }
       ],
       tools,
-      tool_choice: 'auto',
+      tool_choice: requireToolCall && tools.length > 0 ? 'required' : 'auto',
       temperature: 0.1
     }
   }
