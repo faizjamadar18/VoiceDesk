@@ -6,7 +6,7 @@
  * (Gmail, Drive, ...) never duplicates that plumbing.
  */
 
-import type { JsonSchema, ToolContext, ToolOutcome, ToolSpec } from '../types'
+import type { JsonSchema, Tool, ToolContext, ToolOutcome, ToolSpec } from '../types'
 
 export const MESSAGE_LIMIT = 4000
 export const SPOKEN_LIMIT = 400
