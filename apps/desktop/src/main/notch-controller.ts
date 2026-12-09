@@ -669,6 +669,7 @@ export class NotchController {
     this.clearFileResults()
     this.decision = null
     this.acting = false
+    this.resetTurnSteps()
     this.gestureShotThumbs = null
     if (this.stagedDraft?.status === 'editing') {
       this.stagedDraft = { ...this.stagedDraft, status: 'updating' }
