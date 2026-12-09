@@ -103,6 +103,7 @@ const api: KestrelApi = {
   saveSettings: (settings) =>
     ipcRenderer.invoke(IPC.saveSettings, settings) as Promise<SaveSettingsResult>,
   setShortcutCapture: (enabled) => ipcRenderer.send(IPC.shortcutCapture, enabled),
+  onKeyEvent: (callback) => subscribe<KeyEventPayload>(IPC.keyEvent, callback),
   hideWindow: () => ipcRenderer.send(IPC.hideWindow),
   quitApp: () => ipcRenderer.send(IPC.quit),
   minimizeWindow: () => ipcRenderer.send(IPC.windowMinimize),
