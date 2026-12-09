@@ -999,6 +999,7 @@ export class NotchController {
         this.cancelScreen()
         this.revertUpdatingStagedDraft()
         const spokenOut = spoken || message
+        this.resetTurnSteps()
         this.emit('error', trimmed, message, 'error', { spoken: spokenOut })
         console.log(`[notch] error phase=error chars=${message.length}`)
         this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
