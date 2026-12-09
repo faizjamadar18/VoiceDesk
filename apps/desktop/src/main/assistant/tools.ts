@@ -665,7 +665,8 @@ export class EditTextTool implements Tool {
     ),
     risk: 'write',
     requiresConfirmation: false,
-    actionLabel: 'edit_text'
+    actionLabel: 'edit_text',
+    category: 'writing'
   }
 
   run(arguments_: Record<string, unknown>, ctx: NativeToolContext): ToolOutcome {
