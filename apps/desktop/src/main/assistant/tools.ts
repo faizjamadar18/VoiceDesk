@@ -593,7 +593,7 @@ export class GetWeatherTool implements Tool {
   readonly spec: ToolSpec = {
     name: 'get_weather',
     description:
-      'Check real-time weather and forecast for any city, country, or location.',
+      'Get current weather ("weather right now") or a forecast for the requested location.',
     parameters: {
       type: 'object',
       properties: {
