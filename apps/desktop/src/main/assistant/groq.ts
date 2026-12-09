@@ -340,6 +340,13 @@ export class GroqClient implements LlmClient {
       )
     }
 
+    if (response.status === 413) {
+      throw new GroqRequestTooLargeError(
+        `${errorPrefix}: the request was too large for ${this.model} (HTTP 413).`,
+        { status: 413 }
+      )
+    }
+
     if (response.status >= 400) {
       throw new GroqError(
         `${errorPrefix} with HTTP ${response.status}: ${await errorSnippet(response)}`,
