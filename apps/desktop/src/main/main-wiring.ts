@@ -215,6 +215,12 @@ export function buildNonProviderSettingsPatch(
     input.micSelected !== undefined
       ? normalizeNonEmptyString(input.micSelected, DEFAULT_MIC_SELECTED_LABEL)
       : undefined
+  const onboardingStep =
+    typeof input.onboardingStep === 'number' &&
+    Number.isFinite(input.onboardingStep) &&
+    input.onboardingStep >= 1
+      ? Math.floor(input.onboardingStep)
+      : undefined
 
   return {
     hotkey: input.hotkey,
