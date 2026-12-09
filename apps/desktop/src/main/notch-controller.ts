@@ -981,6 +981,7 @@ export class NotchController {
     this.showPresenter()
     this.lastTranscript = trimmed
     this.acting = true
+    this.resetTurnSteps()
     this.emit('acting', trimmed, 'Working on it…')
 
     const ctx: ActionTurnContext = {
