@@ -164,7 +164,13 @@ export function isElectronAccelerator(hotkey: string): boolean {
   const chord = parseHotkey(hotkey)
   if (!chord || !chord.key) return false
   const upper = chord.key.toUpperCase()
-  return upper !== 'SHIFT' && upper !== 'CONTROL' && upper !== 'ALT' && upper !== 'META'
+  return (
+    upper !== 'SHIFT' &&
+    upper !== 'CONTROL' &&
+    upper !== 'ALT' &&
+    upper !== 'META' &&
+    upper !== 'CAPSLOCK'
+  )
 }
 
 export function hotkeyLabel(hotkey: string): string[] {
