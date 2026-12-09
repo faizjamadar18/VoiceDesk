@@ -260,6 +260,151 @@ function displayPriority(key: string): number {
   return 6
 }
 
+const RAW_KEY_NAME_MAP: Record<string, string> = {
+  MetaLeft: 'command-left',
+  MetaRight: 'command-right',
+  ControlLeft: 'control-left',
+  ControlRight: 'control-right',
+  Control: 'control-left',
+  Alt: 'option-left',
+  AltGr: 'option-right',
+  AltLeft: 'option-left',
+  AltRight: 'option-right',
+  Option: 'option-left',
+  ShiftLeft: 'shift-left',
+  ShiftRight: 'shift-right',
+  Shift: 'shift-left',
+  Meta: 'command-left',
+  Command: 'command-left',
+  Function: 'fn',
+  'Unknown(179)': 'fn_fast',
+  KeyA: 'a',
+  KeyB: 'b',
+  KeyC: 'c',
+  KeyD: 'd',
+  KeyE: 'e',
+  KeyF: 'f',
+  KeyG: 'g',
+  KeyH: 'h',
+  KeyI: 'i',
+  KeyJ: 'j',
+  KeyK: 'k',
+  KeyL: 'l',
+  KeyM: 'm',
+  KeyN: 'n',
+  KeyO: 'o',
+  KeyP: 'p',
+  KeyQ: 'q',
+  KeyR: 'r',
+  KeyS: 's',
+  KeyT: 't',
+  KeyU: 'u',
+  KeyV: 'v',
+  KeyW: 'w',
+  KeyX: 'x',
+  KeyY: 'y',
+  KeyZ: 'z',
+  Digit1: '1',
+  Digit2: '2',
+  Digit3: '3',
+  Digit4: '4',
+  Digit5: '5',
+  Digit6: '6',
+  Digit7: '7',
+  Digit8: '8',
+  Digit9: '9',
+  Digit0: '0',
+  Space: 'space',
+  Enter: 'enter',
+  Return: 'enter',
+  Escape: 'esc',
+  Backspace: 'backspace',
+  Tab: 'tab',
+  CapsLock: 'caps',
+  Delete: 'delete',
+  Insert: 'insert',
+  Home: 'home',
+  End: 'end',
+  PageUp: 'pageup',
+  PageDown: 'pagedown',
+  BackQuote: '`',
+  Backquote: '`',
+  Semicolon: ';',
+  Equal: '=',
+  Comma: ',',
+  Minus: '-',
+  Period: '.',
+  Slash: '/',
+  BracketLeft: '[',
+  Backslash: '\\',
+  BracketRight: ']',
+  Quote: "'",
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  MouseButtonLeft: 'mouse-left',
+  MouseButtonRight: 'mouse-right',
+  MouseButtonMiddle: 'mouse-middle'
+}
+
+const LEGACY_RAW_KEY_MAP: Record<string, string> = {
+  command: 'command-left',
+  cmd: 'command-left',
+  meta: 'command-left',
+  win: 'command-left',
+  control: 'control-left',
+  ctrl: 'control-left',
+  option: 'option-left',
+  alt: 'option-left',
+  shift: 'shift-left',
+  'ctrl-left': 'control-left',
+  'ctrl-right': 'control-right',
+  'alt-left': 'option-left',
+  'alt-right': 'option-right',
+  'meta-left': 'command-left',
+  'meta-right': 'command-right',
+  'cmd-left': 'command-left',
+  'cmd-right': 'command-right',
+  'win-left': 'command-left',
+  'win-right': 'command-right',
+  capslock: 'caps'
+}
+
+const ONBOARDING_KEY_DISPLAY_ORDER: Record<string, number> = {
+  fn: 0,
+  fn_fast: 1,
+  'control-left': 2,
+  'control-right': 3,
+  'shift-left': 4,
+  'shift-right': 5,
+  'option-left': 6,
+  'option-right': 7,
+  'command-left': 8,
+  'command-right': 9
+}
+
+/** Normalize raw DOM/uiohook key tokens into VoiceOS keycap tokens. */
+export function normalizeRawKeyName(rawKey: string): string {
+  const mappedKey = RAW_KEY_NAME_MAP[rawKey]
+  if (mappedKey) return mappedKey
+  const mouseButtonMatch = rawKey.match(/^MouseButton(\d+)$/)
+  if (mouseButtonMatch) {
+    return `mouse-button-${mouseButtonMatch[1]}`
+  }
+  const lower = rawKey.toLowerCase()
+  return LEGACY_RAW_KEY_MAP[lower] ?? lower
+}
+
+/** Sort onboarding trigger keys using VoiceOS `KEY_DISPLAY_ORDER`. */
+export function sortOnboardingTriggerKeys(keys: readonly string[]): string[] {
+  return [...keys].sort((a, b) => {
+    const orderA = ONBOARDING_KEY_DISPLAY_ORDER[a] ?? 100
+    const orderB = ONBOARDING_KEY_DISPLAY_ORDER[b] ?? 100
+    return orderA - orderB
+  })
+}
+
 /** Sort in the VoiceOS display order: Alt, Ctrl, Shift, then the main key. */
 export function sortDisplayKeys(keys: readonly string[]): string[] {
   return [...keys].sort((a, b) => displayPriority(a) - displayPriority(b))
