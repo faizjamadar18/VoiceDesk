@@ -195,6 +195,19 @@ export function parseMemoryCurationResponse(raw: string): ParsedCurationResponse
   }
 }
 
+// Reject the entire proposed write so a bad update cannot erase existing notes.
+const CREDENTIAL_ASSIGNMENT =
+  /\b(?:password|passcode|api[ _-]?key|otp|one[ -]time (?:password|code)|(?:access|refresh|auth)[ _-]?token|pin)\b\s*(?::|=|\bis\b)\s*\S/i
+const PROVIDER_KEY = /\b(?:gsk_|sk-|AIza|xox[baprs]-)[a-zA-Z0-9_-]{20,}/
+
+function introducesCredential(existing: string, proposed: string): boolean {
+  const knownLines = new Set(existing.split('\n').map(line => line.trim()))
+  return proposed.split('\n').some(line => {
+    if (knownLines.has(line.trim())) return false
+    return CREDENTIAL_ASSIGNMENT.test(line.replaceAll('**', '')) || PROVIDER_KEY.test(line)
+  })
+}
+
 /**
  * Trim markdown on whole-line boundaries when over budget so bullets and
  * headings are never sliced in half; returns null if even one line cannot fit.
