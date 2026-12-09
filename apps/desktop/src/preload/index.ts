@@ -11,6 +11,7 @@ import {
   type HandsFreeHintPayload,
   type InstalledAppInfo,
   type KestrelApi,
+  type KeyEventPayload,
   type KestrelRuntimeState,
   type KestrelSettings,
   type LanguageModelActionResult,
