@@ -121,7 +121,8 @@ export class OpenAppTool implements Tool {
     ),
     risk: 'read',
     requiresConfirmation: false,
-    actionLabel: 'open_app'
+    actionLabel: 'open_app',
+    category: 'apps'
   }
 
   async run(
