@@ -29,6 +29,10 @@ import type {
 const MODEL_NEEDED_FOR_REWRITE =
   'I need the AI model configured to rewrite your selection.'
 
+/** One short question when the category router cannot place the request. */
+const ROUTER_CLARIFY =
+  "I'm not sure what you'd like me to do — could you say that again?"
+
 export class RulePlanner implements Planner {
   private readonly clock: () => Date
 
