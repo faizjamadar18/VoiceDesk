@@ -537,6 +537,11 @@ function formatLocalTimeForPrompt(now: Date, timeZone: string): string {
 export interface AssistantSystemPromptOptions {
   timezone?: string | null
   activeNotificationContext?: string | null
+  /**
+   * Category IDs offered to the worker call. When omitted, every category is
+   * treated as active, which keeps the legacy all-tools prompt byte-identical.
+   */
+  activeCategories?: ReadonlySet<string>
 }
 
 /**
