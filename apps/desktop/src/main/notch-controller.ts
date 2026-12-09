@@ -1745,6 +1745,7 @@ export class NotchController {
     if (this.session !== session) return
     this.session = null
     this.acting = false
+    this.resetTurnSteps()
     session.turn?.cancel()
     this.clearSessionTimers(session)
     this.clearFileResults()
