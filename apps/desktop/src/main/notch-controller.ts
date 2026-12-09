@@ -1857,6 +1857,7 @@ export class NotchController {
   }): void {
     this.submissionGeneration += 1
     this.acting = false
+    this.resetTurnSteps()
     const session = this.session
     this.session = null
     this.clearHideTimer()
