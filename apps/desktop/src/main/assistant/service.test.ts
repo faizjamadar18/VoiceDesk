@@ -1062,7 +1062,8 @@ describe('AssistantService dynamic BYOK language model config', () => {
         parameters: { type: 'object', properties: {}, required: [] },
         risk: 'read',
         requiresConfirmation: false,
-        actionLabel: 'read a Notion page'
+        actionLabel: 'read a Notion page',
+        category: 'notion'
       },
       run: () => ({
         status: 'ok',
