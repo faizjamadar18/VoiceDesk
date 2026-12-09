@@ -660,6 +660,8 @@ export class AssistantService {
       })
     }
 
+    this.emitStage({ kind: 'tool', tool: spec.name, label })
+
     const context = this.toolContext(
       dryRun,
       transcript,
