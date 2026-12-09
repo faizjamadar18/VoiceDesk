@@ -1579,6 +1579,8 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
       startInBackground: nextStartInBackground,
       closeToTray: nextCloseToTray,
       onboardingCompleted: nextOnboardingCompleted,
+      ...(nextOnboardingStep !== undefined ? { onboardingStep: nextOnboardingStep } : {}),
+      ...(nextSkippedDictation !== undefined ? { skippedDictation: nextSkippedDictation } : {}),
       toggleSounds: nextToggleSounds,
       muteWhenDictating: nextMuteWhenDictating,
       micDeviceId: nextMicDeviceId,
