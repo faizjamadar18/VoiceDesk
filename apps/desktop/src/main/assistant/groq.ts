@@ -1370,6 +1370,32 @@ export class ProviderLlmClient implements LlmClient {
       content: trimmed || null
     }
   }
+
+  /** Raw completion for the category-router call: no tools, no history. */
+  async complete(
+    prompt: string,
+    options: {
+      system?: string
+      maxTokens?: number
+      temperature?: number
+    } = {}
+  ): Promise<string> {
+    try {
+      return await completeProviderText(
+        this.config,
+        {
+          systemPrompt: options.system ?? '',
+          userPrompt: prompt,
+          maxTokens: options.maxTokens ?? 96,
+          temperature: options.temperature ?? 0,
+          timeoutMs: GROQ_TIMEOUT_SECONDS * 1000
+        },
+        this.fetchImpl
+      )
+    } catch (error) {
+      throw asRequestTooLarge(error) ?? error
+    }
+  }
 }
 
 export interface ResilientConfigInput {
