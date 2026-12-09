@@ -1602,6 +1602,14 @@ export interface NotchStagedPrompt {
   shots: PromptShotSummary[]
 }
 
+/** One live activity tag shown in the notch while a local turn runs. */
+export interface NotchActivityStep {
+  id?: string
+  toolName?: string
+  label: string
+  state: 'running' | 'done'
+}
+
 export interface NotchStatePayload {
   phase: NotchPhase
   status?: string | null
