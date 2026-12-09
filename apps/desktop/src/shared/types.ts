@@ -1032,6 +1032,7 @@ export const IPC = {
   saveSettings: 'kestrel:save-settings',
   settingsChanged: 'kestrel:settings-changed',
   shortcutCapture: 'kestrel:shortcut-capture',
+  keyEvent: 'kestrel:key-event',
   getSystemTheme: 'kestrel:get-system-theme',
   systemThemeChanged: 'kestrel:system-theme-changed',
   audioDevicesChanged: 'kestrel:audio-devices-changed',
