@@ -127,7 +127,8 @@ export const LOOK_AT_SCREEN_SPEC: ToolSpec = {
     required: []
   },
   risk: 'read',
-  requiresConfirmation: false
+  requiresConfirmation: false,
+  category: 'screen'
 }
 
 export class GroqPlanner implements Planner {
