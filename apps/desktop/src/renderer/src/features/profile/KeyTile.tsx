@@ -308,7 +308,8 @@ export function KeyboardKey({
   hideModifierSide = false,
   isDarkMode = false,
   isPressed = false,
-  style
+  style,
+  onClick
 }: KeyboardKeyProps): JSX.Element {
   const platform = usePlatform()
   if (variant === 'inline') {
