@@ -165,10 +165,12 @@ export class NotchWindowPresenter implements NotchPresenter {
   }
 
   setRestingEnabled(enabled: boolean): void {
-    this.restingEnabled = enabled
+    const next = Boolean(enabled)
+    if (this.restingEnabled === next) return
+    this.restingEnabled = next
     if (this.disposed || this.win.isDestroyed()) return
     const isIdleOrEmpty = !this.lastState || this.lastState.phase === 'idle'
-    if (enabled) {
+    if (next) {
       if (isIdleOrEmpty && this.ready && this.pendingStart === null) {
         this.ensureRestingIdleVisible()
       } else {
