@@ -1101,6 +1101,7 @@ export class NotchController {
   /** The X button: drop the allowlist and leave the screen immediately. */
   dismissResults(): void {
     this.clearEscapeHideTimer()
+    this.resetTurnSteps()
     if (this.hasStagedCard()) {
       this.hidePresenter()
       return
