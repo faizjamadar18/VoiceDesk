@@ -797,6 +797,8 @@ export default function Notch(): JSX.Element {
   /** Pinned selections for this turn, shown as chips in the expanded body. */
   const [selectedText, setSelectedText] = useState<string[]>([])
   const [message, setMessage] = useState<string | null>(null)
+  /** Live progress tags for the current turn, oldest first. */
+  const [activitySteps, setActivitySteps] = useState<NotchActivityStep[] | null>(null)
   const [card, setCard] = useState<NotchCard | null>(null)
   const [gestureShotThumbs, setGestureShotThumbs] = useState<Record<number, string> | null>(null)
   const [stagedDraft, setStagedDraft] = useState<NotchStagedDraft | null>(null)
