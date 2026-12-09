@@ -1,9 +1,5 @@
-import { useEffect, useState } from 'react'
 import type { JSX } from 'react'
-import { OnboardingLayout } from './OnboardingLayout'
-import { KeyboardKey } from './KeyboardKey'
-import { LiquidGlassButton } from './LiquidGlassButton'
-import { TroubleshootModal } from './TroubleshootModal'
+import { TestTriggerKeyContent } from './TestTriggerKeyContent'
 
 export interface Screen2AgentKeyTesterProps {
   onNext: () => void
