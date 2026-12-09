@@ -78,7 +78,9 @@ const MAIN_KEY_ALIASES: Record<string, string> = {
   bracketright: ']',
   ']': ']',
   quote: "'",
-  "'": "'"
+  "'": "'",
+  capslock: 'caps',
+  caps: 'caps'
 }
 
 const MAIN_ACCELERATOR_TOKENS: Record<string, string> = {
