@@ -717,6 +717,7 @@ export class AssistantService {
     }
 
     const outcome = await runTool(this.registry, spec.name, prepared.arguments, context)
+    this.emitStage({ kind: 'tool_done', tool: spec.name })
     let finalOutcome = outcome
     if (
       outcome.status === 'ok' &&
