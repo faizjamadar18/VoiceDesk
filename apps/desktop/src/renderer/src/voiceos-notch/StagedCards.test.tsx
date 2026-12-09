@@ -380,7 +380,7 @@ describe('VoiceOS 0.1.45 transcript shot markers & prompt markdown', () => {
     expect(findNode(docBody, (n) => tagOf(n) === 'img')).toBeNull()
   })
 
-  it('VoiceOsPrompt renders shot chips when markers exist and preserves VoiceOsMarkdown otherwise', async () => {
+  it('VoiceOsPrompt renders shot chips when markers exist and plain text in .vos-prompt-reveal otherwise', async () => {
     const thumb = 'data:image/png;base64,AAA'
     await act(async () => {
       root.render(
