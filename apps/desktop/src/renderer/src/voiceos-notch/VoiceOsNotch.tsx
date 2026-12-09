@@ -237,6 +237,7 @@ export function VoiceOsNotch({
   remainingSeconds = null,
   bandAccessory,
   onGeometryChange,
+  activitySteps = [],
   children
 }: VoiceOsNotchProps): ReactNode {
   const hasExpandedContent = Boolean(
