@@ -632,18 +632,18 @@ interface ResolveOptions {
 }
 
 const SEND_DESCRIPTION =
-  'Send a Slack message to a channel or a person as a direct message.'
+  'Send a Slack message to a channel or person (DM).'
 
 const SCHEDULE_DESCRIPTION =
-  'Schedule a Slack message to a channel or person for an exact ISO 8601 time.'
+  'Schedule a Slack channel or DM message at an exact ISO 8601 time.'
 
 const READ_DESCRIPTION =
-  'Read the newest messages in a Slack channel or direct message, or one thread.'
+  'Read recent Slack channel or DM messages, or a thread.'
 
-const DM_DESCRIPTION = 'Open a direct message with a person in Slack.'
+const DM_DESCRIPTION = 'Open a Slack DM with a person.'
 
 const REMINDER_DESCRIPTION =
-  'Create a Slack reminder from the text and an exact ISO 8601 time.'
+  'Set a Slack reminder at an exact ISO 8601 time.'
 
 export function createSlackTools(options: SlackToolOptions): Tool[] {
   const zone = options.timezone ?? hostZone
