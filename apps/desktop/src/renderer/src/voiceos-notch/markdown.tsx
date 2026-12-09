@@ -1161,10 +1161,6 @@ export function VoiceOsPrompt({
     );
   }
 
-  const hasShotTags = splitTranscriptMarkers(text).some(
-    (part) => part.type === "shot"
-  );
-
   return (
     <div
       className="agent-notch-card-present"
