@@ -250,11 +250,12 @@ export class CurrentTimeTool implements Tool {
 export class CurrentDateTool implements Tool {
   readonly spec: ToolSpec = {
     name: 'current_date',
-    description: "Tell the user today's local date.",
+    description: 'Answer requests for the calendar date or day of the week.',
     parameters: objectSchema({}, []),
     risk: 'read',
     requiresConfirmation: false,
-    actionLabel: 'answer'
+    actionLabel: 'answer',
+    category: 'information'
   }
 
   run(_arguments: Record<string, unknown>, ctx: ToolContext): ToolOutcome {
