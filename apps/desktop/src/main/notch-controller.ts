@@ -28,6 +28,8 @@ import type { TranscriptPolisher } from './dictation/llm-polish'
 import { polishTranscript } from './dictation/polish'
 import { DEFAULT_POLISH_STYLE, type DictationSettings } from '../shared/dictation'
 import { normalizeTranscript, type LiveTranscriber, type LiveTurn } from './live-asr'
+import type { TurnStage } from './assistant/types'
+import { categoryLabelFor } from './assistant/tool-menu'
 
 import { isScreenQuestion } from './screen-intent'
 import type { ScreenFrame, ScreenService, ScreenTurn } from './screen-service'
