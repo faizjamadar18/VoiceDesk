@@ -10,11 +10,16 @@
 
 import { DEFAULT_NATIVE_ACTION_TOGGLES } from '../../shared/types'
 import { planAction } from './actions'
+import { chooseCategories } from './category-router'
+import { GroqRequestTooLargeError } from './groq'
 import { ToolRegistry } from './registry'
+import { buildToolMenu } from './tool-menu'
 import type {
+  AssistantTurnImage,
   ChatTurn,
   Directive,
   LlmClient,
+  LlmReply,
   PlanContext,
   Planner,
   ToolSpec
