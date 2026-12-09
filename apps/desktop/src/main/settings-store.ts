@@ -483,6 +483,8 @@ export class SettingsStore {
       'startInBackground',
       'closeToTray',
       'onboardingCompleted',
+      'onboardingStep',
+      'skippedDictation',
       'toggleSounds',
       'muteWhenDictating',
       'micDeviceId',
