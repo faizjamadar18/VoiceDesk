@@ -189,11 +189,20 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
         <button
           type="button"
           onClick={handleBack}
-          className="fixed bottom-6 left-6 z-[70] cursor-pointer bg-transparent p-0 text-[10px] font-medium text-gray-500 transition-colors hover:text-gray-900"
+          aria-label="Back"
+          className="onboarding-back-button onboarding-navigation-back-button fixed bottom-6 left-6 z-[70]"
+          style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
         >
           Back
         </button>
       )}
+
+      {/* Bottom-right ambient music toggle */}
+      <OnboardingMusicButton
+        muted={isMusicMuted}
+        onToggle={toggleMusicMuted}
+        label={isMusicMuted ? 'Unmute music' : 'Mute music'}
+      />
     </main>
   )
 }
