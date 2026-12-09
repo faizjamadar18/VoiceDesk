@@ -2098,6 +2098,10 @@ export default function Notch(): JSX.Element {
         </div>
       )}
 
+      {presentation.mode === 'thinking' && activitySteps && activitySteps.length > 0 && (
+        <AgentActivityFooter steps={activitySteps} />
+      )}
+
       {hasExpandedContent && contextPlacement === 'before-composer' && (
         <NotchContextStack
           items={selectedTextItems}
