@@ -1442,6 +1442,8 @@ export class NotchController {
     ctx: ActionTurnContext,
     response: ActionResponse
   ): Promise<void> {
+    // The turn settled its progress tags; the result state never shows them.
+    this.resetTurnSteps()
     console.log(
       ctx.source === 'typed'
         ? `[notch] action (submitted text) status=${response.status} action=${response.action} dryRun=${response.dryRun ?? false}`
