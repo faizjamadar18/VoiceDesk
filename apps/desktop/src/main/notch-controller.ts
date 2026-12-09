@@ -4,6 +4,7 @@ import {
   type ActionResponse,
   type NativeActionToggles,
   type NotchActivity,
+  type NotchActivityStep,
   type NotchCard,
   type NotchDecision,
   type NotchDecisionAction,
