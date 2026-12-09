@@ -345,6 +345,7 @@ export function KeyboardKey({
   }
   return (
     <div
+      onClick={onClick}
       className={cx(
         'rounded-lg backdrop-blur-sm transition-all duration-200 flex items-center justify-center',
         isPressed
