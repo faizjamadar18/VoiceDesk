@@ -790,6 +790,7 @@ const TOOL_DEFS: readonly InternalToolDef[] = [
       },
       risk: 'write',
       requiresConfirmation: false,
+      category: 'reminders',
       actionLabel: 'cancel_scheduled'
     },
     execute: (args, deps) => execCancelScheduled(args, deps)
