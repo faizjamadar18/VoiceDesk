@@ -1723,4 +1723,70 @@ describe('SettingsStore', () => {
     expect('reminders' in (migrated as Record<string, unknown>)).toBe(false)
     expect('viewScreen' in (migrated as Record<string, unknown>)).toBe(false)
   })
+
+  it('account-scopes, normalizes, preserves, and persists onboardingStep and skippedDictation', () => {
+    const { file } = setup()
+    const accountA = createStore(file, 'account-a')
+
+    const initial = accountA.load()
+    expect('onboardingStep' in initial).toBe(false)
+    expect('skippedDictation' in initial).toBe(false)
+
+    const saved = accountA.save({ onboardingStep: 3, skippedDictation: true })
+    expect(saved.onboardingStep).toBe(3)
+    expect(saved.skippedDictation).toBe(true)
+    expect(createStore(file, 'account-a').load().onboardingStep).toBe(3)
+    expect(createStore(file, 'account-a').load().skippedDictation).toBe(true)
+
+    // Unrelated save and explicit undefined preserve onboardingStep and skippedDictation
+    const preserved = accountA.save({
+      hotkey: 'Alt+F9',
+      onboardingStep: undefined,
+      skippedDictation: undefined
+    })
+    expect(preserved.onboardingStep).toBe(3)
+    expect(preserved.skippedDictation).toBe(true)
+
+    // Account-scoped: other account and signed-out view do not inherit them
+    const accountB = createStore(file, 'account-b').load()
+    expect('onboardingStep' in accountB).toBe(false)
+    expect('skippedDictation' in accountB).toBe(false)
+    const signedOut = createStore(file, null).load()
+    expect('onboardingStep' in signedOut).toBe(false)
+    expect('skippedDictation' in signedOut).toBe(false)
+
+    // Normalizes onboardingStep as finite positive integer if present, skippedDictation as boolean if present
+    const corruptSetup = setup()
+    writeFileSync(
+      corruptSetup.file,
+      JSON.stringify({
+        accounts: {
+          'account-a': {
+            onboardingStep: 0,
+            skippedDictation: 'yes'
+          }
+        }
+      }),
+      'utf8'
+    )
+    const normalizedZero = createStore(corruptSetup.file, 'account-a').load()
+    expect('onboardingStep' in normalizedZero).toBe(false)
+    expect('skippedDictation' in normalizedZero).toBe(false)
+
+    writeFileSync(
+      corruptSetup.file,
+      JSON.stringify({
+        accounts: {
+          'account-a': {
+            onboardingStep: 4.8,
+            skippedDictation: false
+          }
+        }
+      }),
+      'utf8'
+    )
+    const normalizedValid = createStore(corruptSetup.file, 'account-a').load()
+    expect(normalizedValid.onboardingStep).toBe(4)
+    expect(normalizedValid.skippedDictation).toBe(false)
+  })
 })
