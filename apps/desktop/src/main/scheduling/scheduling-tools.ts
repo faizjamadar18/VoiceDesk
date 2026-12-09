@@ -695,6 +695,7 @@ const TOOL_DEFS: readonly InternalToolDef[] = [
       },
       risk: 'write',
       requiresConfirmation: false,
+      category: 'reminders',
       actionLabel: 'update_reminder'
     },
     execute: (args, deps) => execUpdateReminder(args, deps)
