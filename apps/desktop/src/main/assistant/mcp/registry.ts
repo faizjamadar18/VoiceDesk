@@ -111,7 +111,9 @@ export class McpToolAdapter implements Tool {
       parameters: normalizedSchema(tool.inputSchema),
       risk,
       requiresConfirmation: risk === 'write' && !server.autoApprove,
-      actionLabel: humanize(server.name)
+      actionLabel: humanize(server.name),
+      category: `mcp:${server.name}`,
+      categoryLabel: humanize(server.name)
     }
   }
 
