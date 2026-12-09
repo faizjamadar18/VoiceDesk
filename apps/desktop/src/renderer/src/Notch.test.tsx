@@ -1556,4 +1556,256 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
     })
     expect(soundSpies.playSound).not.toHaveBeenCalledWith('manusComplete')
   })
+
+  describe('Notch activity steps', () => {
+    function flattenTree(node: MockDomNode, out: MockDomNode[] = []): MockDomNode[] {
+      out.push(node)
+      for (const child of node.childNodes ?? []) flattenTree(child, out)
+      return out
+    }
+
+    it('renders activity footer AFTER VoiceOsPrompt and BEFORE VoiceOsBottomHint, wrapped in footer-morph', async () => {
+      const { api, callbacks } = installFakeKestrelApi()
+      ;(api as Record<string, unknown>).startSpeechStream = vi.fn()
+      ;(api as Record<string, unknown>).cancelSpeechStream = vi.fn()
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'result',
+          transcript: 'check my gmail and reply',
+          selectedText: ['Selected snippet'],
+          message: null,
+          spoken: 'Checking your inbox now.',
+          steps: [
+            { id: 'gmail-1', toolName: 'gmail_read_email', label: 'Running Gmail read email…', state: 'done' },
+            { id: 'slack-1', toolName: 'slack_send_message', label: 'Running Slack send message…', state: 'running' }
+          ],
+          at: Date.now()
+        })
+      })
+
+      const promptReveal = findNode(container, (n) => hasClass(n, 'vos-prompt-reveal'))
+      expect(promptReveal).not.toBeNull()
+      expect(textOf(promptReveal!)).toBe('check my gmail and reply')
+      // Read-only VoiceOsPrompt renders .vos-prompt-reveal directly without <p> margin-bottom wrapper
+      expect(findNode(promptReveal!, (n) => (n.tagName || n.nodeName || '').toLowerCase() === 'p')).toBeNull()
+
+      const morph = findNode(container, (n) => hasClass(n, 'agent-notch-footer-morph'))
+      expect(morph).not.toBeNull()
+      expect(hasClass(morph!, 'is-tags')).toBe(true)
+
+      const face = findNode(morph!, (n) => hasClass(n, 'agent-notch-footer-face-tags'))
+      expect(face).not.toBeNull()
+      expect(hasClass(face!, 'agent-notch-footer-face')).toBe(true)
+      expect(hasClass(face!, 'is-active')).toBe(true)
+
+      const activity = findNode(face!, (n) => hasClass(n, 'agent-notch-activity'))
+      expect(activity).not.toBeNull()
+      expect(getAttr(activity!, 'aria-label')).toBe('Agent activity')
+
+      const bottomHint = findNode(container, (n) => hasClass(n, 'agent-notch-composer'))
+      expect(bottomHint).not.toBeNull()
+
+      const allNodes = flattenTree(container)
+      expect(allNodes.indexOf(promptReveal!)).toBeLessThan(allNodes.indexOf(morph!))
+      expect(allNodes.indexOf(morph!)).toBeLessThan(allNodes.indexOf(bottomHint!))
+    })
+
+    it('renders left StepIcon (preserved when done), gerund label, and DoneCheck SVG as 3rd sibling', async () => {
+      const { callbacks } = installFakeKestrelApi()
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'acting',
+          transcript: 'search the web, check screen, set reminder, open notepad, send email',
+          selectedText: [],
+          message: 'Working…',
+          steps: [
+            { id: 's1', toolName: 'gmail_send_email', label: 'Running Send email…', state: 'done' },
+            { id: 's2', toolName: 'web_search', label: 'Running Web search…', state: 'done' },
+            { id: 's3', toolName: 'look_at_screen', label: 'Running Look at screen…', state: 'done' },
+            { id: 's4', toolName: 'list_scheduled', label: 'Running List scheduled…', state: 'done' },
+            { id: 's5', toolName: 'open_app', label: 'Running Open app…', state: 'running' }
+          ],
+          at: Date.now()
+        })
+      })
+
+      const tags = findNodes(container, (n) => hasClass(n, 'agent-notch-activity-tag'))
+      expect(tags).toHaveLength(5)
+
+      const expected = [
+        { word: 'Sending', done: true, iconTag: 'img' },
+        { word: 'Searching', done: true, iconTag: 'svg' },
+        { word: 'Looking', done: true, iconTag: 'svg' },
+        { word: 'Scheduling', done: true, iconTag: 'svg' },
+        { word: 'Opening', done: false, iconClass: 'agent-notch-activity-dot' }
+      ]
+
+      tags.forEach((tag, idx) => {
+        const spec = expected[idx]!
+        const children = tag.childNodes ?? []
+        const iconSlot = children[0]!
+        const labelSlot = children[1]!
+        expect(hasClass(iconSlot, 'agent-notch-activity-tag-icon')).toBe(true)
+        expect(hasClass(labelSlot, 'agent-notch-activity-tag-label')).toBe(true)
+        expect(textOf(labelSlot)).toBe(spec.word)
+
+        // Left icon stays in .agent-notch-activity-tag-icon even when done (never replaced by check)
+        expect(findNode(iconSlot, (n) => hasClass(n, 'agent-notch-activity-tag-check'))).toBeNull()
+        if (spec.iconTag) {
+          expect(
+            findNode(iconSlot, (n) => (n.tagName || n.nodeName || '').toLowerCase() === spec.iconTag)
+          ).not.toBeNull()
+        }
+        if (spec.iconClass) {
+          expect(findNode(iconSlot, (n) => hasClass(n, spec.iconClass!))).not.toBeNull()
+        }
+
+        if (spec.done) {
+          expect(hasClass(tag, 'is-done')).toBe(true)
+          expect(children).toHaveLength(3)
+          const checkSlot = children[2]!
+          expect(hasClass(checkSlot, 'agent-notch-activity-tag-check')).toBe(true)
+          expect(
+            findNode(checkSlot, (n) => (n.tagName || n.nodeName || '').toLowerCase() === 'svg')
+          ).not.toBeNull()
+        } else {
+          expect(hasClass(tag, 'is-running')).toBe(true)
+          expect(children).toHaveLength(2)
+        }
+      })
+    })
+
+    it('deduplicates steps sharing the same integration iconKey and stays is-running if any is running', async () => {
+      const { callbacks } = installFakeKestrelApi()
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'acting',
+          transcript: 'read and send gmail plus slack',
+          selectedText: [],
+          message: 'Sending…',
+          steps: [
+            { id: 'g1', toolName: 'gmail_read_email', label: 'Reading Gmail…', state: 'done' },
+            { id: 'g2', toolName: 'gmail_send_email', label: 'Sending email…', state: 'running' },
+            { id: 's1', toolName: 'slack_send_message', label: 'Sending Slack…', state: 'done' }
+          ],
+          at: Date.now()
+        })
+      })
+
+      const tags = findNodes(container, (n) => hasClass(n, 'agent-notch-activity-tag'))
+      expect(tags).toHaveLength(2)
+      expect(hasClass(tags[0]!, 'is-running')).toBe(true)
+      expect(findNode(tags[0]!, (n) => hasClass(n, 'agent-notch-activity-tag-check'))).toBeNull()
+      expect(hasClass(tags[1]!, 'is-done')).toBe(true)
+      expect(textOf(findNode(tags[1]!, (n) => hasClass(n, 'agent-notch-activity-tag-label'))!)).toBe('Sending')
+    })
+
+    it('clears activity steps when submitting a new typed query', async () => {
+      const { callbacks } = installFakeKestrelApi()
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'acting',
+          transcript: 'check slack',
+          selectedText: [],
+          message: 'Checking Slack…',
+          steps: [{ id: 's1', toolName: 'slack_read_messages', label: 'Reading Slack…', state: 'running' }],
+          at: Date.now()
+        })
+      })
+      expect(findNode(container, (n) => hasClass(n, 'agent-notch-activity'))).not.toBeNull()
+
+      const promptBubble = findNode(container, (n) => hasClass(n, 'vos-prompt-reveal'))!
+      // Click parent prompt card to start editing
+      const promptCard = findNode(
+        container,
+        (n) => findNode(n, (c) => c === promptBubble) !== null && typeof getProps(n)?.onClick === 'function'
+      )!
+      await act(async () => {
+        clickNode(promptCard)
+      })
+      const textarea = findNode(container, (n) => hasClass(n, 'agent-notch-composer-input'))!
+      await act(async () => {
+        ;(getProps(textarea)?.onChange as ((e: { target: { value: string } }) => void) | undefined)?.({
+          target: { value: 'new query' }
+        })
+      })
+      await act(async () => {
+        ;(getProps(textarea)?.onKeyDown as ((e: Record<string, unknown>) => void) | undefined)?.({
+          key: 'Enter',
+          shiftKey: false,
+          preventDefault: () => {}
+        })
+      })
+
+      expect(findNode(container, (n) => hasClass(n, 'agent-notch-activity'))).toBeNull()
+    })
+
+    it('hides the activity row when the step list is empty', async () => {
+      const { callbacks } = installFakeKestrelApi()
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'acting',
+          transcript: 'open notepad',
+          selectedText: [],
+          message: 'Working on it…',
+          steps: [],
+          at: Date.now()
+        })
+      })
+
+      expect(findNode(container, (n) => hasClass(n, 'agent-notch-activity'))).toBeNull()
+    })
+
+    it('does not render the activity row outside thinking', async () => {
+      const { callbacks } = installFakeKestrelApi()
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'result',
+          transcript: 'send an email',
+          selectedText: [],
+          message: 'Email sent.',
+          steps: [{ id: 'g1', toolName: 'gmail_send_email', label: 'Running Send email…', state: 'done' }],
+          at: Date.now()
+        })
+      })
+
+      expect(findNode(container, (n) => hasClass(n, 'agent-notch-activity'))).toBeNull()
+    })
+  })
 })
