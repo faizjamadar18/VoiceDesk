@@ -1221,6 +1221,17 @@ export class AssistantService {
     return getActiveNotificationContext(this.scheduling.getVisibleNotification, nowMs)
   }
 
+  /** Push a progress stage to the host UI; a host callback never breaks a turn. */
+  private emitStage(stage: TurnStage): void {
+    const callback = this.options.onTurnStage
+    if (callback === undefined) return
+    try {
+      callback(stage)
+    } catch {
+      // A host callback must never break the turn.
+    }
+  }
+
   private shouldSynthesize(
     toolName: string,
     transcript: string,
