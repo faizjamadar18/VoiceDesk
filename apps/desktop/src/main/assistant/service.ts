@@ -725,6 +725,7 @@ export class AssistantService {
       !dryRun &&
       this.shouldSynthesize(spec.name, transcript, outcome)
     ) {
+      this.emitStage({ kind: 'answering' })
       const toolOutput = outcome.text || outcome.message
       const synthesized = await this.synthesizeReadResult(
         transcript,
