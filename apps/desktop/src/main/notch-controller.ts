@@ -411,6 +411,101 @@ export class NotchController {
     return this.hasActiveWork() || this.isActing() || this.hideWhenSpeechEnds
   }
 
+  /**
+   * Append a live progress stage from the assistant turn and republish the
+   * acting state with the resulting tags. A stage that arrives after the turn
+   * settled is ignored so a late callback cannot reopen the pill.
+   */
+  applyTurnStage(stage: TurnStage): void {
+    if (this.disposed || !this.acting) return
+
+    this.recordTurnStage(stage)
+    const transcript = this.lastState?.transcript ?? (this.lastTranscript || null)
+    const newestRunning = [...this.turnSteps].reverse().find((step) => step.state === 'running')
+    const message =
+      newestRunning?.label ?? this.turnStageMessage ?? this.lastState?.message ?? null
+    this.emit('acting', transcript, message, undefined, {
+      steps: this.turnSteps.map((step) => ({ ...step }))
+    })
+  }
+
+  private resetTurnSteps(): void {
+    this.turnSteps = []
+    this.nextTurnStepId = 1
+    this.turnStageMessage = null
+  }
+
+  private markRunningStepsDone(): void {
+    this.turnSteps = this.turnSteps.map((step) =>
+      step.state === 'running' ? { ...step, state: 'done' } : step
+    )
+  }
+
+  private pushTurnStep(step: NotchActivityStep): void {
+    this.turnSteps.push(step)
+    while (this.turnSteps.length > MAX_ACTIVITY_STEPS) {
+      const oldestDone = this.turnSteps.findIndex((candidate) => candidate.state === 'done')
+      // Never drop a running tag; the list may briefly exceed the cap instead.
+      if (oldestDone === -1) break
+      this.turnSteps.splice(oldestDone, 1)
+    }
+  }
+
+  private recordTurnStage(stage: TurnStage): void {
+    switch (stage.kind) {
+      case 'routing':
+        this.markRunningStepsDone()
+        this.turnStageMessage = 'Thinking…'
+        break
+      case 'route':
+        this.markRunningStepsDone()
+        this.turnStageMessage = routeStatusMessage(stage.categories)
+        break
+      case 'tool': {
+        const label = `Running ${humanToolLabel(stage.label, stage.tool)}…`
+        const alreadyRunning = this.turnSteps.some(
+          (step) =>
+            step.state === 'running' &&
+            step.toolName === stage.tool &&
+            step.label === label
+        )
+        if (alreadyRunning) {
+          this.turnStageMessage = label
+          break
+        }
+        this.markRunningStepsDone()
+        this.pushTurnStep({
+          id: `${stage.tool}-${this.nextTurnStepId++}`,
+          toolName: stage.tool,
+          label,
+          state: 'running'
+        })
+        this.turnStageMessage = label
+        break
+      }
+      case 'tool_done': {
+        let index = -1
+        for (let i = this.turnSteps.length - 1; i >= 0; i -= 1) {
+          const step = this.turnSteps[i]!
+          if (step.toolName === stage.tool && step.state === 'running') {
+            index = i
+            break
+          }
+        }
+        if (index === -1) {
+          this.markRunningStepsDone()
+        } else {
+          this.turnSteps[index] = { ...this.turnSteps[index]!, state: 'done' }
+        }
+        break
+      }
+      case 'answering':
+        this.markRunningStepsDone()
+        this.turnStageMessage = 'Writing the reply…'
+        break
+    }
+  }
+
   get selectedTextSnapshot(): string[] {
     return [...this.selectedText]
   }
