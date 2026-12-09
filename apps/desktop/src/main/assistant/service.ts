@@ -574,6 +574,7 @@ export class AssistantService {
         ? turnContext.images
         : undefined
     const activeNotificationContext = this.currentActiveNotificationContext()
+    const activeApp = this.options.getActiveAppContext?.()?.appName ?? null
     const directive: Directive = await activePlanner.plan(transcript, {
       selectedText: selectedText ?? null,
       targetEditable,
