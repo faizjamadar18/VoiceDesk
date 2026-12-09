@@ -233,7 +233,8 @@ export class CurrentTimeTool implements Tool {
     parameters: objectSchema({}, []),
     risk: 'read',
     requiresConfirmation: false,
-    actionLabel: 'answer'
+    actionLabel: 'answer',
+    category: 'information'
   }
 
   run(_arguments: Record<string, unknown>, ctx: ToolContext): ToolOutcome {
