@@ -7798,6 +7798,116 @@ html:not(.dark) .app-action-pill--locked,
   opacity: 1;
 }
 
+@property --badge-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 135deg;
+}
+
+.liquid-glass-badge {
+  --border-width: clamp(1px, .0625em, 4px);
+  --badge-angle: -30deg;
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  background: linear-gradient(-75deg, #e6f5ff14, #fff3, #e6f5ff14);
+  border-radius: 30%;
+  flex-shrink: 0;
+  justify-content: center;
+  align-items: center;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  position: relative;
+  box-shadow: inset 0 2px 2px #0000000d, inset 0 -2px 2px #ffffff80, 0 4px 2px -2px #1e1e1e26, inset 0 0 1.6px 4px #d2ebff33;
+}
+
+.liquid-glass-badge:after {
+  content: "";
+  z-index: 1;
+  width: calc(100% + var(--border-width));
+  height: calc(100% + var(--border-width));
+  inset: 0;
+  top: calc(0% - var(--border-width) / 2);
+  left: calc(0% - var(--border-width) / 2);
+  padding: var(--border-width);
+  box-sizing: border-box;
+  background: conic-gradient(from var(--badge-angle) at 50% 50%, #14285059, #96c8ff14 5% 40%, #14285059 50%, #96c8ff14 60% 95%, #14285059), linear-gradient(180deg, #dcf0ff80, #ffffff80);
+  box-shadow: inset 0 0 0 calc(var(--border-width) / 2) #dcf0ff80;
+  -webkit-mask-composite: xor;
+  -webkit-mask-source-type: auto, auto;
+  border-radius: 30%;
+  position: absolute;
+  -webkit-mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+  mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+  -webkit-mask-position: 0 0, 0 0;
+  mask-position: 0 0, 0 0;
+  -webkit-mask-size: auto, auto;
+  mask-size: auto, auto;
+  -webkit-mask-repeat: repeat, repeat;
+  mask-repeat: repeat, repeat;
+  -webkit-mask-clip: content-box, border-box;
+  mask-clip: content-box, border-box;
+  -webkit-mask-origin: content-box, border-box;
+  mask-origin: content-box, border-box;
+  mask-composite: exclude;
+  mask-mode: match-source, match-source;
+}
+
+.liquid-glass-badge:before {
+  content: "";
+  z-index: 2;
+  width: calc(100% - var(--border-width));
+  height: calc(100% - var(--border-width));
+  top: calc(0% + var(--border-width) / 2);
+  left: calc(0% + var(--border-width) / 2);
+  box-sizing: border-box;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  background: linear-gradient(135deg, #f5faff00 0 72%, #e6f5ff80 85% 88%, #f5faff00 96%) 0 / 200% 200% no-repeat;
+  border-radius: 28%;
+  position: absolute;
+}
+
+.liquid-glass-badge__icon {
+  z-index: 3;
+  justify-content: center;
+  align-items: center;
+  display: flex;
+  position: relative;
+}
+
+.liquid-glass-badge--round, .liquid-glass-badge--round:before, .liquid-glass-badge--round:after {
+  border-radius: 999px;
+}
+
+.liquid-glass-badge--dark {
+  background: linear-gradient(-75deg, #8c96aa0d, #ffffff14, #8c96aa0d);
+  box-shadow: inset 0 1px 3px #000c, inset 0 -1.3px .5px #fff6, 0 4px 2px -2px #0000004d, inset 0 1.5px 2px 1.5px #ffffff3d;
+}
+
+.liquid-glass-badge--dark:after {
+  background: conic-gradient(from var(--badge-angle) at 50% 50%, #505f7840, #96aac814 5% 40%, #505f7840 50%, #96aac814 60% 95%, #505f7840), linear-gradient(180deg, #8291aa33, #6e7d9626);
+  box-shadow: inset 0 0 0 calc(var(--border-width) / 2) #96aac833;
+}
+
+.liquid-glass-badge--dark:before {
+  background: linear-gradient(135deg, #fff0 0 72%, #ffffff1a 85% 88%, #fff0 96%);
+}
+
+.liquid-glass-badge--light {
+  background: linear-gradient(-75deg, #e6f5ff14, #fff3, #e6f5ff14);
+  box-shadow: inset 0 2px 2px #0000000d, inset 0 -2px 2px #ffffff80, 0 4px 2px -2px #1e1e1e26, inset 0 0 1.6px 4px #e0e5e966;
+}
+
+.liquid-glass-badge--light:after {
+  background: conic-gradient(from var(--badge-angle) at 50% 50%, #14285059, #96c8ff14 5% 40%, #14285059 50%, #96c8ff14 60% 95%, #14285059), linear-gradient(180deg, #dcf0ff80, #ffffff80);
+  box-shadow: inset 0 0 0 calc(var(--border-width) / 2) #dcf0ff80;
+}
+
+.liquid-glass-badge--light:before {
+  background: linear-gradient(135deg, #f5faff00 0 72%, #e6f5ff80 85% 88%, #f5faff00 96%);
+}
+
 .onboarding-force-light {
   --foreground: #171717;
   --muted-foreground: #737373;
