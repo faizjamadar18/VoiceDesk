@@ -931,6 +931,14 @@ describe('AssistantService dynamic BYOK language model config', () => {
     const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
       const headers = init.headers as Record<string, string>
       const body = JSON.parse(String(init.body)) as { model: string }
+      if (String(init.body).includes('Choose which available category')) {
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: '{"categories":["chat"]}' } }]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
       seenRequests.push({ auth: headers.Authorization, model: body.model })
       return new Response(
         JSON.stringify({ choices: [{ message: { content: 'Dynamic answer.' } }] }),
