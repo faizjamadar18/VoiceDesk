@@ -8,6 +8,7 @@ import {
   buildMainWindowAppearanceOptions,
   buildNonProviderSettingsPatch,
   extractSpeechSynthesizeOptions,
+  forwardCapturedKeyEvent,
   listNativeActions,
   openScreenRecordingSettings,
   planCrossModeHotkeyChanges,
