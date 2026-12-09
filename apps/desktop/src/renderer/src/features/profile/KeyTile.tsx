@@ -42,46 +42,67 @@ function cx(...classes: Array<string | false | null | undefined>): string {
 }
 
 function usePlatform(): string {
-  const [platform, setPlatform] = useState<string>('darwin')
+  const [platform, setPlatform] = useState<string>(() => detectShortcutPlatform())
   useEffect(() => {
-    const nav = typeof navigator !== 'undefined' ? navigator : undefined
-    if (!nav) return
-    const userAgent = nav.userAgent ?? ''
-    const isMac = /Mac/i.test(nav.platform ?? '') || /Mac OS X/i.test(userAgent)
-    setPlatform(isMac ? 'darwin' : 'win32')
+    setPlatform(detectShortcutPlatform())
   }, [])
   return platform
 }
 
-function getKeyDisplayInfo(keyName: string, platform: string): KeyDisplayInfo {
-  const normalizedKey = LEGACY_KEY_MAP[keyName] ?? keyName
+function isMouseButtonKey(key: string): boolean {
+  return (
+    key === 'mouse-left' ||
+    key === 'mouse-right' ||
+    key === 'mouse-middle' ||
+    /^mouse-button-\d+$/.test(key)
+  )
+}
+
+export function getKeyDisplayInfo(keyName: string, platform: string): KeyDisplayInfo {
+  const normalizedKey = LEGACY_KEY_MAP[keyName.toLowerCase()] ?? keyName
+  if (isMouseButtonKey(normalizedKey.toLowerCase())) {
+    const lower = normalizedKey.toLowerCase()
+    const label =
+      lower === 'mouse-left'
+        ? 'mouse left'
+        : lower === 'mouse-right'
+          ? 'mouse right'
+          : lower === 'mouse-middle'
+            ? 'mouse middle'
+            : lower.replace('mouse-button-', 'mouse ')
+    return { label, isModifier: false }
+  }
   if (normalizedKey.includes('-')) {
-    const [baseKey, side] = normalizedKey.split('-')
+    const [rawBase, side] = normalizedKey.split('-')
+    const baseKey = rawBase.toLowerCase()
     switch (baseKey) {
       case 'command':
+      case 'cmd':
         if (platform === 'darwin') {
           return { label: 'command', symbol: '⌘', isModifier: true, side }
         }
         return { label: 'win', symbol: '⊞', isModifier: true, side }
       case 'control':
+      case 'ctrl':
         return { label: 'control', symbol: platform === 'darwin' ? '⌃' : 'Ctrl', isModifier: true, side }
       case 'shift':
         return { label: 'shift', symbol: '⇧', isModifier: true, side }
       case 'fn':
       case 'option':
+      case 'alt':
         if (platform === 'darwin') {
           return { label: 'option', symbol: '⌥', isModifier: true, side }
         }
         return { label: 'alt', symbol: 'Alt', isModifier: true, side }
     }
   }
-  if (normalizedKey === 'fn') {
+  if (normalizedKey.toLowerCase() === 'fn') {
     return { label: 'fn', isModifier: true }
   }
   return { label: keyName, isModifier: false }
 }
 
-function getSideHintLabel(side: string): string {
+export function getSideHintLabel(side: string): string {
   const isJapanese =
     typeof navigator !== 'undefined' &&
     navigator.language?.split('-')[0]?.toLowerCase() === 'ja'
