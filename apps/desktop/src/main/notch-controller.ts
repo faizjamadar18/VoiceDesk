@@ -1780,6 +1780,7 @@ export class NotchController {
       results: extras?.results ?? null,
       resultsLabel: extras?.resultsLabel ?? null,
       decision: extras?.decision ?? null,
+      ...(extras?.steps !== undefined ? { steps: extras.steps } : {}),
       selectedText: this.selectedText.length > 0 ? [...this.selectedText] : null,
       gestureShotThumbs: this.gestureShotThumbs ? { ...this.gestureShotThumbs } : null,
       stagedDraft: this.stagedDraft ? { ...this.stagedDraft } : null,
