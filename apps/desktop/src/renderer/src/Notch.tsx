@@ -1333,6 +1333,7 @@ export default function Notch(): JSX.Element {
       if (state.transcript !== null) setTranscript(state.transcript)
       setSelectedText(Array.isArray(state.selectedText) ? state.selectedText : [])
       setMessage(state.message)
+      setActivitySteps(Array.isArray(state.steps) && state.steps.length > 0 ? state.steps : null)
       setDecision(state.decision ?? null)
       if (state.card !== undefined) setCard(state.card ?? null)
       setConfirmationCard((current) =>
