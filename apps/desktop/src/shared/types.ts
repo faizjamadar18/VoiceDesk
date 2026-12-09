@@ -2362,6 +2362,12 @@ export interface SchedulingActionResult {
   error?: string
 }
 
+export interface KeyEventPayload {
+  type: 'keydown' | 'keyup'
+  key: string
+  eventTimeMs: number
+}
+
 export interface KestrelApi {
   getState: () => Promise<KestrelRuntimeState>
   retryHotkey: () => Promise<KestrelRuntimeState>
