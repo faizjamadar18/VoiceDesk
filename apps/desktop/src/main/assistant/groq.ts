@@ -875,11 +875,46 @@ async function errorSnippet(response: Response): Promise<string> {
 
 const TOOL_NAME_PATTERN = /tool[^A-Za-z0-9_-]+([A-Za-z0-9_-]+)/
 
-async function offendingTool(
-  response: Response,
-  specs: ToolSpec[]
-): Promise<string | null> {
-  const message = await errorSnippet(response)
+interface ProviderErrorBody {
+  code: string | null
+  message: string
+}
+
+/** Read a provider error once so both the retry and the caller can use it. */
+async function providerErrorBody(response: Response): Promise<ProviderErrorBody> {
+  let raw: string
+  try {
+    raw = await response.clone().text()
+  } catch {
+    return { code: null, message: '' }
+  }
+  try {
+    const data: unknown = JSON.parse(raw)
+    if (isRecord(data) && isRecord(data.error)) {
+      const code = typeof data.error.code === 'string' ? data.error.code : null
+      const message =
+        typeof data.error.message === 'string'
+          ? data.error.message
+          : JSON.stringify(data.error)
+      return { code, message }
+    }
+  } catch {
+    // Fall through to the raw snippet.
+  }
+  return { code: null, message: raw.slice(0, 200) }
+}
+
+/**
+ * Groq reports a malformed model-generated tool call as HTTP 400 with
+ * `code: "tool_use_failed"`. Retrying the same tools usually succeeds; dropping
+ * the tool would silently remove the action the user asked for.
+ */
+export function isToolUseFailure(code: string | null, message: string): boolean {
+  if (code === 'tool_use_failed') return true
+  return /tool_use_failed|failed to call a function/i.test(message)
+}
+
+function offendingTool(message: string, specs: ToolSpec[]): string | null {
   const lowered = message.toLowerCase()
   if (!lowered.includes('schema') && !lowered.includes('parameters')) {
     return null
