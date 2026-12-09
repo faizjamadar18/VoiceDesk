@@ -345,6 +345,7 @@ export class NotchController {
   setRestingEnabled(enabled: boolean): void {
     if (this.disposed) return
     const next = Boolean(enabled)
+    if (this.restingEnabled === next) return
     this.restingEnabled = next
     this.options.presenter.setRestingEnabled?.(next)
     if (!this.options.presenter.setRestingEnabled && !this.visible && !this.hasNotchActiveWork()) {
