@@ -202,8 +202,16 @@ export function specFor(
 export type InvokeResult =
   | { ok: true; data: unknown }
   | { ok: false; outcome: ToolOutcome }
-
-/** Calls one Composio tool by its exact slug over MCP. */
+/** Tag every tool in a provider's set with its two-call router category. */
+export function withCategory(
+  tools: readonly Tool[],
+  category: string
+): Tool[] {
+  return tools.map((tool) => ({
+    ...tool,
+    spec: { ...tool.spec, category }
+  }))
+}/** Calls one Composio tool by its exact slug over MCP. */
 export type CallTool = (
   slug: string,
   args: Record<string, unknown>
