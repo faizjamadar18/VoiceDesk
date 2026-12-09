@@ -28,6 +28,10 @@ export interface ToolSpec {
   requiresConfirmation: boolean
   undo?: string | null
   actionLabel?: string | null
+  /** Stable category ID used by the two-call router. */
+  category?: string
+  /** Human label when the category is a connected server (MCP). */
+  categoryLabel?: string
 }
 
 export interface ToolCall {
