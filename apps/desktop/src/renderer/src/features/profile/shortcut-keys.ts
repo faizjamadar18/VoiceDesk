@@ -97,7 +97,8 @@ const MAIN_ACCELERATOR_TOKENS: Record<string, string> = {
   up: 'Up',
   down: 'Down',
   left: 'Left',
-  right: 'Right'
+  right: 'Right',
+  caps: 'CapsLock'
 }
 
 const MODIFIER_ACCELERATOR_TOKENS: Record<string, string> = {
