@@ -61,6 +61,14 @@ export class GroqQuotaError extends GroqError {
   }
 }
 
+/** The request body was too large for the provider (HTTP 413). */
+export class GroqRequestTooLargeError extends GroqError {
+  constructor(message: string, options: { status?: number } = {}) {
+    super(message, options)
+    this.name = 'GroqRequestTooLargeError'
+  }
+}
+
 export interface GroqClientOptions {
   fetch?: FetchLike
   baseUrl?: string
