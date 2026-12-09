@@ -1241,7 +1241,10 @@ export function createCalendarTools(options: CalendarToolOptions): Tool[] {
     }
   }
 
-  return [listEvents, createEvent, moveEvent, cancelEvent]
+  return withCategory(
+    [listEvents, createEvent, moveEvent, cancelEvent],
+    'calendar'
+  )
 }
 
 /** The original event's length in minutes, or 60 when it is unknown. */
