@@ -336,7 +336,8 @@ export class CreateFolderTool implements Tool {
     risk: 'write',
     requiresConfirmation: false,
     undo: 'remove_created',
-    actionLabel: 'create_folder'
+    actionLabel: 'create_folder',
+    category: 'local_files'
   }
 
   async run(arguments_: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
