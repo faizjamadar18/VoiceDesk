@@ -1651,6 +1651,7 @@ export interface NotchActivity {
   resultsLabel?: string | null
   decision?: NotchDecision | null
   selectedText?: string[] | null
+  steps?: NotchActivityStep[] | null
 }
 
 export interface NotchStartPayload {
