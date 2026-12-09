@@ -627,6 +627,14 @@ export class SettingsStore {
     const startInBackground = raw.startInBackground === true
     const closeToTray = raw.closeToTray !== false
     const onboardingCompleted = raw.onboardingCompleted === true
+    const onboardingStep =
+      typeof raw.onboardingStep === 'number' &&
+      Number.isFinite(raw.onboardingStep) &&
+      raw.onboardingStep >= 1
+        ? Math.floor(raw.onboardingStep)
+        : undefined
+    const skippedDictation =
+      typeof raw.skippedDictation === 'boolean' ? raw.skippedDictation : undefined
     const toggleSounds = raw.toggleSounds !== false
     const muteWhenDictating = raw.muteWhenDictating !== false
     const micDeviceId = normalizeNonEmptyString(raw.micDeviceId, DEFAULT_MIC_DEVICE_ID)
