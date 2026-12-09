@@ -1136,7 +1136,9 @@ describe('AssistantService dynamic BYOK language model config', () => {
         )
       }
       return new Response(
-        JSON.stringify({ choices: [{ message: { content: 'Completions reply.' } }] }),
+        JSON.stringify({
+          choices: [{ message: { content: text ?? 'Completions reply.' } }]
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       )
     })
