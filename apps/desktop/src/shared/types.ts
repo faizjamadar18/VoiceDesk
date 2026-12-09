@@ -80,7 +80,8 @@ const SHORTCUT_KEY_ALIASES: Record<string, string> = {
   bracketleft: '[',
   backslash: '\\',
   bracketright: ']',
-  quote: "'"
+  quote: "'",
+  caps: 'capslock'
 }
 
 export function shortcutTokens(hotkey: string): string[] {
