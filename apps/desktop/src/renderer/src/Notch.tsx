@@ -1024,6 +1024,7 @@ export default function Notch(): JSX.Element {
     const resetContent = (): void => {
       setTranscript('')
       setMessage(null)
+      setActivitySteps(null)
       setCard(null)
       setGestureShotThumbs(null)
       setStagedDraft(null)
