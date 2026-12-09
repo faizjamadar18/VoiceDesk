@@ -167,22 +167,42 @@ export function TroubleshootModal({
     }
   }, [])
 
+  const updateScrollFades = useCallback((): void => {
+    const scrollElement = scrollRef.current
+    if (!scrollElement) return
+    setShowTopFade(scrollElement.scrollTop > 4)
+    setShowBottomFade(
+      scrollElement.scrollTop + scrollElement.clientHeight < scrollElement.scrollHeight - 4
+    )
+  }, [])
+
   useEffect(() => {
-    if (!isOpen) return undefined
-
-    const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        onClose()
-      }
+    if (!isOpen) {
+      setShowTopFade(false)
+      setShowBottomFade(false)
+      return
     }
+    const frameId = requestAnimationFrame(updateScrollFades)
+    return () => cancelAnimationFrame(frameId)
+  }, [hideShortcutSection, isOpen, updateScrollFades])
 
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
+  const shortcutKeys = useMemo(() => {
+    const primaryAccelerator = resolveModeHotkeys(settings, mode)[0]
+    return sortOnboardingTriggerKeys(acceleratorToDisplayKeys(primaryAccelerator))
+  }, [mode, settings])
 
-  if (!isOpen) return null
+  const handleShortcutChange = useCallback(
+    async (_shortcutId: string, newKeys: string[]): Promise<ShortcutChangeResult> => {
+      return saveModePrimaryShortcut(mode, newKeys, settings, (updated) => {
+        setLocalSettings(updated)
+        onSettingsUpdated?.(updated)
+      })
+    },
+    [mode, onSettingsUpdated, settings]
+  )
 
   const handleSignOut = async (): Promise<void> => {
+    if (isSigningOut) return
     setIsSigningOut(true)
     try {
       await onSignOut?.()
