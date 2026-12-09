@@ -399,7 +399,8 @@ export class CreateFileTool implements Tool {
     risk: 'write',
     requiresConfirmation: false,
     undo: 'remove_created',
-    actionLabel: 'create_file'
+    actionLabel: 'create_file',
+    category: 'local_files'
   }
 
   async run(arguments_: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
