@@ -1617,6 +1617,8 @@ export interface NotchStatePayload {
   message: string | null
   spoken?: string | null
   card?: NotchCard | null
+  /** Live progress tags for this turn, oldest first. */
+  steps?: NotchActivityStep[] | null
   /** Present only when the turn produced file-search results. */
   results?: NotchFileResult[] | null
   /** Plain-text card header, e.g. "2025 Tax Returns · 10 items". */
