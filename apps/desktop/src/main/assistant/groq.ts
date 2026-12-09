@@ -1121,7 +1121,8 @@ export class ResilientLlmClient implements LlmClient {
             history,
             selectedText,
             resolvedNotification,
-            images
+            images,
+            requireTool
           )
         } catch (error) {
           if (error instanceof GroqQuotaError) {
