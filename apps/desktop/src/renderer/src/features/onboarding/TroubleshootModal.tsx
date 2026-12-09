@@ -1,28 +1,163 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
+import {
+  DEFAULT_DICTATION_HOTKEY,
+  DEFAULT_HOTKEY,
+  type KestrelSettings
+} from '../../../../shared/types'
+import { ChevronRightIcon, MessageCircleIcon } from '../../components/dashboard-icons'
 import { useToast } from '../../components/Toast'
-import { KeyboardKey } from './KeyboardKey'
+import { Dialog, DialogContent, DialogTitle } from '../../components/ui/dialog'
+import {
+  acceleratorToDisplayKeys,
+  detectShortcutPlatform,
+  ipcErrorMessage,
+  sortOnboardingTriggerKeys,
+  validateShortcutKeys,
+  type ShortcutMode
+} from '../profile/shortcut-keys'
+import {
+  KeyboardShortcutEditor,
+  type ShortcutChangeResult
+} from './KeyboardShortcutEditor'
 
 const SUPPORT_EMAIL = 'support@voicedesk.app'
+
+export function resolveModeHotkeys(
+  settings: KestrelSettings | null | undefined,
+  mode: ShortcutMode
+): string[] {
+  if (mode === 'agent') {
+    const list = settings?.agentHotkeys?.filter((v) => v.trim().length > 0)
+    if (list && list.length > 0) return list
+    return [settings?.hotkey?.trim() ? settings.hotkey : DEFAULT_HOTKEY]
+  }
+  const list = settings?.dictationHotkeys?.filter((v) => v.trim().length > 0)
+  if (list && list.length > 0) return list
+  return [settings?.dictationHotkey?.trim() ? settings.dictationHotkey : DEFAULT_DICTATION_HOTKEY]
+}
+
+export async function saveModePrimaryShortcut(
+  mode: ShortcutMode,
+  newKeys: string[],
+  currentSettings: KestrelSettings | null | undefined,
+  onSettingsUpdated?: (settings: KestrelSettings) => void
+): Promise<ShortcutChangeResult> {
+  let latestSettings = currentSettings
+  if (!latestSettings) {
+    latestSettings = window.kestrel?.getSettingsSync?.() ?? undefined
+    if (!latestSettings && window.kestrel?.getSettings) {
+      latestSettings = await window.kestrel.getSettings().catch(() => undefined)
+    }
+  }
+
+  const sameModeHotkeys = resolveModeHotkeys(latestSettings, mode)
+  const otherModeHotkeys = resolveModeHotkeys(
+    latestSettings,
+    mode === 'agent' ? 'dictation' : 'agent'
+  )
+  const platform = detectShortcutPlatform()
+
+  const validation = validateShortcutKeys(newKeys, {
+    mode,
+    sameModeHotkeys,
+    otherModeHotkeys,
+    handsFreeHotkey: latestSettings?.handsFreeHotkey,
+    editingIndex: 0,
+    platform
+  })
+
+  if (!validation.ok) {
+    return { success: false, errorMessage: validation.error }
+  }
+
+  const updatedModeHotkeys = [validation.accelerator, ...sameModeHotkeys.slice(1)]
+  const patch: Partial<KestrelSettings> =
+    mode === 'agent'
+      ? { hotkey: validation.accelerator, agentHotkeys: updatedModeHotkeys }
+      : { dictationHotkey: validation.accelerator, dictationHotkeys: updatedModeHotkeys }
+
+  if (!window.kestrel?.saveSettings) {
+    return { success: true }
+  }
+
+  try {
+    const result = await window.kestrel.saveSettings(patch)
+    if (result?.settings) {
+      onSettingsUpdated?.(result.settings)
+    }
+    return { success: true }
+  } catch (saveError) {
+    return { success: false, errorMessage: ipcErrorMessage(saveError) }
+  }
+}
 
 export interface TroubleshootModalProps {
   isOpen: boolean
   onClose: () => void
   onSignOut?: () => Promise<void> | void
-  keys?: string[]
+  mode?: ShortcutMode
+  hideShortcutSection?: boolean
+  onSkipStep?: () => void
+  settings?: KestrelSettings | null
+  onSettingsUpdated?: (settings: KestrelSettings) => void
 }
 
 export function TroubleshootModal({
   isOpen,
   onClose,
   onSignOut,
-  keys = ['control (left)', 'alt (left)']
-}: TroubleshootModalProps): JSX.Element | null {
+  mode = 'dictation',
+  hideShortcutSection = false,
+  onSkipStep,
+  settings: propSettings,
+  onSettingsUpdated
+}: TroubleshootModalProps): JSX.Element {
   const { showToast } = useToast()
-  const [pressedKey, setPressedKey] = useState<string | null>(null)
+  const [localSettings, setLocalSettings] = useState<KestrelSettings | null>(
+    () => propSettings ?? window.kestrel?.getSettingsSync?.() ?? null
+  )
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [copiedContact, setCopiedContact] = useState(false)
+  const [showTopFade, setShowTopFade] = useState(false)
+  const [showBottomFade, setShowBottomFade] = useState(false)
+
+  const scrollRef = useRef<HTMLDivElement | null>(null)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const settings = propSettings ?? localSettings
+
+  useEffect(() => {
+    if (propSettings !== undefined) {
+      setLocalSettings(propSettings)
+    }
+  }, [propSettings])
+
+  useEffect(() => {
+    if (!isOpen) return
+    let active = true
+
+    const syncSettings = window.kestrel?.getSettingsSync?.()
+    if (syncSettings && !propSettings) {
+      setLocalSettings(syncSettings)
+    } else if (!syncSettings && !propSettings && window.kestrel?.getSettings) {
+      void window.kestrel
+        .getSettings()
+        .then((loaded) => {
+          if (active) setLocalSettings(loaded)
+        })
+        .catch(() => {})
+    }
+
+    const unsubscribe = window.kestrel?.onSettingsChanged?.((updated) => {
+      if (active) setLocalSettings(updated)
+    })
+
+    return () => {
+      active = false
+      unsubscribe?.()
+    }
+  }, [isOpen, propSettings])
 
   useEffect(() => {
     return () => {
