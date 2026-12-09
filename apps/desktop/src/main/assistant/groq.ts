@@ -1133,6 +1133,15 @@ export class ResilientLlmClient implements LlmClient {
             )
             continue
           }
+          if (error instanceof GroqRequestTooLargeError) {
+            requestTooLarge = error
+            this.skipUntil.set(client.model, this.clock() + this.cooldown)
+            failures.push(`${client.model}: ${error.message}`)
+            console.warn(
+              `Groq model ${client.model} rejected an oversized request; skipping it for ${Math.trunc(this.cooldown)}s.`
+            )
+            continue
+          }
           if (error instanceof GroqError) {
             failures.push(`${client.model}: ${error.message}`)
             console.warn(
