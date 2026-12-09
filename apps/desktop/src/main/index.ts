@@ -1612,9 +1612,13 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
     void mediaDuck?.snapshotVolume()
   }
   syncShortcutEngineConfig()
-  notchController?.setRestingEnabled(Boolean(settings.onboardingCompleted))
-  if (!notchController) {
-    notchPresenter?.setRestingEnabled(Boolean(settings.onboardingCompleted))
+  const wasRestingEnabled = false
+  const isRestingEnabled = false
+  if (isRestingEnabled !== wasRestingEnabled) {
+    notchController?.setRestingEnabled(isRestingEnabled)
+    if (!notchController) {
+      notchPresenter?.setRestingEnabled(isRestingEnabled)
+    }
   }
   const resolvedSystemTheme = syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
   updateTray()
