@@ -183,7 +183,8 @@ export class WebSearchTool implements Tool {
     ),
     risk: 'read',
     requiresConfirmation: false,
-    actionLabel: 'browser'
+    actionLabel: 'browser',
+    category: 'information'
   }
 
   async run(arguments_: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
