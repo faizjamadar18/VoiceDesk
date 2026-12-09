@@ -216,6 +216,7 @@ let overlayPresenter: OverlayWindowPresenter | null = null
 let sidebarWindow: SidebarWindow | null = null
 let screenService: OverlayScreenService | null = null
 let unifiedKeyHook: KeyHookHandle | null = null
+let unifiedKeyHookPromise: Promise<boolean> | null = null
 let shortcutEngine: VoiceOsShortcutEngine | null = null
 let dictationCoordinator: DictationCoordinator | null = null
 let dictationAudioCapture: NotchAudioCaptureProvider | null = null
