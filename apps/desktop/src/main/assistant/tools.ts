@@ -745,7 +745,8 @@ export class DraftReplyTool implements Tool {
     ),
     risk: 'write',
     requiresConfirmation: false,
-    actionLabel: 'draft_reply'
+    actionLabel: 'draft_reply',
+    category: 'writing'
   }
 
   run(arguments_: Record<string, unknown>, ctx: NativeToolContext): ToolOutcome {
