@@ -1080,16 +1080,24 @@ describe('AssistantService dynamic BYOK language model config', () => {
     }
     const urls: string[] = []
     const authHeaders: Array<string | undefined> = []
+    let toolCallSent = false
 
     const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
       urls.push(url)
       const headers = init.headers as Record<string, string>
       authHeaders.push(headers.Authorization)
+      const rawBody = String(init.body)
+      const isRouter = rawBody.includes('Choose which available category')
+      const text = isRouter
+        ? rawBody.includes('summarize my DP notes')
+          ? '{"categories":["notion"]}'
+          : '{"categories":["chat"]}'
+        : null
       if (url.includes('/v1/messages')) {
         return new Response(
           JSON.stringify({
             stop_reason: 'end_turn',
-            content: [{ type: 'text', text: 'Anthropic reply.' }]
+            content: [{ type: 'text', text: text ?? 'Anthropic reply.' }]
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         )
