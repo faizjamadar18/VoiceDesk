@@ -106,6 +106,27 @@ describe('buildMemoryCurationPrompt', () => {
 })
 
 describe('AgentMemoryService', () => {
+  it('rejects a proposed password bullet and preserves existing memory', async () => {
+    const existing = '## About\n- Works at Analytical Engines'
+    const service = new AgentMemoryService({
+      settingsStore: createTempStore(),
+      getActiveLanguageModelConfig: () => makeActiveConfig(),
+      completeText: async () => JSON.stringify({
+        shouldUpdate: true,
+        updatedMemory: existing + '\n- Password: synthetic-test-password-42'
+      })
+    })
+    service.savePreferences(existing)
+    const before = service.getState()
+    const result = await service.learnFromInteraction({
+      sessionId: 'unsafe-model-output',
+      transcript: 'What company do I work for?',
+      responseText: 'Analytical Engines.'
+    })
+    expect(result.updated).toBe(false)
+    expect(service.getState()).toEqual(before)
+  })
+
   it('handles manual profile updates, preference saves with CRLF normalization, and undo', () => {
     const settingsStore = createTempStore()
     let nowMs = Date.parse('2026-12-05T10:00:00.000Z')
