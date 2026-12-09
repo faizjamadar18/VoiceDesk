@@ -241,17 +241,35 @@ export class GroqClient implements LlmClient {
         fallbackMemoryGetter,
         activeNotificationContext,
         timezoneOverride,
-        sendImages
+        sendImages,
+        systemSuffix,
+        requireToolCall
       )
       const startedAt = this.clock().getTime()
       response = await this.post(url, headers, body)
       elapsedMs = this.clock().getTime() - startedAt
       if (response.status === 400 && attempt < 2) {
-        if (sendImages && isImageRejectionError(await errorSnippet(response))) {
+        const failure = await providerErrorBody(response)
+        if (isToolUseFailure(failure.code, failure.message)) {
+          // Groq's model produced a malformed tool call. That is transient and
+          // says nothing about the schema: retry the same tools instead of
+          // dropping the one the model was trying to use.
+          console.warn(
+            'Groq failed to generate a valid tool call; retrying the same request.'
+          )
+          systemSuffix =
+            'Retry: use exactly one of the provided tool names with valid ' +
+            'JSON arguments. Do not invent a tool name.'
+          // The user asked for an action; a second text-only answer would be a
+          // silent failure. Force a real tool call on the retry.
+          requireToolCall = true
+          continue
+        }
+        if (sendImages && isImageRejectionError(failure.message)) {
           sendImages = undefined
           continue
         }
-        const dropped = await offendingTool(response, remaining)
+        const dropped = offendingTool(failure.message, remaining)
         if (dropped !== null) {
           console.warn(
             `Groq rejected the schema for tool ${JSON.stringify(dropped)}; retrying without it.`
