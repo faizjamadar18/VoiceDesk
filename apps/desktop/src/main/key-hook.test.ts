@@ -262,6 +262,20 @@ describe('uiohookKeycodeToToken & startUnifiedKeyHook', () => {
     expect(uiohookKeycodeToToken(9999, keyMap)).toBe('key-9999')
   })
 
+  it('builds a key binding for Shift+CapsLock', () => {
+    const keyMap = {
+      ...mockHookState.keys,
+      CapsLock: 58
+    }
+    const chord = parseHotkey('Shift+CapsLock')
+    expect(chord).not.toBeNull()
+    expect(buildKeyBinding(chord!, keyMap)).toEqual({
+      modifierGroups: [[keyMap.Shift, keyMap.ShiftRight]],
+      mainCode: 58,
+      escapeCode: keyMap.Escape
+    })
+  })
+
   it('feeds keydown, keyup, and mousedown while sharing nativeHook refcounting and honoring isEventSuppressed', async () => {
     const events: UnifiedKeyEvent[] = []
     const mouseEvents: Array<{ x: number; y: number }> = []
