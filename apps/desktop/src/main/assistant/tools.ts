@@ -456,7 +456,8 @@ export class DeleteFileTool implements Tool {
     ),
     risk: 'write',
     requiresConfirmation: true,
-    actionLabel: 'delete_file'
+    actionLabel: 'delete_file',
+    category: 'local_files'
   }
 
   async prepare(
