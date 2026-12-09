@@ -261,7 +261,7 @@ describe('Dynamic memory injection in LLM clients', () => {
 
     memory = null
     await memoryClient.choose('cleared', [])
-    expect(systemMessages[3]).toBe(buildAssistantSystemPrompt(FIXED_CLOCK))
+    expect(systemMessages[3]).toBe(chatPrompt)
   })
 
   it('ProviderLlmClient dynamically injects memory for both plain completion and tool-choice calls', async () => {
