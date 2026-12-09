@@ -806,5 +806,5 @@ export function createDriveTools(options: DriveToolOptions): Tool[] {
     }
   }
 
-  return [findFiles, createFile, shareFile, deleteFile]
+  return withCategory([findFiles, createFile, shareFile, deleteFile], 'drive')
 }
