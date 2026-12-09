@@ -50,7 +50,7 @@ export function deriveNotchPresentation({
   isDismissing = false,
   handsFree = false
 }: NotchPresentationInput): NotchPresentation {
-  if (isDismissing) {
+  if (isDismissing || (phase === 'idle' && !isSynthesizing && !isSpeaking)) {
     return {
       mode: 'idle',
       expanded: false,
