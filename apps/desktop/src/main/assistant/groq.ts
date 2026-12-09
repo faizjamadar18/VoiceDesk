@@ -104,7 +104,7 @@ interface ChatBody {
   model: string
   messages: ChatMessage[]
   tools?: FunctionTool[]
-  tool_choice?: 'auto'
+  tool_choice?: 'auto' | 'required'
   temperature: number
   max_tokens?: number
 }
