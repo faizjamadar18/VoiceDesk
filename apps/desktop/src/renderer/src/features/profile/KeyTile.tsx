@@ -324,6 +324,7 @@ export function KeyboardKey({
     }
     return (
       <kbd
+        onClick={onClick}
         className={cx(
           'inline-flex select-none items-center justify-center rounded-lg text-xs font-semibold backdrop-blur-sm',
           'transition-all duration-200 hover:brightness-105 active:scale-95',
