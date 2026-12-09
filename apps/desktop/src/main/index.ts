@@ -1351,6 +1351,7 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
     ['startInBackground', 'Invalid start-in-background setting.'],
     ['closeToTray', 'Invalid close-to-tray setting.'],
     ['onboardingCompleted', 'Invalid onboarding setting.'],
+    ['skippedDictation', 'Invalid skipped dictation setting.'],
     ['toggleSounds', 'Invalid interaction sounds setting.'],
     ['muteWhenDictating', 'Invalid lower-media-volume setting.'],
     ['micExplicitlySet', 'Invalid microphone explicit-selection setting.'],
