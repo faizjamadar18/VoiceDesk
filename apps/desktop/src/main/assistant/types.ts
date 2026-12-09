@@ -247,7 +247,19 @@ export interface PlanContext {
   installedAppNames?: readonly string[]
   /** Multimodal images attached to the turn when insertText is enabled. */
   images?: readonly AssistantTurnImage[]
+  /** Name of the app the user is looking at, when known. */
+  activeApp?: string | null
+  /** Progress callback for the turn (routing, chosen categories, tool stages). */
+  onStage?: (stage: TurnStage) => void
 }
+
+/** Progress the UI can show while a turn is in flight. */
+export type TurnStage =
+  | { kind: 'routing' }
+  | { kind: 'route'; categories: string[] }
+  | { kind: 'tool'; tool: string; label: string }
+  | { kind: 'tool_done'; tool: string }
+  | { kind: 'answering' }
 
 export interface Planner {
   plan(transcript: string, context?: PlanContext): Promise<Directive>
