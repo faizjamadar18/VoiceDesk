@@ -166,8 +166,44 @@ export class GroqClient implements LlmClient {
       undefined,
       activeNotificationContext,
       undefined,
-      images
+      images,
+      requireTool
     )
+  }
+
+  /**
+   * Raw completion with no tools and no history: the category-router call.
+   * Same endpoint, headers, and model as `choose`.
+   */
+  async complete(
+    prompt: string,
+    options: {
+      system?: string
+      maxTokens?: number
+      temperature?: number
+    } = {}
+  ): Promise<string> {
+    const messages: ChatMessage[] = []
+    if (options.system !== undefined) {
+      messages.push({ role: 'system', content: options.system })
+    }
+    messages.push({ role: 'user', content: prompt })
+
+    const response = await this.post(
+      `${this.baseUrl}/chat/completions`,
+      {
+        Authorization: `Bearer ${this.apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      {
+        model: this.model,
+        messages,
+        temperature: options.temperature ?? 0,
+        max_tokens: options.maxTokens ?? 96
+      }
+    )
+    const data = await this.parseResponseJson(response, 'Groq router failed')
+    return contentFromResponse(data) ?? ''
   }
 
   async chooseWithMemory(
