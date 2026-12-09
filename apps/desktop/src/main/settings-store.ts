@@ -666,6 +666,8 @@ export class SettingsStore {
       startInBackground,
       closeToTray,
       onboardingCompleted,
+      ...(onboardingStep !== undefined ? { onboardingStep } : {}),
+      ...(skippedDictation !== undefined ? { skippedDictation } : {}),
       toggleSounds,
       muteWhenDictating,
       micDeviceId,
