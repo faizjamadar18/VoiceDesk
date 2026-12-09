@@ -250,6 +250,10 @@ export function buildNonProviderSettingsPatch(
     ...(input.onboardingCompleted !== undefined
       ? { onboardingCompleted: input.onboardingCompleted === true }
       : {}),
+    ...(onboardingStep !== undefined ? { onboardingStep } : {}),
+    ...(input.skippedDictation !== undefined
+      ? { skippedDictation: input.skippedDictation === true }
+      : {}),
     ...(input.toggleSounds !== undefined ? { toggleSounds: input.toggleSounds !== false } : {}),
     ...(input.muteWhenDictating !== undefined
       ? { muteWhenDictating: input.muteWhenDictating !== false }
