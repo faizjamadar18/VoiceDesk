@@ -1111,7 +1111,8 @@ export class ResilientLlmClient implements LlmClient {
               this.getMemoryContext,
               resolvedNotification,
               resolvedTimezone,
-              images
+              images,
+              requireTool
             )
           }
           return await client.choose(
