@@ -672,6 +672,7 @@ export class AssistantService {
     )
     const prepared = await prepareTool(tool, call.arguments, context)
     if (prepared.outcome !== null && prepared.outcome !== undefined) {
+      this.emitStage({ kind: 'tool_done', tool: spec.name })
       const response = outcomeResponse(prepared.outcome, dryRun)
       if (response.status === 'ok' && transcript.trim()) {
         const contactEvidence = extractContactEvidence(
