@@ -1296,16 +1296,21 @@ export class ProviderLlmClient implements LlmClient {
         : []
 
     if (specs.length === 0 && history.length === 0 && acceptedImages.length === 0) {
-      const text = await completeProviderText(
-        this.config,
-        {
-          systemPrompt,
-          userPrompt,
-          temperature: 0.1,
-          timeoutMs
-        },
-        this.fetchImpl
-      )
+      let text: string
+      try {
+        text = await completeProviderText(
+          this.config,
+          {
+            systemPrompt,
+            userPrompt,
+            temperature: 0.1,
+            timeoutMs
+          },
+          this.fetchImpl
+        )
+      } catch (error) {
+        throw asRequestTooLarge(error) ?? error
+      }
       const trimmed = text.trim()
       return {
         calls: [],
