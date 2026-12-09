@@ -323,6 +323,12 @@ export class NotchController {
   /** Active staged prompt card (preserved when parked via outside-click dismiss). */
   private stagedPrompt: NotchStagedPrompt | null = null
   private lastState: NotchStatePayload | null = null
+  /** Live activity tags for the current turn, oldest first. */
+  private turnSteps: NotchActivityStep[] = []
+  /** Monotonic per-turn id suffix for tool pills. */
+  private nextTurnStepId = 1
+  /** Latest status message from turn stages when no tool pill is running. */
+  private turnStageMessage: string | null = null
 
   constructor(options: NotchControllerOptions) {
     this.options = options
