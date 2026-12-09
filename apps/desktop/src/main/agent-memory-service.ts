@@ -531,6 +531,9 @@ export class AgentMemoryService {
       return { updated: false, reason: 'no-changes' }
     }
 
+    if (introducesCredential(current.preferencesMd, parsed.updatedMemory)) {
+      return { updated: false, reason: 'invalid-response' }
+    }
     const fitted = fitMemoryToBudget(parsed.updatedMemory, AGENT_MEMORY_MAX_CHARS)
     if (fitted === null) {
       return { updated: false, reason: 'exceeds-max-chars' }
