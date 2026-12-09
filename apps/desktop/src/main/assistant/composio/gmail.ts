@@ -1425,5 +1425,8 @@ export function createGmailTools(options: GmailToolOptions): Tool[] {
     }
   }
 
-  return [listEmails, readEmail, sendEmail, replyEmail, createDraft]
+  return withCategory(
+    [listEmails, readEmail, sendEmail, replyEmail, createDraft],
+    'gmail'
+  )
 }
