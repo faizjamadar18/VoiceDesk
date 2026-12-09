@@ -2770,9 +2770,19 @@ describe('Phase 2B: Toggle gating, PromptInsert integration, OpenApp parity, and
 
   it('forwards multimodal images through AssistantService.act and ProviderLlmClient only when insertText is enabled', async () => {
     const fetchBodies: Array<Record<string, unknown>> = []
+    const workerBodies: Array<Record<string, unknown>> = []
     const openAiFetch = vi.fn(async (_url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
       fetchBodies.push(body)
+      if (JSON.stringify(body).includes('Choose which available category')) {
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { role: 'assistant', content: '{"categories":["screen"]}' } }]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      workerBodies.push(body)
       return new Response(
         JSON.stringify({
           choices: [{ message: { role: 'assistant', content: 'I see the image.' } }]
