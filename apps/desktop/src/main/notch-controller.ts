@@ -929,6 +929,7 @@ export class NotchController {
     this.resetSpeechState()
     this.visible = true
     this.acting = false
+    this.resetTurnSteps()
     this.selectedText = []
     this.selectionFromPress = false
     this.options.mediaDuck?.onRecordingCancel()
