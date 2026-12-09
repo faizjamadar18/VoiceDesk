@@ -142,6 +142,7 @@ interface StateExtras {
   results?: NotchFileResult[] | null
   resultsLabel?: string | null
   decision?: NotchDecision | null
+  steps?: NotchActivityStep[] | null
   handsFree?: boolean
   skipSound?: boolean
   remainingSeconds?: number | null
