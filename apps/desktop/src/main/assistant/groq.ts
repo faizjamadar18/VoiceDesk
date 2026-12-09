@@ -369,7 +369,9 @@ export class GroqClient implements LlmClient {
     fallbackMemoryGetter?: () => AgentMemoryContext | null,
     activeNotificationContext?: string | null,
     timezoneOverride?: string | null,
-    images?: readonly AssistantTurnImage[] | null
+    images?: readonly AssistantTurnImage[] | null,
+    systemSuffix?: string | null,
+    requireToolCall = false
   ): ChatBody {
     const tools: FunctionTool[] = specs.map((spec) => ({
       type: 'function',
