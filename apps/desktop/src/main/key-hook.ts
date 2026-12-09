@@ -138,7 +138,8 @@ const MAIN_KEY_CODES: Record<string, string> = {
   '[': 'BracketLeft',
   '\\': 'Backslash',
   ']': 'BracketRight',
-  "'": 'Quote'
+  "'": 'Quote',
+  CapsLock: 'CapsLock'
 }
 
 /**
