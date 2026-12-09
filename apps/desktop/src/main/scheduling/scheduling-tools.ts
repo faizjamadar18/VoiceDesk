@@ -648,6 +648,7 @@ const TOOL_DEFS: readonly InternalToolDef[] = [
       },
       risk: 'write',
       requiresConfirmation: false,
+      category: 'reminders',
       actionLabel: 'create_reminder'
     },
     execute: execCreateReminder
