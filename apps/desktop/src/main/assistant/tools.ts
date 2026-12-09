@@ -212,7 +212,8 @@ export class TypeTextTool implements Tool {
     ),
     risk: 'write',
     requiresConfirmation: false,
-    actionLabel: 'type'
+    actionLabel: 'type',
+    category: 'writing'
   }
 
   run(arguments_: Record<string, unknown>, _ctx: ToolContext): ToolOutcome {
