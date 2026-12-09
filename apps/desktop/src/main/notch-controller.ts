@@ -235,6 +235,44 @@ function normalizeFileCandidate(value: unknown): FileCandidate | null {
   }
 }
 
+/** Most activity tags the pill shows at once. Oldest done tags drop first. */
+const MAX_ACTIVITY_STEPS = 4
+/** Articles dropped so "send an email" reads like the brief's "Send email". */
+const TOOL_LABEL_ARTICLES = new Set(['a', 'an', 'the'])
+
+function humanToolLabel(label: string, tool: string): string {
+  const source = label.trim() || tool
+  const words = source
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter(
+      (word, index) => index === 0 || !TOOL_LABEL_ARTICLES.has(word.toLowerCase())
+    )
+  if (words.length === 0) return source
+  const [first, ...rest] = words
+  const head = first!.charAt(0).toUpperCase() + first!.slice(1).toLowerCase()
+  return [head, ...rest.map((word) => word.toLowerCase())].join(' ')
+}
+
+/**
+ * A routed category reads as "Checking Gmail…", but some category labels are
+ * already progress phrases ("Opening app", "Looking it up"), so using them as
+ * the whole tag avoids "Checking Opening app…".
+ */
+function categoryStepLabel(category: string): string {
+  const label = categoryLabelFor(category)
+  const isPhrase = label.includes(' ') || /\w+ing$/i.test(label)
+  return isPhrase ? `${label}…` : `Checking ${label}…`
+}
+
+function routeStatusMessage(categories: readonly string[]): string {
+  if (categories.length === 0) return 'Thinking…'
+  if (categories.length === 1) return categoryStepLabel(categories[0]!)
+  return `Checking ${categories.map((category) => categoryLabelFor(category)).join(', ')}…`
+}
+
 function resultLabel(paths: string[]): string {
   const count = paths.length
   const noun = count === 1 ? 'item' : 'items'
