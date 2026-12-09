@@ -1034,70 +1034,78 @@ async function ensureUnifiedKeyHook(): Promise<boolean> {
     return true
   }
 
-  try {
-    unifiedKeyHook = await startUnifiedKeyHook(
-      {
-        onKeyEvent: (event) => {
-          if (!shortcutCaptureEnabled) {
+  unifiedKeyHookPromise = (async () => {
+    try {
+      unifiedKeyHook = await startUnifiedKeyHook(
+        {
+          onKeyEvent: (event) => {
+            if (shortcutCaptureEnabled) {
+              forwardCapturedKeyEvent(mainWindow, shortcutCaptureEnabled, event)
+              return
+            }
             shortcutEngine?.handleKeyEvent(event)
-          }
-        },
-        onMouseDown: () => {
-          if (shortcutCaptureEnabled) return
-          screenService?.setPointerDown(true)
-          const cursor = screen.getCursorScreenPoint()
-          const insideNotch = notchPresenter?.isPointInside(cursor.x, cursor.y) ?? false
-          const insideSidebar = sidebarWindow?.isPointInside(cursor.x, cursor.y) ?? false
-          if (!insideNotch && !insideSidebar) {
-            if (
-              notchController?.isVisible() &&
-              !notchController.hasActiveWork() &&
-              !notchController.isBusy()
-            ) {
-              notchController.dismissResults()
-            }
-            if (sidebarWindow?.isExpanded()) {
-              sidebarWindow.send(IPC.sidebarCollapse)
-            }
-          }
-        },
-        onMouseUp: () => {
-          screenService?.setPointerDown(false)
-        },
-        onPasteChord: (capturedAtMs) => {
-          if (shortcutCaptureEnabled || selectionCapture.isInjecting()) return
-          const activePromptInsert =
-            promptInsertService ?? assistantService?.getPromptInsertService()
-          if (!activePromptInsert) return
-          void activePromptInsert
-            .followObservedPasteChord(capturedAtMs)
-            .then((outcome) => {
-              if (outcome) {
-                console.log(
-                  `[prompt-insert] follow ok=${outcome.ok} message=${outcome.message}`
-                )
+          },
+          onMouseDown: () => {
+            if (shortcutCaptureEnabled) return
+            screenService?.setPointerDown(true)
+            const cursor = screen.getCursorScreenPoint()
+            const insideNotch = notchPresenter?.isPointInside(cursor.x, cursor.y) ?? false
+            const insideSidebar = sidebarWindow?.isPointInside(cursor.x, cursor.y) ?? false
+            if (!insideNotch && !insideSidebar) {
+              if (
+                notchController?.isVisible() &&
+                !notchController.hasActiveWork() &&
+                !notchController.isBusy()
+              ) {
+                notchController.dismissResults()
               }
-            })
-            .catch((error) => {
-              console.error('[prompt-insert] followObservedPasteChord failed:', error)
-            })
-        }
-      },
-      { isEventSuppressed: () => selectionCapture.isInjecting() }
-    )
-    hookError = null
-    syncShortcutEngineConfig()
-    console.log(
-      `[hotkey] unified hook started (agent=[${resolveAgentHotkeys(settings).join(', ')}], dictation=[${resolveDictationHotkeys(settings).join(', ')}], handsFree=${resolveHandsFreeHotkey(settings)})`
-    )
-  } catch (error) {
-    unifiedKeyHook = null
-    hookError = error instanceof Error ? error.message : String(error)
-    console.error('[hotkey] unified hook failed', hookError)
-  }
+              if (sidebarWindow?.isExpanded()) {
+                sidebarWindow.send(IPC.sidebarCollapse)
+              }
+            }
+          },
+          onMouseUp: () => {
+            screenService?.setPointerDown(false)
+          },
+          onPasteChord: (capturedAtMs) => {
+            if (shortcutCaptureEnabled || selectionCapture.isInjecting()) return
+            const activePromptInsert =
+              promptInsertService ?? assistantService?.getPromptInsertService()
+            if (!activePromptInsert) return
+            void activePromptInsert
+              .followObservedPasteChord(capturedAtMs)
+              .then((outcome) => {
+                if (outcome) {
+                  console.log(
+                    `[prompt-insert] follow ok=${outcome.ok} message=${outcome.message}`
+                  )
+                }
+              })
+              .catch((error) => {
+                console.error('[prompt-insert] followObservedPasteChord failed:', error)
+              })
+          }
+        },
+        { isEventSuppressed: () => selectionCapture.isInjecting() }
+      )
+      hookError = null
+      syncShortcutEngineConfig()
+      console.log(
+        `[hotkey] unified hook started (agent=[${resolveAgentHotkeys(settings).join(', ')}], dictation=[${resolveDictationHotkeys(settings).join(', ')}], handsFree=${resolveHandsFreeHotkey(settings)})`
+      )
+    } catch (error) {
+      unifiedKeyHook = null
+      hookError = error instanceof Error ? error.message : String(error)
+      console.error('[hotkey] unified hook failed', hookError)
+    }
 
-  broadcastState()
-  return unifiedKeyHook !== null
+    broadcastState()
+    return unifiedKeyHook !== null
+  })().finally(() => {
+    unifiedKeyHookPromise = null
+  })
+
+  return unifiedKeyHookPromise
 }
 
 /**
