@@ -637,19 +637,21 @@ function ccFromArgs(args: Record<string, unknown>): {
 }
 
 const LIST_DESCRIPTION =
-  "List the newest emails in the user's inbox, newest first. Only list unread if the user explicitly asks for unread emails."
+  'List up to five recent email threads, newest first. Filter unread only when asked.'
 
 const READ_DESCRIPTION =
-  'Read one email aloud; the newest matching email is position 1.'
+  'Read one email aloud; position 1 is the newest match.'
 
 const SEND_DESCRIPTION =
-  'Send a new email with a subject and body; pass an address or just a name.'
+  'Send a new email to an address or a name resolved from mail.'
 
 const REPLY_DESCRIPTION =
-  'Draft a reply to an existing email for the user to review and copy; never sends.'
+  'Draft a reply to the email that matches `query` (sender name, subject, or ' +
+  'topic). Use it for "reply to her", "reply to Sarah", or "reply to that ' +
+  'email". It finds the message itself and never sends.'
 
 const DRAFT_DESCRIPTION =
-  'Save an email draft without sending it; pass an address or just a name.'
+  'Save an unsent Gmail draft to an address or a name resolved from mail.'
 
 export function createGmailTools(options: GmailToolOptions): Tool[] {
   const zone = options.timezone ?? hostZone
