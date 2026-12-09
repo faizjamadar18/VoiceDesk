@@ -556,6 +556,17 @@ export function getVoiceOsNotchStyleSheet(transitionMs: number, easing: string):
         .agent-notch-activity-tag.is-running .agent-notch-activity-dot {
           box-shadow: 0 0 8px rgba(255, 255, 255, 0.24);
         }
+        @media (prefers-reduced-motion: reduce) {
+          .agent-notch-activity-tag,
+          .agent-notch-activity-tag.is-running,
+          .agent-notch-activity-tag-icon,
+          .agent-notch-activity-tag-check {
+            animation: none;
+          }
+          .agent-notch-activity-tag.is-running::after {
+            display: none;
+          }
+        }
         @keyframes agent-notch-response-in {
           from {
             opacity: 0;
