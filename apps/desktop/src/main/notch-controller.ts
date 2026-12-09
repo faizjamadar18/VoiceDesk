@@ -1631,6 +1631,7 @@ export class NotchController {
     if (!ctx.isCurrent()) return
     const promptForDisplay = ctx.displayTranscript.trim() || DEFAULT_SCREEN_QUESTION
     this.acting = true
+    this.resetTurnSteps()
     this.emit('acting', promptForDisplay, 'Reading your screen…')
 
     try {
