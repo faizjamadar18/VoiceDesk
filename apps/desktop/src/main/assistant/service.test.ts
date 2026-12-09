@@ -2820,8 +2820,8 @@ describe('Phase 2B: Toggle gating, PromptInsert integration, OpenApp parity, and
       images: [{ imageBase64: PNG_BASE64, mimeType: 'image/png', label: 'Screenshot 1' }]
     })
     expect(resOff.status).toBe('ok')
-    expect(openAiFetch).toHaveBeenCalledTimes(2)
-    const serializedOff = JSON.stringify(fetchBodies[1])
+    expect(openAiFetch).toHaveBeenCalledTimes(3)
+    const serializedOff = JSON.stringify(workerBodies[1])
     expect(serializedOff).not.toContain(PNG_BASE64)
   })
 })
