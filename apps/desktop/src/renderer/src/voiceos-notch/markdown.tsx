@@ -1124,6 +1124,7 @@ export function VoiceOsPrompt({
         <textarea
           ref={textareaRef}
           className="agent-notch-composer-input"
+          rows={1}
           value={draft}
           placeholder="Ask anything…"
           onChange={(e) => setDraft(e.target.value)}
