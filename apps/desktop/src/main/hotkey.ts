@@ -79,7 +79,9 @@ const MAIN_KEY_ALIASES: Record<string, string> = {
   bracketright: ']',
   ']': ']',
   quote: "'",
-  "'": "'"
+  "'": "'",
+  capslock: 'CapsLock',
+  caps: 'CapsLock'
 }
 
 function normalizeMainKey(value: string): string | null {
