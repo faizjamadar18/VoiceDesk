@@ -2810,6 +2810,9 @@ async function initialize(): Promise<void> {
       sendToMain(IPC.historyChanged)
       sidebarWindow?.send(IPC.historyChanged)
     },
+    onTurnStage: (stage) => {
+      notchController?.applyTurnStage(stage)
+    },
     scheduling: schedulingToolDeps()
   })
   await assistantService.initialize()
