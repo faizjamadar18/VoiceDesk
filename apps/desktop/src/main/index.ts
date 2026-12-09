@@ -699,9 +699,10 @@ function applyAccountScope(accountId: string | null): void {
 
   settings = settingsStore ? settingsStore.load() : { ...DEFAULT_SETTINGS }
   syncShortcutEngineConfig()
-  notchController?.setRestingEnabled(Boolean(settings.onboardingCompleted))
+  // Temporarily keep the resting notch completely hidden so it only opens via keystrokes.
+  notchController?.setRestingEnabled(false)
   if (!notchController) {
-    notchPresenter?.setRestingEnabled(Boolean(settings.onboardingCompleted))
+    notchPresenter?.setRestingEnabled(false)
   }
   syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
   broadcastSettings()
