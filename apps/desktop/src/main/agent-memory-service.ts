@@ -296,7 +296,7 @@ export function buildMemoryCurationPrompt(input: MemoryCurationPromptInput): {
 
   if (input.contactEvidence && input.contactEvidence.length > 0) {
     sections.push(
-      'Verified contactEvidence:',
+      'contactEvidence (details only for independently qualifying contacts):',
       JSON.stringify(input.contactEvidence, null, 2)
     )
   }
