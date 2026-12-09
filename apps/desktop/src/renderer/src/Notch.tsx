@@ -1297,14 +1297,16 @@ export default function Notch(): JSX.Element {
       }
       setPhase(state.phase)
       if (state.phase === 'idle') {
-        setGestureShotThumbs(null)
-        setStagedDraft(null)
-        setStagedPrompt(null)
+        dismissAnimator.cancel()
+        setIsDismissing(false)
+        setIsEditingText(false)
+        setTypedDraft('')
         if (stagedKeyboardFocusRef.current) {
           stagedKeyboardFocusRef.current = false
           isEditingTextRef.current = false
           window.kestrel?.setNotchFocusable(false)
         }
+        resetContent()
       } else {
         setGestureShotThumbs(state.gestureShotThumbs ?? null)
         setStagedDraft(state.stagedDraft ?? null)
