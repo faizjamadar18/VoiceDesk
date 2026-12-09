@@ -373,34 +373,45 @@ export function VoiceOsNotch({
     previousHoveredRef.current = hovered;
   }, [hovered]);
 
+  const expandedBottomInsetPx = EXPANDED_SURFACE_CONTENT_BOTTOM_INSET_PX;
+
   /*
    * Expanded-body measurement. VoiceOS measures the laid-out body and feeds its
    * height to the surface silhouette (bundle `expandedContentTargetHeight`,
-   * ~270336). We do the same: observe the inner content column, whose height is
-   * `auto` and therefore independent of the surface height (no feedback loop),
-   * then add the column's own vertical padding back in.
+   * ~270254-270336). We do the same: observe the inner content column, whose
+   * height is `auto` and therefore independent of the surface height (no
+   * feedback loop), then add the column's own vertical padding back in.
    */
   const expandedBodyContentRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const node = expandedBodyContentRef.current;
-    if (!node) return;
     const measure = (): void => {
+      if (!node) {
+        setExpandedContentHeight(0);
+        return;
+      }
+      const rectHeight = node.getBoundingClientRect().height;
       const measuredHeight =
-        typeof node.offsetHeight === "number" && Number.isFinite(node.offsetHeight)
-          ? node.offsetHeight
+        typeof rectHeight === "number" && Number.isFinite(rectHeight)
+          ? Math.ceil(rectHeight)
           : 0;
       setExpandedContentHeight(
         measuredHeight +
           EXPANDED_SURFACE_CONTENT_TOP_INSET_PX +
-          EXPANDED_SURFACE_CONTENT_BOTTOM_INSET_PX
+          expandedBottomInsetPx
       );
     };
     measure();
+    if (!node) return;
     const observer =
       typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
     observer?.observe(node);
-    return () => observer?.disconnect();
-  }, []);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [isExpanded, mode, expanded, expandedBottomInsetPx, activitySteps, children]);
 
   useEffect(() => {
     onGeometryChange?.({ width: visualSurfaceWidth, height: surfaceHeight });
