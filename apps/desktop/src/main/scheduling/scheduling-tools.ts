@@ -723,6 +723,7 @@ const TOOL_DEFS: readonly InternalToolDef[] = [
       },
       risk: 'write',
       requiresConfirmation: false,
+      category: 'reminders',
       actionLabel: 'snooze_notification'
     },
     execute: (args, deps) => execSnoozeNotification(args, deps)
