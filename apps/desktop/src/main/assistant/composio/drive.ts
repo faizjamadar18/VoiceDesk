@@ -338,18 +338,16 @@ function roleFor(role: string | null): { role: string; label: string } {
 // --- tool schemas ------------------------------------------------------
 
 const FIND_DESCRIPTION =
-  'Search Google Drive by file name, content, type, or folder name.'
+  'Find Google Drive files by name, type, or containing folder.'
 
 const CREATE_FILE_DESCRIPTION =
-  'Create a Google Doc, Sheet, Slides presentation, Markdown, or text file in ' +
-  'Drive. Content is optional; a blank file is fine.'
+  'Create a Google Doc, Sheet, Slides, Markdown, or text file in Drive; content optional.'
 
 const SHARE_DESCRIPTION =
-  'Share a Google Drive file with someone by email and access level.'
+  'Share a Google Drive file by email with an access level.'
 
 const DELETE_DESCRIPTION =
-  'Permanently delete a file or folder from Google Drive; deleting a folder ' +
-  'takes its contents.'
+  'Permanently delete a Google Drive file or folder, including owned contents.'
 
 export function createDriveTools(options: DriveToolOptions): Tool[] {
   const callTool = options.callTool
