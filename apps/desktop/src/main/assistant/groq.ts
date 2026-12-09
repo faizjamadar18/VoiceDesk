@@ -214,7 +214,8 @@ export class GroqClient implements LlmClient {
     fallbackMemoryGetter?: () => AgentMemoryContext | null,
     activeNotificationContext?: string | null,
     timezoneOverride?: string | null,
-    images?: readonly AssistantTurnImage[] | null
+    images?: readonly AssistantTurnImage[] | null,
+    requireTool = false
   ): Promise<LlmReply> {
     const url = `${this.baseUrl}/chat/completions`
     const headers = {
