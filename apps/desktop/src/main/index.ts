@@ -2616,7 +2616,7 @@ function createNotch(): void {
     polishLlm: transcriptPolisher,
     getDictationSettings: () => settings.dictation,
     mediaDuck,
-    restingEnabled: Boolean(settings.onboardingCompleted),
+    restingEnabled: false,
     getActionToggles: () => currentNativeActionToggles(),
     getTargetEditable: () => latestTargetEditable,
     onClearStagedPrompt: () => {
