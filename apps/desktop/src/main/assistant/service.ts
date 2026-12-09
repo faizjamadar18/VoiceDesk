@@ -582,7 +582,9 @@ export class AssistantService {
       toggles,
       ...(installedAppNames.length > 0 ? { installedAppNames } : {}),
       ...(activeNotificationContext ? { activeNotificationContext } : {}),
-      ...(images ? { images } : {})
+      ...(images ? { images } : {}),
+      ...(activeApp ? { activeApp } : {}),
+      onStage: (stage) => this.emitStage(stage)
     })
 
     if (directive.kind === 'none') {
