@@ -770,6 +770,7 @@ const TOOL_DEFS: readonly InternalToolDef[] = [
       },
       risk: 'read',
       requiresConfirmation: false,
+      category: 'reminders',
       actionLabel: 'list_scheduled'
     },
     execute: (args, deps) => execListScheduled(args, deps)
