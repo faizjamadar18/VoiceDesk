@@ -173,44 +173,188 @@ export class GroqPlanner implements Planner {
       toggles.insertText !== false && context?.images && context.images.length > 0
         ? context.images
         : undefined
-    const reply =
-      images !== undefined
-        ? await this.client.choose(
-            transcript,
-            specs,
-            history,
-            context?.selectedText,
-            activeNotification ?? null,
-            images
-          )
-        : activeNotification !== undefined && activeNotification !== null
-          ? await this.client.choose(
-              transcript,
-              specs,
-              history,
-              context?.selectedText,
-              activeNotification
-            )
-          : await this.client.choose(
-              transcript,
-              specs,
-              history,
-              context?.selectedText
-            )
+
+    // Call 1: route to categories over a small menu. No tools, no selection,
+    // no images, no history — just the words and a hint.
+    const menu = buildToolMenu(specs)
+    const toolEntries = menu.filter((entry) => entry.tools.length > 0)
+    const canRoute =
+      toolEntries.length > 0 && this.client.complete !== undefined
+    let chosenSpecs: ToolSpec[]
+    let routedCategories: string[] | null = null
+    if (toolEntries.length === 0) {
+      chosenSpecs = []
+    } else if (!canRoute) {
+      // A client without the router method keeps the legacy single call.
+      chosenSpecs = specs
+    } else {
+      context?.onStage?.({ kind: 'routing' })
+      const route = await chooseCategories(this.client, transcript, menu, {
+        activeApp: context?.activeApp ?? null,
+        previousAction: previousActionFrom(history),
+        hasSelection: Boolean(context?.selectedText?.trim()),
+        hasScreenshot: Boolean(context?.images?.length),
+        hasReminder: Boolean(context?.activeNotificationContext?.trim())
+      })
+      if (route.status === 'unclear') {
+        return { kind: 'answer', message: ROUTER_CLARIFY }
+      }
+      context?.onStage?.({ kind: 'route', categories: route.categories })
+      routedCategories = route.categories
+      chosenSpecs = menu
+        .filter((entry) => route.categories.includes(entry.id))
+        .flatMap((entry) => entry.tools)
+    }
+
+    // An explicit request to schedule delivery never authorizes an immediate send.
+    const scheduledSlack = /^\s*(?:(?:can|could|would) you\s+)?(?:please\s+)?schedule\s+(?:a\s+|an\s+|the\s+|this\s+)?slack\s+(?:message|dm)\b/i.test(transcript)
+    if (scheduledSlack && canRoute) {
+      chosenSpecs = chosenSpecs.filter(spec => spec.name === 'slack_schedule_message')
+    }
+    // Call 2: only the chosen categories' specs.
+    const forceTool =
+      routedCategories !== null &&
+      !routedCategories.includes('chat') &&
+      // `writing` can be an opinion question about the selection, so it keeps
+      // the model free to answer without touching the text.
+      !routedCategories.includes('writing') &&
+      // A Slack send/schedule request can be missing the message itself.
+      !routedCategories.includes('slack')
+    const reply = await this.chooseWithRetry(
+      transcript,
+      chosenSpecs,
+      history,
+      context?.selectedText,
+      activeNotification,
+      images,
+      forceTool
+    )
+
+    const offered = new Set(chosenSpecs.map((spec) => spec.name))
+    const specsByName = new Map(chosenSpecs.map((spec) => [spec.name, spec]))
+    let missingDetailTool: string | null = null
     for (const call of reply.calls) {
+      // Only a routed turn restricts calls to what call 2 offered. A client
+      // without the router method keeps the legacy registry-wide check.
+      if (canRoute && !offered.has(call.name)) {
+        continue
+      }
       if (call.name === LOOK_AT_SCREEN_SPEC.name) {
         return { kind: 'screen', question: transcript }
       }
-      if (this.registry.get(call.name) !== undefined) {
-        return { kind: 'tool', call }
+      const spec = specsByName.get(call.name) ?? this.registry.get(call.name)?.spec
+      if (spec === undefined) {
+        continue
       }
+      if (!hasRequiredArguments(spec, call.arguments)) {
+        missingDetailTool = call.name
+        continue
+      }
+      return { kind: 'tool', call }
     }
     const content = (reply.content ?? '').trim()
     if (content) {
+      if (
+        routedCategories !== null &&
+        !routedCategories.includes('chat') &&
+        claimsCompletedAction(content)
+      ) {
+        // An action route with no tool call must never report success: the
+        // action did not run.
+        return {
+          kind: 'none',
+          message: "I couldn't complete that. Please try again."
+        }
+      }
       return { kind: 'answer', message: content }
     }
-    return { kind: 'none', message: "I didn't catch a command I can run yet." }
+    if (missingDetailTool !== null) {
+      return { kind: 'answer', message: missingDetailQuestion(missingDetailTool) }
+    }
+    return { kind: 'none', message: "I couldn't find a tool for that." }
   }
+
+  /**
+   * Ask the worker, shrinking the body once on HTTP 413. Never resends an
+   * identical request: if there is no history or image to drop, it rethrows.
+   */
+  private async chooseWithRetry(
+    transcript: string,
+    specs: ToolSpec[],
+    history: ChatTurn[],
+    selectedText: string | null | undefined,
+    activeNotification: string | null | undefined,
+    images: readonly AssistantTurnImage[] | undefined,
+    requireTool: boolean
+  ): Promise<LlmReply> {
+    const ask = (
+      turns: ChatTurn[],
+      attachments: readonly AssistantTurnImage[] | undefined
+    ): Promise<LlmReply> =>
+      this.client.choose(
+        transcript,
+        specs,
+        turns,
+        selectedText,
+        activeNotification ?? null,
+        attachments,
+        requireTool
+      )
+
+    try {
+      return await ask(history, images)
+    } catch (error) {
+      if (
+        error instanceof GroqRequestTooLargeError &&
+        (history.length > 0 || images !== undefined)
+      ) {
+        return await ask([], undefined)
+      }
+      throw error
+    }
+  }
+}
+
+/** A call is usable only when every required argument has a real value. */
+function hasRequiredArguments(
+  spec: ToolSpec,
+  args: Record<string, unknown>
+): boolean {
+  const required = spec.parameters['required']
+  if (!Array.isArray(required)) {
+    return true
+  }
+  return required.every((key) => {
+    if (typeof key !== 'string') return true
+    const value = args[key]
+    if (value === undefined || value === null) return false
+    return typeof value === 'string' ? value.trim() !== '' : true
+  })
+}
+
+function missingDetailQuestion(toolName: string): string {
+  if (toolName === 'open_app') {
+    return 'Which app should I open?'
+  }
+  return 'I need one more detail to do that — could you say it again?'
+}
+
+/** A model must not claim an action ran when it never called a tool. */
+const COMPLETED_ACTION_PATTERN =
+  /\b(?:i(?:'ve| have)?\s+(?:sent|opened|created|saved|scheduled|drafted|replied|added|deleted|moved|shared|posted|snoozed|dismissed)|(?:it'?s|that'?s)\s+done|done[.!]?$)/i
+
+function claimsCompletedAction(content: string): boolean {
+  return COMPLETED_ACTION_PATTERN.test(content)
+}
+
+/** First line of the previous turn, so the router knows a follow-up context. */
+function previousActionFrom(history: readonly ChatTurn[]): string | null {
+  const last = history[history.length - 1]
+  if (last === undefined) {
+    return null
+  }
+  const first = last.content.trim().split(/\r?\n/)[0].trim()
+  return first === '' ? null : first
 }
 
 export class FallbackPlanner implements Planner {
