@@ -139,7 +139,7 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
       {/* Top drag strip */}
       <div
         className="fixed top-0 left-0 right-0 h-10 z-40 pointer-events-auto"
-        style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+        style={{ WebkitAppRegion: 'drag' } as CSSProperties}
       />
 
       {/* Top progress bar */}
