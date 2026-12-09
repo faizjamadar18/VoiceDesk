@@ -990,6 +990,8 @@ export interface KestrelSettings {
   startInBackground?: boolean
   closeToTray?: boolean
   onboardingCompleted?: boolean
+  onboardingStep?: number
+  skippedDictation?: boolean
   toggleSounds?: boolean
   muteWhenDictating?: boolean
   micDeviceId?: string
