@@ -67,6 +67,11 @@ import {
   AGENT_RECORDING_TIME_LIMIT_WARNING_HEIGHT_PX
 } from "./sound";
 import { getAgentVoiceCustomIcon, getAgentVoiceOptionById } from "./voices";
+import { AgentActivityFooter } from "./AgentActivitySteps";
+import type { NotchActivityStep } from "../../../shared/types";
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export type VoiceOsNotchMode =
   | "hidden"
