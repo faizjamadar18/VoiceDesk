@@ -280,15 +280,28 @@ export function createInvoker(
     try {
       result = await callTool(slug, args)
     } catch (error) {
+      const failure = transportOutcome(error, action)
+      if (failure) return { ok: false, outcome: failure }
+      if (error instanceof McpResponseError && error.httpStatus === 401) {
+        return { ok: false, outcome: connectionFailureOutcome('configuration', label, action) }
+      }
+      if (error instanceof McpConnectionError && !(error instanceof McpResponseError)) {
+        return { ok: false, outcome: connectionFailureOutcome('transient', label, action) }
+      }
       return {
         ok: false,
         outcome: {
           status: 'error',
           action,
-          message: `${label} couldn't run ${slug}: ${errorMessage(error)}`
+          message: toFriendlyError(errorMessage(error)),
+          data: { error: errorMessage(error) }
         }
       }
     }
+    const parsed = parseComposioResult(result.text)
+    const kind = connectionErrorKind(result.structuredContent, result.isError) ??
+      connectionErrorKind(parsed.data, result.isError || !parsed.ok)
+    if (kind) return { ok: false, outcome: connectionFailureOutcome(kind, label, action) }
     if (result.isError) {
       return {
         ok: false,
@@ -299,7 +312,6 @@ export function createInvoker(
         }
       }
     }
-    const parsed = parseComposioResult(result.text)
     if (!parsed.ok) {
       return {
         ok: false,
