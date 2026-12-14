@@ -832,9 +832,11 @@ export function deriveHasExpandedContent(params: {
   hasCardContent: boolean
   stagedDraft?: unknown
   stagedPrompt?: unknown
+  showBottomComposer?: boolean
 }): boolean {
   return (
     params.isEditingText ||
+    Boolean(params.showBottomComposer) ||
     params.hasTranscript ||
     params.showAnswer ||
     (params.showCards &&
@@ -916,17 +918,25 @@ export default function Notch(): JSX.Element {
     initialSettings?.hideTopNotch === true
   )
   const [hovered, setHovered] = useState(false)
-  const [isEditingText, setIsEditingText] = useState(false)
+  const [availHeight, setAvailHeight] = useState<number>(readScreenAvailHeight)
+  const [composerIntent, setComposerIntent] = useState<'focus' | 'edit' | null>(null)
+  const [isRestoringComposer, setIsRestoringComposer] = useState(false)
+  const [composerFocusSeq, setComposerFocusSeq] = useState(0)
   const [typedDraft, setTypedDraft] = useState('')
+  const bottomComposerTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const isEditingTopPrompt = composerIntent === 'edit'
+  const isComposing = composerIntent !== null
   const stagedDraftRef = useRef<NotchStagedDraft | null>(null)
   stagedDraftRef.current = stagedDraft
   const stagedPromptRef = useRef<NotchStagedPrompt | null>(null)
   stagedPromptRef.current = stagedPrompt
   const stagedKeyboardFocusRef = useRef(false)
+  const composerIntentRef = useRef<'focus' | 'edit' | null>(null)
+  composerIntentRef.current = composerIntent
   const isEditingTopTextRef = useRef(false)
-  isEditingTopTextRef.current = isEditingText
+  isEditingTopTextRef.current = isEditingTopPrompt
   const isEditingTextRef = useRef(false)
-  isEditingTextRef.current = isEditingText || stagedKeyboardFocusRef.current
+  isEditingTextRef.current = isComposing || stagedKeyboardFocusRef.current
   const surfaceRef = useRef(surface)
   surfaceRef.current = surface
   const onboardingCompletedRef = useRef(onboardingCompleted)
