@@ -1,9 +1,12 @@
 import * as electronNamespace from 'electron'
+import { captureWindowsDisplay } from './screen-capture-windows'
 import type { ScreenOverlayPoint } from '../shared/types'
 import type { ScreenCropResult, ScreenDisplay, ScreenRect } from './screen-service'
 
 /** Keep the captured bitmap bounded on high-DPI or very large displays. */
-export const MAX_THUMBNAIL_EDGE = 1_600
+export const MAX_THUMBNAIL_EDGE = 3_072
+const TARGET_LONG_EDGE = { cursor: 1_920, drawing: 1_280 }
+const MIN_SHORT_EDGE = 800
 
 export const SCREEN_CAPTURE_MIME_TYPE = 'image/jpeg' as const
 
@@ -74,7 +77,10 @@ export function displayUnderCursor(): ScreenDisplay {
   return toScreenDisplay(screenApi.getDisplayNearestPoint(screenApi.getCursorScreenPoint()))
 }
 
-export function thumbnailSizeForDisplay(display: ScreenDisplay): {
+export function thumbnailSizeForDisplay(
+  display: ScreenDisplay,
+  mode: 'cursor' | 'drawing' = 'cursor'
+): {
   width: number
   height: number
 } {
@@ -87,11 +93,16 @@ export function thumbnailSizeForDisplay(display: ScreenDisplay): {
     Math.round(display.size.height * display.scaleFactor)
   )
   const longestEdge = Math.max(physicalWidth, physicalHeight)
-  if (longestEdge <= MAX_THUMBNAIL_EDGE) {
+  const shortestEdge = Math.min(physicalWidth, physicalHeight)
+  const scale = Math.min(
+    1,
+    MAX_THUMBNAIL_EDGE / longestEdge,
+    Math.max(TARGET_LONG_EDGE[mode] / longestEdge, MIN_SHORT_EDGE / shortestEdge)
+  )
+  if (scale === 1) {
     return { width: physicalWidth, height: physicalHeight }
   }
 
-  const scale = MAX_THUMBNAIL_EDGE / longestEdge
   return {
     width: Math.max(1, Math.round(physicalWidth * scale)),
     height: Math.max(1, Math.round(physicalHeight * scale))
