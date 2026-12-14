@@ -135,6 +135,9 @@ export function applyLoginItemSettings(
   enabled: boolean,
   context: LoginItemContext
 ): boolean {
+  if (context.isPackaged === false) {
+    return syncLoginItemWithSettings(appLike, false, context)
+  }
   try {
     appLike.setLoginItemSettings(buildLoginItemSetOptions(enabled, context))
     return true
@@ -153,8 +156,10 @@ export function syncLoginItemWithSettings(
   launchAtLogin: boolean,
   context: LoginItemContext
 ): boolean {
+  // Only Windows can query the specific Electron executable and project arguments.
+  if (context.isPackaged === false && context.platform !== 'win32') return false
   try {
-    const enabled = launchAtLogin !== false
+    const enabled = context.isPackaged !== false && launchAtLogin !== false
     const query = buildLoginItemQueryOptions(context)
     const current = query ? appLike.getLoginItemSettings(query) : appLike.getLoginItemSettings()
     if (current.openAtLogin === enabled) {
