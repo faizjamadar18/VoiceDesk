@@ -11,6 +11,7 @@ import type {
   ScreenTurn
 } from '../shared/types'
 import { StrokeTracker } from './stroke'
+import { windowAtPoint } from './dictation/active-window-service'
 
 export type { GestureShot, GestureSpeechSummary, ScreenFrame, ScreenTurn }
 
@@ -31,6 +32,7 @@ export interface ScreenDisplay {
 }
 
 export interface ScreenService {
+  hasDrawing?(): boolean
   begin(): void
   finish(): Promise<ScreenTurn>
   capture(): Promise<ScreenFrame>
@@ -100,7 +102,7 @@ export interface OverlayScreenServiceOptions {
   cursorPoint: () => ScreenOverlayPoint
   displayUnderCursor: () => ScreenDisplay
   /** Captures the full display in its physical pixel size. */
-  captureDisplay: (display: ScreenDisplay) => Promise<Uint8Array>
+  captureDisplay: (display: ScreenDisplay, mode?: 'cursor' | 'drawing') => Promise<Uint8Array>
   getActionToggles?: () => ScreenActionToggles
   windowAtPoint?: (x: number, y: number) => Promise<ScreenWindowAtPointResult>
   cropDisplayImage?: (
@@ -297,8 +299,7 @@ function pickCircledWindow(
 
 async function defaultWindowAtPoint(x: number, y: number): Promise<ScreenWindowAtPointResult> {
   try {
-    const mod = await import('./dictation/active-window-service')
-    return await mod.windowAtPoint(x, y)
+    return await windowAtPoint(x, y)
   } catch {
     return { found: false, reason: 'daemon-unavailable' }
   }
