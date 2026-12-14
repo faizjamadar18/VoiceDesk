@@ -1405,6 +1405,8 @@ export class NotchController {
       toggles.insertText &&
       this.options.screen &&
       rawGestureShots.length === 0 &&
+      !this.selectedText.length &&
+      !session.panelReply &&
       isScreenQuestion(transcript)
     ) {
       await this.captureAndAskScreen(voiceCtx)
@@ -1418,6 +1420,9 @@ export class NotchController {
 
     try {
       const actOptions: ActOptions = {
+        ...(session.panelReply && !this.selectedText.length && !marked && !rawGestureShots.length
+          ? { panelReply: session.panelReply }
+          : {}),
         selectedText: this.selectedText[0] ?? null,
         ...(targetEditable !== undefined ? { targetEditable } : {}),
         ...(turnShots && turnShots.length > 0 ? { turnShots } : {}),
@@ -1428,10 +1433,10 @@ export class NotchController {
         actOptions
       )
       if (!voiceCtx.isCurrent()) return
-      await this.handleActionResponse(voiceCtx, response)
+      await this.handleActionResponse(voiceCtx, response, screenTurn)
     } catch (error) {
       if (!voiceCtx.isCurrent()) return
-      await this.fail(session, `That didn't work: ${errorMessage(error)}`, displayTranscript)
+      await this.fail(session, toFriendlyError(errorMessage(error)), displayTranscript)
     } finally {
       if (voiceCtx.isCurrent() || this.session === null) {
         this.acting = false
@@ -1456,7 +1461,8 @@ export class NotchController {
 
   private async handleActionResponse(
     ctx: ActionTurnContext,
-    response: ActionResponse
+    response: ActionResponse,
+    screenTurn?: ScreenTurn | null
   ): Promise<void> {
     // The turn settled its progress tags; the result state never shows them.
     this.resetTurnSteps()
@@ -1492,7 +1498,11 @@ export class NotchController {
         await ctx.fail(SCREEN_ACTION_DISABLED_MESSAGE)
         return
       }
-      await this.captureAndAskScreen(ctx)
+      if (screenTurn?.marked) {
+        await this.finishMarkedScreen(ctx, screenTurn)
+      } else {
+        await this.captureAndAskScreen(ctx)
+      }
       return
     }
 
