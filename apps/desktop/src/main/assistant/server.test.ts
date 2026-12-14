@@ -51,6 +51,22 @@ describe('AssistantServer multimodal /act, PromptInsertService, and error status
     expect(server.getPromptInsertService()).toBe(promptInsert)
   })
 
+  it('passes panel text through HTTP as assistant history and keeps the user command separate', async () => {
+    const registry = new ToolRegistry()
+    const choose = vi.fn(async () => ({ calls: [], content: 'Summary' }))
+    const service = new AssistantService({ registry, planner: new GroqPlanner(registry, { choose }) })
+    const server = await startServer(service)
+    const actionClient = new HttpActionClient({ baseUrl: server.url() })
+
+    await actionClient.act('summarize this', { panelReply: 'Example panel text' })
+
+    const args = choose.mock.calls[0] as unknown[]
+    expect(args[0]).toBe('summarize this')
+    expect(args).toContainEqual(
+      expect.arrayContaining([{ role: 'assistant', content: 'Example panel text' }])
+    )
+  })
+
   it('parses targetEditable, turnShots (base64 -> Buffer), and images and passes AssistantTurnContext to service.act', async () => {
     const promptInsert = new PromptInsertService()
     const registry = new ToolRegistry()
@@ -166,6 +182,8 @@ describe('AssistantServer multimodal /act, PromptInsertService, and error status
       { transcript: 'hi', images: [{ ...validImage, label: 123 }] }
     ]
 
+    expect((await postJson(baseUrl, '/act', { transcript: 'hi', panelReply: 42 })).status).toBe(422)
+    expect((await postJson(baseUrl, '/act', { transcript: 'hi', panelReply: 'a'.repeat(4001) })).status).toBe(422)
     for (const payload of badPayloads) {
       const res = await postJson(baseUrl, '/act', payload)
       expect(res.status).toBe(400)
