@@ -167,6 +167,7 @@ export class OpenAppTool implements Tool {
     return {
       status: 'ok',
       action: 'open_app',
+      resultDetails: app,
       message: isHttpUrl(app) ? `Opening ${app}.` : `Opening ${appLabel(app)}.`,
       target: app
     }
@@ -196,6 +197,7 @@ export class WebSearchTool implements Tool {
     return {
       status: 'ok',
       action: 'browser',
+      resultDetails: query,
       message: `Searching the web for ${query}.`,
       url
     }
@@ -220,6 +222,7 @@ export class TypeTextTool implements Tool {
     return {
       status: 'ok',
       action: 'type',
+      resultDetails: '',
       message: 'Typing that into the focused app.',
       text: String(arguments_['text'])
     }
@@ -310,6 +313,7 @@ export class SearchFilesTool implements Tool {
     return {
       status: 'ok',
       action: 'search_files',
+      resultDetails: `${query} · ${results.length}`,
       message: `I found ${results.length} file(s) matching "${query}".`,
       results
     }
