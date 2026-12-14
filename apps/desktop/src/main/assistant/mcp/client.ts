@@ -14,6 +14,8 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import {
+  McpUnknownOutcomeError,
+  McpResponseError,
   McpConnectionError,
   type McpCallResult,
   type McpClient,
@@ -223,14 +225,20 @@ export abstract class McpClientBase implements McpClient {
   ): Promise<McpCallResult> {
     await this.ensureInitialized()
 
-    const result = await this.request(
-      'tools/call',
-      { name, arguments: args },
-      this.timeout
-    )
+    let dispatched = false
+    let result: Record<string, unknown>
+    try {
+      result = await this.request('tools/call', { name, arguments: args }, this.timeout, () => {
+        dispatched = true
+      })
+    } catch (error) {
+      if (!dispatched || error instanceof McpResponseError) throw error
+      throw new McpUnknownOutcomeError(errorMessageValue(error))
+    }
     return {
       text: flattenText(result.content),
-      isError: truthy(result.isError)
+      ...(result.structuredContent != null ? { structuredContent: result.structuredContent } : {}),
+      isError: failedResult(result)
     }
   }
 
@@ -270,7 +278,7 @@ export abstract class McpClientBase implements McpClient {
     }
     const error = message.error
     if (error !== undefined && error !== null) {
-      throw new McpConnectionError(
+      throw new McpResponseError(
         `MCP server ${repr(this.name)} returned an error for ${repr(method)}: ` +
           `${jsonRpcErrorMessage(error)}`
       )
@@ -298,7 +306,8 @@ export abstract class McpClientBase implements McpClient {
   protected abstract request(
     method: string,
     params: Record<string, unknown>,
-    timeout: number
+    timeout: number,
+    onDispatch?: () => void
   ): Promise<Record<string, unknown>>
 
   protected abstract sendNotification(method: string): Promise<void>
