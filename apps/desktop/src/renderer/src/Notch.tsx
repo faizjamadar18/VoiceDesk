@@ -1899,45 +1899,52 @@ export default function Notch(): JSX.Element {
     stagedDraft
   })
 
-  const showCards = !isSynthesizing && (phase === 'result' || phase === 'error')
+  const showCards = phase === 'result' || phase === 'error'
   const hasActiveStagedCard =
-    !isSynthesizing && (resolvedStagedPrompt !== null || resolvedStagedDraft !== null)
+    resolvedStagedPrompt !== null || resolvedStagedDraft !== null
   // `text` is empty whenever a card owns the body, so the answer bubble and a
   // card can never light together.
   const showAnswer = showCards && source === 'text'
   const hasTranscript = transcript.trim().length > 0
   const selectedTextItems = buildAgentNotchContextItems({ selectedText })
-  // A settled edit turn keeps its chip but has no answer bubble, so the hint
-  // still has to show. Without it the chip would jump above the prompt.
-  const showBottomHint =
-    deriveShowBottomHint({
-      isEditingText,
-      phase,
-      showCards,
-      showAnswer,
-      results,
-      weather,
-      emailList,
-      scheduleCard,
-      stagedDraft: resolvedStagedDraft,
-      stagedPrompt: resolvedStagedPrompt,
-      hasPreviewModel
-    }) || (phase === 'result' && selectedTextItems.length > 0)
+  const hasOtherExpandedContent =
+    hasTranscript ||
+    showAnswer ||
+    (showCards && (results !== null || showsCard)) ||
+    hasActiveStagedCard
+  hasOtherExpandedContentRef.current = hasOtherExpandedContent
+  const showBottomComposer = deriveShowBottomHint({
+    isEditingText: isEditingTopPrompt,
+    composerIntent,
+    isDismissing,
+    hasActiveStagedCard,
+    phase,
+    showCards,
+    showAnswer,
+    results,
+    weather,
+    emailList,
+    scheduleCard,
+    stagedDraft: resolvedStagedDraft,
+    stagedPrompt: resolvedStagedPrompt,
+    hasPreviewModel
+  })
   // A pinned selection never expands the notch by itself. While the surface is
   // collapsed the band badge carries it (VoiceOS image 1); the chip only shows
   // inside a body that is already open for a prompt, an answer or a card.
   const hasExpandedContent = deriveHasExpandedContent({
-    isEditingText,
+    isEditingText: isComposing,
     hasTranscript,
     showAnswer,
     showCards: showCards || hasActiveStagedCard,
     hasCardContent: results !== null || showsCard,
     stagedDraft: resolvedStagedDraft,
-    stagedPrompt: resolvedStagedPrompt
+    stagedPrompt: resolvedStagedPrompt,
+    showBottomComposer
   })
   const contextPlacement = getAgentNotchContextPlacement({
     contextItems: selectedTextItems,
-    hasBottomComposer: showBottomHint
+    hasBottomComposer: showBottomComposer
   })
 
   const presentation = deriveNotchPresentation({
