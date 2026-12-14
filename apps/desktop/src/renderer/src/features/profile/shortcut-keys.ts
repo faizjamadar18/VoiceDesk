@@ -8,9 +8,12 @@
  */
 
 import {
+  DEFAULT_DICTATION_HOTKEY,
+  DEFAULT_HOTKEY,
   MAX_SHORTCUTS_PER_MODE,
   findTriggerContainingChord,
-  shortcutKey
+  shortcutKey,
+  type KestrelSettings
 } from '../../../../shared/types'
 
 export { MAX_SHORTCUTS_PER_MODE, findTriggerContainingChord, shortcutKey }
@@ -548,6 +551,37 @@ export function isReservedCombination(
 
 export function canonicalizeAccelerator(accelerator: string): string {
   return displayKeysToAccelerator(acceleratorToDisplayKeys(accelerator)) ?? accelerator.toUpperCase()
+}
+
+/**
+ * Return the non-empty shortcut list for one mode, falling back to the legacy
+ * single-accelerator field or `null` when neither is configured.
+ */
+export function resolveConfiguredHotkeys(list: unknown, fallback: unknown): string[] | null {
+  if (Array.isArray(list)) {
+    const valid = list
+      .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+      .map((value) => value.trim())
+    if (valid.length > 0) return valid
+  }
+  if (typeof fallback === 'string' && fallback.trim().length > 0) {
+    return [fallback.trim()]
+  }
+  return null
+}
+
+/** Return the primary (first) configured shortcut for `mode`, or its default. */
+export function resolvePrimaryShortcut(
+  settings: Partial<KestrelSettings> | null | undefined,
+  mode: ShortcutMode
+): string {
+  if (mode === 'agent') {
+    return resolveConfiguredHotkeys(settings?.agentHotkeys, settings?.hotkey)?.[0] ?? DEFAULT_HOTKEY
+  }
+  return (
+    resolveConfiguredHotkeys(settings?.dictationHotkeys, settings?.dictationHotkey)?.[0] ??
+    DEFAULT_DICTATION_HOTKEY
+  )
 }
 
 function acceleratorsMatch(a: string, b: string): boolean {
