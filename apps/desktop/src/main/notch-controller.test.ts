@@ -810,7 +810,7 @@ describe('NotchController', () => {
   it('reports action failures as an error', async () => {
     const { presenter, controller, actionClient } = setup()
     actionClient.act = async () => {
-      throw new Error('backend offline')
+      throw new Error('Action request failed (503): internal diagnostic')
     }
     controller.start()
     controller.pushAudio(speech(1), 16_000)
@@ -820,7 +820,7 @@ describe('NotchController', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(presenter.states.at(-1)?.phase).toBe('error')
-    expect(presenter.states.at(-1)?.message).toContain('backend offline')
+    expect(presenter.states.at(-1)?.message).toBe('The server is temporarily unavailable. Please try again.')
   })
 
   it('reports a missing transcriber without hanging', async () => {
@@ -1123,7 +1123,7 @@ describe('NotchController write decisions', () => {
     context.actionClient.confirmResponse = {
       status: 'cancelled',
       action: 'none',
-      message: 'Cancelled.',
+      message: "Okay, I've cancelled that.",
       dryRun: false
     }
 
@@ -1133,7 +1133,26 @@ describe('NotchController write decisions', () => {
       { planId: 'plan-1', approved: false }
     ])
     expect(context.presenter.payloads.at(-1)?.decision).toBeNull()
-    expect(context.presenter.payloads.at(-1)?.message).toBe('Cancelled.')
+    expect(context.presenter.payloads.at(-1)).toMatchObject({
+      message: "Okay, I've cancelled that.",
+      spoken: "Okay, I've cancelled that."
+    })
+  })
+
+  it('keeps a confirmed action silent when its response explicitly disables speech', async () => {
+    const context = setup()
+    await runTurn(context, { ...PENDING_DELETE, action: 'create_prompt', message: 'Create prompt?' })
+    context.actionClient.confirmResponse = {
+      status: 'ok',
+      action: 'create_prompt',
+      message: 'Prompt staged.',
+      promptId: 'prompt-1',
+      prompt: 'Review this function',
+      spokenResponse: null,
+      dryRun: false
+    }
+    await context.controller.decide('confirm')
+    expect(context.presenter.payloads.at(-1)).toMatchObject({ message: 'Prompt staged.', spoken: null })
   })
 
   it('offers an undo after a create and never auto-hides it', async () => {
@@ -1185,6 +1204,8 @@ describe('NotchController write decisions', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(context.presenter.payloads.at(-1)?.decision?.busy).toBe(true)
+    await context.controller.decide('confirm')
+    expect(context.actionClient.confirmations).toHaveLength(1)
 
     context.actionClient.releaseHeld({
       status: 'ok',
