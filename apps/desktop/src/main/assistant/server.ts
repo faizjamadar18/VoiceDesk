@@ -669,14 +669,16 @@ export class AssistantServer {
       { required: false, maxLength: MAX_SELECTED_TEXT_CHARS },
       issues
     )
+    const panelReply = checkString(body, 'panelReply', { required: false, maxLength: 4000 }, issues)?.trim()
     if (issues.length > 0) throw invalid(issues)
 
     const targetEditable = parseTargetEditable(body)
     const turnShots = parseTurnShots(body)
     const images = parseTurnImages(body)
     const turnContext: AssistantTurnContext | undefined =
-      targetEditable !== undefined || turnShots !== undefined || images !== undefined
+      panelReply || targetEditable !== undefined || turnShots !== undefined || images !== undefined
         ? {
+            ...(panelReply ? { panelReply } : {}),
             ...(targetEditable !== undefined ? { targetEditable } : {}),
             ...(turnShots !== undefined ? { turnShots } : {}),
             ...(images !== undefined ? { images } : {})
