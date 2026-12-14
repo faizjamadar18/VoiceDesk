@@ -17,6 +17,7 @@ export interface ActTurnImage {
 }
 
 export interface ActOptions {
+  panelReply?: string
   /** Text the user highlighted in another app when the turn started. */
   selectedText?: string | null
   targetEditable?: boolean | null
@@ -79,6 +80,7 @@ export class HttpActionClient implements ActionClient {
 
   async act(transcript: string, options?: ActOptions): Promise<ActionResponse> {
     const body: Record<string, unknown> = { transcript }
+    if (options?.panelReply) body['panelReply'] = options.panelReply
     const selectedText = options?.selectedText
     if (typeof selectedText === 'string' && selectedText) {
       body['selectedText'] = selectedText
