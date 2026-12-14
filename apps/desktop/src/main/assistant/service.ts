@@ -751,7 +751,7 @@ export class AssistantService {
         this.emitAgentTurnCompleted({
           sessionId: randomUUID(),
           transcript: transcript.trim(),
-          responseText: (response.spokenResponse || response.message || '').trim(),
+          responseText: (response.message || response.spokenResponse || '').trim(),
           ...(contactEvidence.length > 0 ? { contactEvidence } : {})
         })
       }
@@ -765,7 +765,10 @@ export class AssistantService {
     if (requiresConfirmation && !dryRun) {
       const planId = this.pending.create(spec.name, prepared.arguments)
       this.rememberPendingMeta(planId, {
+        reply: call.reply,
         transcript,
+        category: spec.category,
+        integrationSession,
         display: prepared.display ?? null
       })
       const message = prepared.message || pendingMessage(label)
@@ -783,9 +786,9 @@ export class AssistantService {
       })
     }
 
-    const outcome = await runTool(this.registry, spec.name, prepared.arguments, context)
+    const outcome = await this.executeIntent(tool, prepared.arguments, context, transcript)
     this.emitStage({ kind: 'tool_done', tool: spec.name })
-    let finalOutcome = outcome
+    let finalOutcome = dryRun ? outcome : renderToolReply(spec, outcome, call.reply)
     if (
       outcome.status === 'ok' &&
       spec.risk === 'read' &&
@@ -802,8 +805,18 @@ export class AssistantService {
       if (synthesized) {
         finalOutcome = {
           ...outcome,
-          message: synthesized,
-          spokenResponse: synthesized
+          ...splitAgentReply(synthesized, transcript)
+        }
+      } else if (
+        outcome.spokenResponse !== null &&
+        /https?:\/\/\S+/i.test(outcome.spokenResponse || outcome.message) &&
+        !/\b(?:verbatim|word for word|read (?:out )?(?:the |this )?(?:url|link))\b/i.test(transcript)
+      ) {
+        finalOutcome = {
+          ...outcome,
+          spokenResponse: (outcome.spokenResponse || outcome.message)
+            .replace(/https?:\/\/\S+/gi, 'the link')
+            .trim()
         }
       }
     }
