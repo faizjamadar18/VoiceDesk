@@ -134,6 +134,7 @@ describe.skipIf(!key || process.env.EVAL_MEMORY !== '1')('live memory curation',
           contactEvidence: scenario.evidence
         })
         const saved = settingsStore.load().agentMemory.preferencesMd
+        recording.finish({ decision, saved })
         const errors: string[] = []
         if (!responses.length || !statuses.some(status => status === 200)) errors.push('Provider failed')
         if (!decision.updated && decision.reason !== 'no-changes') errors.push(decision.reason ?? 'Unknown failure')
@@ -150,7 +151,7 @@ describe.skipIf(!key || process.env.EVAL_MEMORY !== '1')('live memory curation',
         for (const pattern of scenario.forbidden ?? []) {
           if (pattern.test(saved)) errors.push('Unexpected ' + pattern.source)
         }
-        results.push({ id: scenario.id, before, responses, statuses, decision, saved, errors })
+        results.push({ id: scenario.id, recording: recording.file, before, responses, statuses, decision, saved, errors })
         writeFileSync(out, JSON.stringify({ model, results }, null, 2))
         if (statuses.includes(401) || statuses.includes(403)) throw new Error('Groq authentication failed')
       } finally {
