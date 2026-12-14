@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_DICTATION_SETTINGS } from '../shared/dictation'
-import { DEFAULT_HANDS_FREE_HOTKEY, IPC } from '../shared/types'
+import { DEFAULT_HANDS_FREE_HOTKEY, IPC, type AuthState, type KestrelApi } from '../shared/types'
 import {
+  AccountScopeCoordinator,
   applyCrossModeHotkeys,
   applyIntegrationActionPermissionChange,
+  broadcastHistoryAndInsightsChanged,
   broadcastToWindows,
   buildMainWindowAppearanceOptions,
   buildNonProviderSettingsPatch,
@@ -208,6 +210,163 @@ describe('broadcastToWindows', () => {
 
     expect(main.send).toHaveBeenCalledTimes(1)
     expect(main.send).toHaveBeenCalledWith(IPC.historyChanged)
+  })
+
+  it('broadcastHistoryAndInsightsChanged sends both historyChanged and insightsChanged to live targets', () => {
+    expect((IPC as { insightsChanged?: string }).insightsChanged).toBe('insights:changed')
+
+    const main = createMockWindow()
+    const sidebar = createMockWindow()
+    const destroyed = createMockWindow({ destroyed: true })
+    const destroyedContents = createMockWindow({ webContentsDestroyed: true })
+
+    function* targetGenerator(): Generator<BroadcastWindowLike | null | undefined> {
+      yield main.win
+      yield null
+      yield destroyed.win
+      yield sidebar.win
+      yield undefined
+      yield destroyedContents.win
+    }
+
+    broadcastHistoryAndInsightsChanged(targetGenerator())
+
+    expect(main.send).toHaveBeenCalledTimes(2)
+    expect(main.send).toHaveBeenNthCalledWith(1, IPC.historyChanged)
+    expect(main.send).toHaveBeenNthCalledWith(2, IPC.insightsChanged)
+    expect(sidebar.send).toHaveBeenCalledTimes(2)
+    expect(sidebar.send).toHaveBeenNthCalledWith(1, IPC.historyChanged)
+    expect(sidebar.send).toHaveBeenNthCalledWith(2, IPC.insightsChanged)
+    expect(destroyed.send).not.toHaveBeenCalled()
+    expect(destroyedContents.send).not.toHaveBeenCalled()
+  })
+})
+
+describe('AccountScopeCoordinator & preload insights sync', () => {
+  const user1State: AuthState = {
+    status: 'authenticated',
+    user: { id: 'user-1', email: 'one@example.com' },
+    tokens: { accessToken: 'tok-1', refreshToken: 'ref-1' }
+  }
+  const user2State: AuthState = {
+    status: 'authenticated',
+    user: { id: 'user-2', email: 'two@example.com' },
+    tokens: { accessToken: 'tok-2', refreshToken: 'ref-2' }
+  }
+
+  it('notifies history and insights listeners once per active account change without orphan adoption', () => {
+    const applyScope = vi.fn()
+    const sendAuthStateChanged = vi.fn()
+    const broadcastHistoryAndInsights = vi.fn()
+    const coordinator = new AccountScopeCoordinator({
+      applyScope,
+      sendAuthStateChanged,
+      broadcastHistoryAndInsights
+    })
+
+    // Startup hydration establishes initial scope without firing window broadcasts.
+    coordinator.initialize(null)
+    expect(applyScope).toHaveBeenCalledWith(null)
+    expect(sendAuthStateChanged).not.toHaveBeenCalled()
+    expect(broadcastHistoryAndInsights).not.toHaveBeenCalled()
+
+    // Non-account-changing transitions while signed out do not trigger history/insights sync.
+    const authenticating: AuthState = { status: 'authenticating', startedAt: 100 }
+    const authError: AuthState = { status: 'error', message: 'cancelled' }
+    coordinator.handleAuthStateChanged(authenticating)
+    coordinator.handleAuthStateChanged(authError)
+    expect(sendAuthStateChanged).toHaveBeenCalledTimes(2)
+    expect(broadcastHistoryAndInsights).not.toHaveBeenCalled()
+
+    // Sign-in: null -> user-1
+    coordinator.handleAuthStateChanged(user1State)
+    expect(applyScope).toHaveBeenLastCalledWith('user-1')
+    expect(sendAuthStateChanged).toHaveBeenLastCalledWith(user1State)
+    expect(broadcastHistoryAndInsights).toHaveBeenCalledTimes(1)
+
+    // Token refresh for same user-1 does not duplicate broadcasts.
+    coordinator.handleAuthStateChanged({
+      ...user1State,
+      tokens: { accessToken: 'tok-1b', refreshToken: 'ref-1b' }
+    })
+    expect(broadcastHistoryAndInsights).toHaveBeenCalledTimes(1)
+
+    // Account switch: user-1 -> user-2
+    coordinator.handleAuthStateChanged(user2State)
+    expect(applyScope).toHaveBeenLastCalledWith('user-2')
+    expect(sendAuthStateChanged).toHaveBeenLastCalledWith(user2State)
+    expect(broadcastHistoryAndInsights).toHaveBeenCalledTimes(2)
+
+    // Sign-out: user-2 -> null
+    const signedOut: AuthState = { status: 'unauthenticated' }
+    coordinator.handleAuthStateChanged(signedOut)
+    expect(applyScope).toHaveBeenLastCalledWith(null)
+    expect(sendAuthStateChanged).toHaveBeenLastCalledWith(signedOut)
+    expect(broadcastHistoryAndInsights).toHaveBeenCalledTimes(3)
+  })
+
+  it('notifies history and insights when auth state hydrates before explicit initialize', () => {
+    const applyScope = vi.fn()
+    const sendAuthStateChanged = vi.fn()
+    const broadcastHistoryAndInsights = vi.fn()
+    const coordinator = new AccountScopeCoordinator({
+      applyScope,
+      sendAuthStateChanged,
+      broadcastHistoryAndInsights
+    })
+
+    coordinator.handleAuthStateChanged({ status: 'unauthenticated' })
+    expect(applyScope).toHaveBeenCalledWith(null)
+    expect(broadcastHistoryAndInsights).toHaveBeenCalledTimes(1)
+  })
+
+  it('exposes onInsightsChanged in preload subscribed to IPC.insightsChanged', async () => {
+    vi.resetModules()
+    const exposed: Record<string, unknown> = {}
+    const listeners = new Map<string, Set<(...args: unknown[]) => void>>()
+    const on = vi.fn((channel: string, listener: (...args: unknown[]) => void) => {
+      const set = listeners.get(channel) ?? new Set()
+      set.add(listener)
+      listeners.set(channel, set)
+    })
+    const removeListener = vi.fn((channel: string, listener: (...args: unknown[]) => void) => {
+      listeners.get(channel)?.delete(listener)
+    })
+
+    vi.doMock('electron', () => ({
+      contextBridge: {
+        exposeInMainWorld: (name: string, api: unknown) => {
+          exposed[name] = api
+        }
+      },
+      ipcRenderer: {
+        invoke: vi.fn(),
+        send: vi.fn(),
+        sendSync: vi.fn(),
+        on,
+        removeListener
+      }
+    }))
+
+    await import('../preload/index')
+    vi.doUnmock('electron')
+
+    const kestrel = exposed.kestrel as KestrelApi | undefined
+    expect(typeof kestrel?.onInsightsChanged).toBe('function')
+
+    const callback = vi.fn()
+    const unsubscribe = kestrel!.onInsightsChanged(callback)
+    expect(on).toHaveBeenCalledWith('insights:changed', expect.any(Function))
+
+    for (const listener of listeners.get('insights:changed') ?? []) {
+      listener({}, 'ignored-arg')
+    }
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(callback).toHaveBeenCalledWith()
+
+    unsubscribe()
+    expect(removeListener).toHaveBeenCalledWith('insights:changed', expect.any(Function))
+    expect(listeners.get('insights:changed')?.size ?? 0).toBe(0)
   })
 })
 
