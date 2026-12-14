@@ -12,6 +12,7 @@
 
 import type { AgentContactEvidence } from '../../../shared/types'
 import type { Tool, ToolOutcome, ToolPreparation } from '../types'
+import { isConnectionFailure } from './connection-failure'
 import type { CallTool } from './support'
 import {
   EMAIL,
@@ -745,20 +746,19 @@ export function createGmailTools(options: GmailToolOptions): Tool[] {
   }
 
   /**
-   * Best-effort thread size and newest readable body; never fails the
-   * surrounding call.
+   * Thread details are optional, but a failed connection must stop the draft.
    */
   async function threadContents(
     threadId: string,
     action: string
-  ): Promise<{ count: number; body: string } | null> {
+  ): Promise<{ count: number; body: string } | { outcome: ToolOutcome } | null> {
     try {
       const fetched = await invoke(
         SLUG.thread,
         { user_id: 'me', thread_id: threadId },
         action
       )
-      if (!fetched.ok) return null
+      if (!fetched.ok) return isConnectionFailure(fetched.outcome) ? fetched : null
       const messages = messageArray(unwrap(fetched.data))
       if (messages === null) return null
       let body = ''
@@ -1100,7 +1100,7 @@ export function createGmailTools(options: GmailToolOptions): Tool[] {
           recipient_email: recipient,
           subject,
           body,
-          cc: cc.valid
+          cc: cc.dropped.length ? args['cc'] : cc.valid
         },
         message: `Send "${subject}" to ${label}? Approval needed.`,
         display: label,
