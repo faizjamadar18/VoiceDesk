@@ -177,7 +177,10 @@ function SidebarNavItem({
 
 export function DashboardApp(): JSX.Element {
   const { user, signOut } = useAuth()
-  const [profileFirstName, setProfileFirstName] = useState<string>('')
+  const [initialSettings] = useState<Partial<KestrelSettings> | null>(readInitialSettingsSync)
+  const [profileFirstName, setProfileFirstName] = useState<string>(() =>
+    extractProfileFirstName(initialSettings)
+  )
   const fallbackUserName = user?.name || user?.email?.split('@')[0] || 'Faiz'
   const userName = profileFirstName || fallbackUserName
   const userEmail = user?.email || 'faiz@voicedesk.app'
@@ -186,7 +189,15 @@ export function DashboardApp(): JSX.Element {
   const [activeTab, setActiveTab] = useState<TabId>('dashboard')
   const [dashboardView, setDashboardView] = useState<DashboardView>('overview')
   const dashboardScrollRef = useRef<HTMLDivElement>(null)
-  const [agentVoiceId, setAgentVoiceId] = useState<string>(DEFAULT_AGENT_VOICE_ID)
+  const [agentVoiceId, setAgentVoiceId] = useState<string>(
+    () => getAgentVoiceOptionById(initialSettings?.agentVoiceId).id
+  )
+  const [dictationShortcut, setDictationShortcut] = useState<string>(() =>
+    resolvePrimaryShortcut(initialSettings, 'dictation')
+  )
+  const [agentShortcut, setAgentShortcut] = useState<string>(() =>
+    resolvePrimaryShortcut(initialSettings, 'agent')
+  )
   const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([])
   const { data: insightsData, isLoading: isInsightsLoading } = useInsightsData()
 
@@ -271,6 +282,9 @@ export function DashboardApp(): JSX.Element {
 
   useEffect(() => {
     let disposed = false
+    // Live broadcasts are newer than the mount-time hydration reply, so a late
+    // getSettings() result must not overwrite a setting that arrived while in flight.
+    let liveSettingsRevision = 0
     const applySettings = (
       loaded: Partial<KestrelSettings> | null | undefined
     ): void => {
@@ -279,15 +293,22 @@ export function DashboardApp(): JSX.Element {
         setAgentVoiceId(getAgentVoiceOptionById(loaded.agentVoiceId).id)
       }
       if (loaded.agentMemory !== undefined) {
-        setProfileFirstName(
-          typeof loaded.agentMemory?.firstName === 'string'
-            ? loaded.agentMemory.firstName.trim()
-            : ''
-        )
+        setProfileFirstName(extractProfileFirstName(loaded))
+      }
+      if ('dictationHotkeys' in loaded || 'dictationHotkey' in loaded) {
+        setDictationShortcut(resolvePrimaryShortcut(loaded, 'dictation'))
+      }
+      if ('agentHotkeys' in loaded || 'hotkey' in loaded) {
+        setAgentShortcut(resolvePrimaryShortcut(loaded, 'agent'))
       }
     }
 
     const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
+    const unsubscribe = kestrel?.onSettingsChanged?.((next) => {
+      liveSettingsRevision += 1
+      applySettings(next)
+    })
+    const hydrationRevision = liveSettingsRevision
     if (typeof kestrel?.getSettings === 'function') {
       void Promise.resolve(kestrel.getSettings())
         .then(applySettings)
