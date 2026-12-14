@@ -10,7 +10,8 @@
 
 import { DEFAULT_NATIVE_ACTION_TOGGLES } from '../../shared/types'
 import { planAction } from './actions'
-import { chooseCategories } from './category-router'
+import { AGENT_REPLY_INSTRUCTION } from './agent-reply'
+import { chooseCategories, PANEL_FOCUS_NOTE } from './category-router'
 import { GroqRequestTooLargeError } from './groq'
 import { ToolRegistry } from './registry'
 import { buildToolMenu } from './tool-menu'
@@ -22,6 +23,7 @@ import type {
   LlmReply,
   PlanContext,
   Planner,
+  ToolCall,
   ToolSpec
 } from './types'
 
@@ -131,6 +133,43 @@ export const LOOK_AT_SCREEN_SPEC: ToolSpec = {
   category: 'screen'
 }
 
+const TOOL_REPLY_INSTRUCTION = `Use only the chosen tool's listed arguments. Extra keys invalidate the action.
+When offered, supply both fields in the user's language for display after success only.
+_written: a short completion sentence for the action, or a topic heading for lookups. The app appends actual details.
+_spoken: one short natural confirmation. Neither field should include names, numbers, paths, URLs, IDs, code or placeholders.
+Never guess results or put these fields inside user content.`
+
+/** Extend only the worker schema. Preserve third-party tools that own either name. */
+function withReplyFields(spec: ToolSpec): ToolSpec {
+  if (['look_at_screen', 'draft_reply', 'create_prompt'].includes(spec.name)) return spec
+  const { properties = {}, required = [] } = spec.parameters
+  if (!properties || typeof properties !== 'object' || !Array.isArray(required) ||
+      '_written' in properties || '_spoken' in properties) return spec
+  return {
+    ...spec,
+    parameters: {
+      ...spec.parameters,
+      ...(spec.category?.startsWith('mcp:') ? {} : { additionalProperties: false }),
+      properties: {
+        ...properties,
+        _written: { type: 'string' },
+        _spoken: { type: 'string' }
+      },
+      required: [...required, '_written', '_spoken']
+    }
+  }
+}
+
+function separateReply(call: ToolCall): ToolCall {
+  const { _written, _spoken, ...args } = call.arguments
+  const clean: ToolCall = { name: call.name, arguments: args }
+  if (typeof _written === 'string' && _written.trim() &&
+      typeof _spoken === 'string' && _spoken.trim()) {
+    clean.reply = { message: _written.trim(), spokenResponse: _spoken.trim() }
+  }
+  return clean
+}
+
 export class GroqPlanner implements Planner {
   private readonly registry: ToolRegistry
   readonly client: LlmClient
@@ -167,7 +206,14 @@ export class GroqPlanner implements Planner {
       toggles.insertText !== false
         ? [...registrySpecs, LOOK_AT_SCREEN_SPEC]
         : registrySpecs
-    const history = this.recentContext?.() ?? []
+    const recent = this.recentContext?.() ?? []
+    const panelReply = !context?.selectedText?.trim() && !context?.images?.length
+      ? context?.panelReply?.trim()
+      : undefined
+    const history: ChatTurn[] = panelReply &&
+      !(recent.at(-1)?.role === 'assistant' && recent.at(-1)?.content === panelReply)
+      ? [...recent, { role: 'assistant', content: panelReply }]
+      : recent
     const activeNotification = context?.activeNotificationContext
     const images =
       toggles.insertText !== false && context?.images && context.images.length > 0
@@ -176,8 +222,8 @@ export class GroqPlanner implements Planner {
 
     // Call 1: route to categories over a small menu. No tools, no selection,
     // no images, no history — just the words and a hint.
-    const menu = buildToolMenu(specs)
-    const toolEntries = menu.filter((entry) => entry.tools.length > 0)
+    const menu = buildToolMenu(specs, { connectionFailures: context?.connectionFailures })
+    const toolEntries = menu.filter((entry) => entry.id !== 'chat')
     const canRoute =
       toolEntries.length > 0 && this.client.complete !== undefined
     let chosenSpecs: ToolSpec[]
@@ -191,7 +237,8 @@ export class GroqPlanner implements Planner {
       context?.onStage?.({ kind: 'routing' })
       const route = await chooseCategories(this.client, transcript, menu, {
         activeApp: context?.activeApp ?? null,
-        previousAction: previousActionFrom(history),
+        previousAction: previousActionFrom(recent),
+        ...(panelReply ? { panelVisible: true } : {}),
         hasSelection: Boolean(context?.selectedText?.trim()),
         hasScreenshot: Boolean(context?.images?.length),
         hasReminder: Boolean(context?.activeNotificationContext?.trim())
