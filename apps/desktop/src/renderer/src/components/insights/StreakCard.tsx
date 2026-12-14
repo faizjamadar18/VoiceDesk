@@ -44,9 +44,12 @@ export function StreakCard({ data, isDarkMode = true }: StreakCardProps): JSX.El
   const [tooltip, setTooltip] = useState<TooltipData | null>(null)
   const ramp = isDarkMode ? DARK_RAMP : LIGHT_RAMP
 
+  const currentDayKey = toDayKey(new Date())
+
   const { weeks, monthLabels, todayKey } = useMemo(() => {
-    const today = new Date()
-    const todayKeyStr = toDayKey(today)
+    const [year, month, day] = currentDayKey.split('-').map(Number)
+    const today = new Date(year, month - 1, day)
+    const todayKeyStr = currentDayKey
     const currentWeekStart = startOfHeatmapWeek(today)
     const weeksList: Array<Array<{ dayKey: string; date: Date; isFuture: boolean }>> = []
 
@@ -83,7 +86,7 @@ export function StreakCard({ data, isDarkMode = true }: StreakCardProps): JSX.El
     })
 
     return { weeks: weeksList, monthLabels: monthLabelsList, todayKey: todayKeyStr }
-  }, [])
+  }, [currentDayKey])
 
   const levelFor = (dayKey: string): number => {
     const day = data.dayMap.get(dayKey)
