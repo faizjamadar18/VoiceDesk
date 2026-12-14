@@ -23,6 +23,7 @@ import {
   Fragment,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -31,6 +32,8 @@ import {
   type RefObject
 } from "react";
 import { createPortal } from "react-dom";
+import { getKeyDisplay } from "../features/profile/KeyTile";
+import { detectShortcutPlatform } from "../features/profile/shortcut-keys";
 
 /* ---- Exact inline styles from markdownComponents$1 (171781-172155). ---- */
 
@@ -1002,8 +1005,288 @@ export function VoiceOsAnswer({
   );
 }
 
+const COMPOSER_LINE_HEIGHT_PX = 22;
+const COMPOSER_VERTICAL_PADDING_PX = 16;
+const COMPOSER_MAX_VISIBLE_LINES = 3;
+const COMPOSER_PILL_RADIUS_PX = 19;
+const COMPOSER_TRANSITION = "height 340ms cubic-bezier(0.45, 0, 0.55, 1)";
+const PROMPT_VERTICAL_PADDING_PX = 32;
+const TRANSCRIPT_COLLAPSED_MAX_LINES = 2;
+const TRANSCRIPT_COLLAPSED_PEEK_PX = 18;
+const TRANSCRIPT_COLLAPSED_INNER_CLAMP_PX =
+  TRANSCRIPT_COLLAPSED_MAX_LINES * COMPOSER_LINE_HEIGHT_PX +
+  TRANSCRIPT_COLLAPSED_PEEK_PX;
+
+function normalizeComposerKeyToken(key: string, platform: string): string {
+  const lower = key.trim().toLowerCase();
+  switch (lower) {
+    case "ctrl":
+    case "control":
+    case "commandorcontrol":
+    case "cmdorctrl":
+      return "control";
+    case "alt":
+    case "option":
+      return platform === "darwin" ? "option" : "alt";
+    case "shift":
+      return "shift";
+    case "meta":
+    case "win":
+    case "windows":
+    case "super":
+    case "command":
+    case "cmd":
+      return platform === "darwin" ? "command" : "win";
+    case "space":
+      return "space";
+    default:
+      return lower || key;
+  }
+}
+
+export function formatComposerKeycaps(keys: readonly string[]): string[] {
+  const platform = detectShortcutPlatform();
+  return keys
+    .map((key) =>
+      getKeyDisplay(normalizeComposerKeyToken(key, platform), platform, {
+        format: "label"
+      })
+    )
+    .filter(Boolean);
+}
+
+function measureTextareaLines(
+  el: HTMLTextAreaElement | null,
+  text: string,
+  verticalPaddingPx: number
+): number {
+  const explicitLines = Math.max(
+    1,
+    text.replace(/\r\n?/g, "\n").split("\n").length
+  );
+  if (text.length === 0) return 1;
+  if (
+    !el ||
+    typeof el.scrollHeight !== "number" ||
+    !Number.isFinite(el.scrollHeight) ||
+    el.scrollHeight <= 0
+  ) {
+    return explicitLines;
+  }
+  const previousHeight = el.style.height;
+  el.style.height = "auto";
+  const rawScrollHeight = el.scrollHeight;
+  el.style.height = previousHeight;
+  if (
+    typeof rawScrollHeight !== "number" ||
+    !Number.isFinite(rawScrollHeight) ||
+    rawScrollHeight <= 0
+  ) {
+    return explicitLines;
+  }
+  const contentHeight = Math.max(0, rawScrollHeight - verticalPaddingPx);
+  return Math.max(1, Math.ceil((contentHeight - 1) / COMPOSER_LINE_HEIGHT_PX));
+}
+
+function assignRef<T>(
+  ref: RefObject<T | null> | undefined,
+  value: T | null
+): void {
+  if (ref) {
+    ref.current = value;
+  }
+}
+
+export interface VoiceOsBottomComposerProps {
+  keys: string[];
+  draft: string;
+  isRestoring?: boolean;
+  isExiting?: boolean;
+  autoFocusTrigger?: number;
+  textareaRef?: RefObject<HTMLTextAreaElement | null>;
+  onDraftChange: (value: string) => void;
+  onSubmit: (text: string) => void;
+  onFocusComposer?: () => void;
+  onCancelFocus?: () => void;
+}
+
+/** Bare transparent bottom follow-up / initial composer matching VoiceOS Image 1. */
+export function VoiceOsBottomComposer({
+  keys,
+  draft,
+  isRestoring = false,
+  isExiting = false,
+  autoFocusTrigger = 0,
+  textareaRef: externalTextareaRef,
+  onDraftChange,
+  onSubmit,
+  onFocusComposer,
+  onCancelFocus
+}: VoiceOsBottomComposerProps): ReactNode {
+  const internalTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [lineCount, setLineCount] = useState(1);
+
+  const formattedKeys = useMemo(() => formatComposerKeycaps(keys), [keys]);
+
+  useIsomorphicLayoutEffect(() => {
+    const measured = measureTextareaLines(
+      internalTextareaRef.current,
+      draft,
+      COMPOSER_VERTICAL_PADDING_PX
+    );
+    const nextLines = Math.min(COMPOSER_MAX_VISIBLE_LINES, measured);
+    setLineCount((prev) => (prev === nextLines ? prev : nextLines));
+  }, [draft]);
+
+  useEffect(() => {
+    if (autoFocusTrigger <= 0) return;
+    const focusNow = (): void => {
+      const el = internalTextareaRef.current;
+      if (!el) return;
+      try {
+        el.focus({ preventScroll: true });
+      } catch {
+        el.focus?.();
+      }
+      const len = el.value?.length ?? 0;
+      el.setSelectionRange?.(len, len);
+    };
+    focusNow();
+    const raf = requestAnimationFrame(focusNow);
+    return () => cancelAnimationFrame(raf);
+  }, [autoFocusTrigger]);
+
+  const wrapperClass = isExiting
+    ? "agent-notch-composer is-exiting"
+    : isRestoring
+      ? "agent-notch-composer is-restoring"
+      : "agent-notch-composer";
+
+  const focusFromContainer = (): void => {
+    onFocusComposer?.();
+    const el = internalTextareaRef.current;
+    if (!el) return;
+    if (typeof document === "undefined" || document.activeElement !== el) {
+      try {
+        el.focus({ preventScroll: true });
+      } catch {
+        el.focus?.();
+      }
+    }
+  };
+
+  return (
+    <div
+      className={wrapperClass}
+      data-agent-notch-skip-focus="true"
+      aria-hidden={isExiting || undefined}
+      onMouseDown={(event) => {
+        event.stopPropagation();
+        focusFromContainer();
+      }}
+      onClick={(event) => {
+        event.stopPropagation();
+        focusFromContainer();
+      }}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+        pointerEvents: isExiting ? "none" : "auto"
+      }}
+    >
+      <div style={{ position: "relative", width: "100%" }}>
+        <textarea
+          ref={(node) => {
+            internalTextareaRef.current = node;
+            assignRef(externalTextareaRef, node);
+          }}
+          className="agent-notch-composer-input"
+          rows={1}
+          aria-label="Ask anything"
+          placeholder={formattedKeys.length > 0 ? "" : "Type or hold"}
+          value={draft}
+          onChange={(event) => onDraftChange(event.target.value)}
+          onMouseDown={(event) => {
+            event.stopPropagation?.();
+            onFocusComposer?.();
+          }}
+          onFocus={() => {
+            onFocusComposer?.();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              const trimmed = draft.trim();
+              if (trimmed) {
+                onSubmit(trimmed);
+              }
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation?.();
+              event.currentTarget?.blur?.();
+              onCancelFocus?.();
+            }
+          }}
+          style={{
+            display: "block",
+            background: "transparent",
+            border: "none",
+            boxShadow: "none",
+            outline: "none",
+            resize: "none",
+            borderRadius: COMPOSER_PILL_RADIUS_PX,
+            padding: "8px 16px",
+            margin: 0,
+            width: "100%",
+            boxSizing: "border-box",
+            fontSize: 15,
+            lineHeight: `${COMPOSER_LINE_HEIGHT_PX}px`,
+            fontFamily: "inherit",
+            color: "rgba(255, 255, 255, 0.95)",
+            height: lineCount * COMPOSER_LINE_HEIGHT_PX + COMPOSER_VERTICAL_PADDING_PX,
+            overflowY: lineCount >= COMPOSER_MAX_VISIBLE_LINES ? "auto" : "hidden",
+            transition: COMPOSER_TRANSITION
+          }}
+        />
+        {!draft && formattedKeys.length > 0 && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 16,
+              right: 16,
+              height: COMPOSER_LINE_HEIGHT_PX + COMPOSER_VERTICAL_PADDING_PX,
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              pointerEvents: "none",
+              fontSize: 15,
+              fontWeight: 450,
+              letterSpacing: "0.2px",
+              color: "rgba(236, 239, 247, 0.62)",
+              whiteSpace: "nowrap",
+              overflow: "hidden"
+            }}
+          >
+            <span>Type or hold</span>
+            {formattedKeys.map((key, index) => (
+              <kbd key={`${key}-${index}`} className="agent-notch-keycap">
+                {key}
+              </kbd>
+            ))}
+            <span>to speak</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Passive push-to-talk hint bar matching VoiceOS's bottom composer slot. */
 export function VoiceOsBottomHint({ keys }: { keys: string[] }): ReactNode {
+  const formattedKeys = useMemo(() => formatComposerKeycaps(keys), [keys]);
   return (
     <div
       className="agent-notch-composer"
@@ -1024,7 +1307,7 @@ export function VoiceOsBottomHint({ keys }: { keys: string[] }): ReactNode {
       }}
     >
       <span>Type or hold</span>
-      {keys.map((key, index) => (
+      {formattedKeys.map((key, index) => (
         <kbd key={`${key}-${index}`} className="agent-notch-keycap">
           {key}
         </kbd>
@@ -1061,7 +1344,7 @@ function EditPencilIcon({ size = 12 }: { size?: number }): ReactNode {
   );
 }
 
-/** The submitted prompt card (StagedPromptCard content, bundle 260512). */
+/** The submitted prompt card (gray rounded pill with 2-line overflow clamp & inline edit). */
 export function VoiceOsPrompt({
   text,
   isEditing = false,
