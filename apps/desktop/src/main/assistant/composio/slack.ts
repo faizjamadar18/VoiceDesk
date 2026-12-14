@@ -20,6 +20,7 @@ import type {
   NotchSlackRecentMessage,
   NotchSlackTargetItem
 } from '../../../shared/types'
+import { isConnectionFailure } from './connection-failure'
 import type { CallTool } from './support'
 import {
   EMAIL,
@@ -697,6 +698,7 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
     { ok: true; channels: SlackChannel[] } | { ok: false; outcome: ToolOutcome }
   > {
     const searched = await invoke(SLUG.findChannels, { query }, action)
+    if (!searched.ok && isConnectionFailure(searched.outcome)) return searched
     const searchProblem = searched.ok ? dataErrorCode(searched.data) : null
     if (searched.ok && searchProblem === null) {
       return { ok: true, channels: extractChannels(searched.data) }
@@ -704,6 +706,7 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
 
     const listed = await invoke(SLUG.listChannels, {}, action)
     if (!listed.ok) {
+      if (isConnectionFailure(listed.outcome)) return listed
       if (!searched.ok) {
         return { ok: false, outcome: slackFailure(searched.outcome, action) }
       }
