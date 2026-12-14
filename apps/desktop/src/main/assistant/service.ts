@@ -1242,7 +1242,9 @@ export class AssistantService {
     if (integration === null) {
       return { ok: false, url: null, message: 'Integrations are not available.' }
     }
-    return integration.connect(id)
+    const result = await integration.connect(id)
+    this.applyIntegrationTools()
+    return result
   }
 
   async disconnectIntegration(id: IntegrationId): Promise<IntegrationDisconnectResult> {
@@ -1291,9 +1293,14 @@ export class AssistantService {
     if (integration === null) {
       return
     }
+    const tools = integration.tools
+    if (
+      tools.length === this.integrationToolNames.length &&
+      tools.every(tool => this.registry.get(tool.spec.name) === tool)
+    ) return
     for (const name of this.integrationToolNames) this.registry.delete(name)
     this.integrationToolNames = []
-    for (const tool of integration.tools) {
+    for (const tool of tools) {
       this.registry.register(tool)
       this.integrationToolNames.push(tool.spec.name)
     }
@@ -1532,7 +1539,7 @@ export class AssistantService {
     toolName: string,
     toolOutput: string
   ): Promise<string | null> {
-    const prompt = `The user asked: ${transcript}. The tool '${toolName}' returned: ${toolOutput}. Provide a concise, clear spoken answer and response directly answering the user based on the tool result.`
+    const prompt = `The user asked: ${transcript}. The tool '${toolName}' returned: ${toolOutput}. Answer based on the tool result.\n${AGENT_REPLY_INSTRUCTION}`
     const client = this.currentLlmClient()
 
     if (client) {
@@ -1598,7 +1605,7 @@ export class AssistantService {
 
   private rememberPendingMeta(
     planId: string,
-    meta: { transcript: string; display: string | null }
+    meta: PendingTurnMeta
   ): void {
     this.pendingTurnMeta.set(planId, meta)
     while (this.pendingTurnMeta.size > 200) {
@@ -1735,34 +1742,6 @@ async function prepareTool(
       }
     }
     throw error
-  }
-}
-
-async function runTool(
-  registry: ToolRegistry,
-  toolName: string,
-  args: Record<string, unknown>,
-  context: ToolContext
-): Promise<ToolOutcome> {
-  const tool = registry.get(toolName)
-  if (tool === undefined) {
-    throw new AssistantHttpError(502, `Unknown tool '${toolName}'.`)
-  }
-  try {
-    return await tool.run(args, context)
-  } catch (error) {
-    if (error instanceof ToolGuardError) {
-      return {
-        status: 'error',
-        action: tool.spec.actionLabel || tool.spec.name,
-        message: error.message,
-        spokenResponse: error.message
-      }
-    }
-    if (error instanceof AssistantHttpError) {
-      throw error
-    }
-    throw new AssistantHttpError(502, `Action '${toolName}' failed (${typeName(error)}).`)
   }
 }
 
