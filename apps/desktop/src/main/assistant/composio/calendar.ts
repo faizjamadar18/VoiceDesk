@@ -10,6 +10,7 @@
  * raw surface.
  */
 
+import { isConnectionFailure } from './connection-failure'
 import type { Tool, ToolContext, ToolOutcome, ToolPreparation } from '../types'
 import type { NotchCalendarCard } from '../../../shared/types'
 import {
@@ -975,6 +976,8 @@ export function createCalendarTools(options: CalendarToolOptions): Tool[] {
           : ''
       const message = `Scheduled "${title}" for ${when}${invited}.${skippedNote}`
       return {
+        resultDetails: truncate(`${title} · ${when}${invited}`, MESSAGE_LIMIT),
+        ...(skippedNote ? { data: { partial: true } } : {}),
         status: 'ok',
         action,
         message: truncate(message, MESSAGE_LIMIT),
@@ -1123,7 +1126,8 @@ export function createCalendarTools(options: CalendarToolOptions): Tool[] {
       if (!patched.ok) return patched.outcome
 
       const shown = renamed || summary
-      const message = `Moved "${shown}" to ${describeWhen(newStart, currentTime(ctx), zone())}.`
+      const when = describeWhen(newStart, currentTime(ctx), zone())
+      const message = `Moved "${shown}" to ${when}.`
       return {
         status: 'ok',
         action,
