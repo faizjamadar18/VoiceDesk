@@ -16,8 +16,8 @@ const NAV_LINKS = [
 ];
 
 const GITHUB_REPO_URL = "https://github.com/faizjamadar18/VoiceDesk";
-const DOWNLOAD_URL =
-  "https://github.com/faizjamadar18/VoiceDesk/releases";
+const EARLY_ACCESS_URL =
+  "mailto:faizjamadar18@gmail.com?subject=VoiceDesk%20Early%20Access";
 
 const GitHubMark = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -30,9 +30,15 @@ const GitHubMark = () => (
   </svg>
 );
 
-const WindowsMark = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="currentColor">
-    <path d="M3 5.45v6.38l7.5.07V5.45zm0 13.1l7.5 1.05v-6.45L3 13.1zm8.4 1.18L21 21V12.55H11.4zm0-15.48v6.38H21V3z" />
+const ArrowUpRight = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none">
+    <path
+      d="M5 19 19 5M5 5h14v14"
+      stroke="currentColor"
+      strokeWidth="2.25"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
   </svg>
 );
 
@@ -216,10 +222,7 @@ export default function Navbar() {
 
               <a
                 className="vd-nav__btn vd-nav__btn--download"
-                href={DOWNLOAD_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Download VoiceDesk"
+                href={EARLY_ACCESS_URL}
               >
                 <WindowsMark />
                 <span>Download</span>
