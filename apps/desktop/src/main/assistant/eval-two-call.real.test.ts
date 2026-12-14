@@ -171,7 +171,9 @@ describe.skipIf(KEY === '')('real two-call evaluation', () => {
             onStage: (stage) => stages.push(stage)
           })
           outcome = directive as unknown as Record<string, unknown>
+          recording.finish(directive)
         } catch (error) {
+          recording.fail(error)
           outcome = {
             kind: 'threw',
             message: error instanceof Error ? `${error.name}: ${error.message}` : String(error)
@@ -199,6 +201,7 @@ describe.skipIf(KEY === '')('real two-call evaluation', () => {
           }
         } else errors.push('Missing expected outcome')
         const row = {
+          recording: recording.file,
           errors,
           id: scenario.id,
           categories: route?.kind === 'route' ? route.categories : [],
