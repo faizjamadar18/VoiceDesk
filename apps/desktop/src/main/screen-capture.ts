@@ -110,19 +110,28 @@ export function thumbnailSizeForDisplay(
 }
 
 /**
- * Captures one full monitor at its physical resolution. Never captures the
+ * Captures one monitor at the size appropriate for cursor or drawing input. Never captures the
  * transparent overlay: the caller hides it and waits for a clean frame first.
  */
-export async function captureDisplay(display: ScreenDisplay): Promise<Uint8Array> {
+export async function captureDisplay(
+  display: ScreenDisplay,
+  mode: 'cursor' | 'drawing' = 'cursor'
+): Promise<Uint8Array> {
+  if (mode === 'cursor') {
+    const native = await captureWindowsDisplay(display, thumbnailSizeForDisplay(display, mode))
+      .catch(() => undefined)
+    if (native && !isTinyScreenshot(native)) return native
+  }
+
   const sources = await requireDesktopCapturerApi().getSources({
     types: ['screen'],
-    thumbnailSize: thumbnailSizeForDisplay(display)
+    thumbnailSize: thumbnailSizeForDisplay(display, mode)
   })
 
   const matched = sources.find((source) => source.display_id === String(display.id))
   // Electron can report an empty display_id on some Windows setups. Only then,
   // and only with a single screen source, is the fallback safe.
-  const source = matched ?? (sources.length === 1 ? sources[0] : undefined)
+  const source = matched ?? (sources.length === 1 && !sources[0]?.display_id ? sources[0] : undefined)
   if (!source) {
     throw new Error('Could not find the screen to capture. Try again.')
   }
@@ -130,7 +139,17 @@ export async function captureDisplay(display: ScreenDisplay): Promise<Uint8Array
     throw new Error('The screen capture came back empty. Try again.')
   }
 
-  return new Uint8Array(source.thumbnail.toJPEG(85))
+  const jpeg = new Uint8Array(source.thumbnail.toJPEG(85))
+  if (mode === 'cursor' && isTinyScreenshot(jpeg)) {
+    throw new Error('Screen capture too small to use.')
+  }
+  return jpeg
+}
+
+// Match the rounded JPEG data URL size without allocating a base64 string.
+function isTinyScreenshot(jpeg: Uint8Array): boolean {
+  const length = 'data:image/jpeg;base64,'.length + 4 * Math.ceil(jpeg.byteLength / 3)
+  return Math.round(length / 1024) < 6
 }
 
 export async function canCaptureScreen(): Promise<boolean> {
