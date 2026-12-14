@@ -96,9 +96,11 @@ import {
   normalizeAgentVoiceSpeed
 } from '../shared/agent-voices'
 import {
+  AccountScopeCoordinator,
   TabNavigationCoordinator,
   applyCrossModeHotkeys,
   applyIntegrationActionPermissionChange,
+  broadcastHistoryAndInsightsChanged,
   broadcastToWindows,
   buildMainWindowAppearanceOptions,
   buildNonProviderSettingsPatch,
@@ -188,6 +190,7 @@ import {
   executeSchedulingTool,
   type SchedulingToolRuntimeDeps
 } from './scheduling/scheduling-tools'
+import { shouldStartDesktop, watchDesktopParent } from './desktop-session'
 import { currentTimezone } from './scheduling/timezone'
 import {
   applyLoginItemSettings,
@@ -401,6 +404,10 @@ function runtimeState(): KestrelRuntimeState {
 
 function broadcastState(): void {
   sendToMain(IPC.state, runtimeState())
+}
+
+function broadcastHistoryAndInsights(): void {
+  broadcastHistoryAndInsightsChanged([mainWindow, sidebarWindow?.window ?? null])
 }
 
 function broadcastSettings(): void {
@@ -699,10 +706,9 @@ function applyAccountScope(accountId: string | null): void {
 
   settings = settingsStore ? settingsStore.load() : { ...DEFAULT_SETTINGS }
   syncShortcutEngineConfig()
-  // Temporarily keep the resting notch completely hidden so it only opens via keystrokes.
-  notchController?.setRestingEnabled(false)
+  notchController?.setRestingEnabled(Boolean(settings.onboardingCompleted))
   if (!notchController) {
-    notchPresenter?.setRestingEnabled(false)
+    notchPresenter?.setRestingEnabled(Boolean(settings.onboardingCompleted))
   }
   syncNativeThemeSource(settings.appearanceTheme, nativeTheme)
   broadcastSettings()
