@@ -6,6 +6,10 @@
  * (Gmail, Drive, ...) never duplicates that plumbing.
  */
 
+import { connectionFailureOutcome, type ConnectionFailure } from './connection-failure'
+import { toFriendlyError } from '../friendly-error'
+import { McpConnectionError, McpResponseError, type McpCallResult } from '../mcp/types'
+import { transportOutcome } from '../mcp/transport-outcome'
 import type { JsonSchema, Tool, ToolContext, ToolOutcome, ToolSpec } from '../types'
 
 export const MESSAGE_LIMIT = 4000
@@ -211,11 +215,45 @@ export function withCategory(
     ...tool,
     spec: { ...tool.spec, category }
   }))
-}/** Calls one Composio tool by its exact slug over MCP. */
+}
+
+/** Calls one Composio tool by its exact slug over MCP. */
 export type CallTool = (
   slug: string,
   args: Record<string, unknown>
-) => Promise<{ text: string; isError: boolean }>
+) => Promise<McpCallResult>
+
+// Read only failure metadata, never the contents of successful emails or documents.
+function connectionErrorKind(value: unknown, failed = false): ConnectionFailure | null {
+  if (isRecord(value)) {
+    const rejected = failed || value.ok === false || value.successful === false ||
+      value.success === false || value.isError === true || Boolean(value.error)
+    if (!rejected) return null
+    const error = isRecord(value.error) ? value.error : value
+    const nested = isRecord(value.data) ? value.data : null
+    value = value.errorKind ?? error.errorKind ?? error.code ?? error.error ??
+      nested?.errorKind ?? nested?.error
+  } else if (!failed) return null
+  if (typeof value !== 'string') return null
+  switch (value.trim().toLowerCase()) {
+    case 'invalid_api_key':
+      return 'configuration'
+    case 'auth':
+    case 'not_connected':
+    case 'connected_account_not_found':
+    case 'connected_account_expired':
+    case 'invalid_auth':
+    case 'not_authed':
+    case 'token_revoked':
+    case 'token_expired':
+    case 'invalid_grant':
+      return 'not_connected'
+    case 'transient':
+      return 'transient'
+    default:
+      return null
+  }
+}
 
 export type Invoke = (
   slug: string,
@@ -226,8 +264,7 @@ export type Invoke = (
 /**
  * Builds the shared tool invoker: call Composio, then normalise its result
  * into either data or a spoken-safe error outcome. `fallback` is the last
- * resort error line when the provider said nothing readable, and `label` is
- * the provider name spoken when the call itself threw.
+ * resort error line when the provider said nothing readable.
  */
 export function createInvoker(
   callTool: CallTool,
@@ -239,7 +276,7 @@ export function createInvoker(
     args: Record<string, unknown>,
     action: string
   ): Promise<InvokeResult> {
-    let result: { text: string; isError: boolean }
+    let result: McpCallResult
     try {
       result = await callTool(slug, args)
     } catch (error) {
