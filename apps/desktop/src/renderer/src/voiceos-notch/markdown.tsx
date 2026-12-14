@@ -1483,19 +1483,31 @@ export function VoiceOsPrompt({
             fontFamily: "inherit",
             resize: "none",
             boxSizing: "border-box",
-            caretColor: "#a9c8ff"
+            height: editorBoxHeightPx,
+            overflowY: isEditorClamped ? "auto" : "hidden",
+            transition: COMPOSER_TRANSITION
           }}
         />
       </div>
     );
   }
 
+  const isTranscriptCollapsed = isTranscriptOverflowing && !isTranscriptExpanded;
+
   return (
     <div
-      className="agent-notch-card-present"
+      className="agent-notch-card-present agent-notch-prompt-pill"
+      data-agent-notch-skip-focus="true"
+      aria-expanded={isTranscriptOverflowing ? isTranscriptExpanded : undefined}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      onClick={() => onStartEdit?.()}
+      onClick={() => {
+        if (isTranscriptOverflowing) {
+          setIsTranscriptExpanded((expanded) => !expanded);
+        } else {
+          onStartEdit?.();
+        }
+      }}
       style={{
         position: "relative",
         background: isHovered
@@ -1504,13 +1516,13 @@ export function VoiceOsPrompt({
         borderRadius: "24px",
         padding: "16px 16px",
         fontSize: 15,
-        lineHeight: "22px",
+        lineHeight: `${COMPOSER_LINE_HEIGHT_PX}px`,
         color: "rgba(255, 255, 255, 0.9)",
         boxSizing: "border-box",
         width: "100%",
         whiteSpace: "pre-wrap",
         wordBreak: "break-word",
-        cursor: onStartEdit ? "pointer" : "default",
+        cursor: isTranscriptOverflowing || onStartEdit ? "pointer" : "default",
         transition: "background 140ms ease"
       }}
     >
