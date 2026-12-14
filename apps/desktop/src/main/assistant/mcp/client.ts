@@ -611,6 +611,8 @@ export class HttpMcpClient extends McpClientBase {
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(Math.max(1, Math.round(timeout * 1000)))
       })
+      onDispatch?.()
+      response = await pending
     } catch (error) {
       throw new McpConnectionError(
         `MCP server ${repr(this.name)} request failed: ` +
@@ -619,9 +621,10 @@ export class HttpMcpClient extends McpClientBase {
     }
 
     if (response.status < 200 || response.status >= 300) {
-      throw new McpConnectionError(
+      throw new McpResponseError(
         `MCP server ${repr(this.name)} returned HTTP ${response.status}: ` +
-          `${await responseSnippet(response)}`
+          `${await responseSnippet(response)}`,
+        response.status
       )
     }
 
@@ -731,6 +734,34 @@ function toolFromEntry(entry: Record<string, unknown>): McpTool {
       ? truthy(annotations.readOnlyHint)
       : true
   }
+}
+
+function failedResult(value: unknown): boolean {
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return false
+    }
+  }
+  if (value == null) return true
+  if (!isRecord(value)) return false
+  return (
+    value.isError === true ||
+    value.ok === false ||
+    value.successful === false ||
+    value.success === false ||
+    (typeof value.error === 'string' && value.error.trim() !== '') ||
+    (value.structuredContent != null && failedResult(value.structuredContent)) ||
+    (Array.isArray(value.content) &&
+      value.content.some(
+        (block) =>
+          isRecord(block) &&
+          block.type === 'text' &&
+          typeof block.text === 'string' &&
+          failedResult(block.text)
+      ))
+  )
 }
 
 function flattenText(content: unknown): string {
