@@ -1165,6 +1165,8 @@ export function createGmailTools(options: GmailToolOptions): Tool[] {
           : ''
       const message = `Sent "${subject}" to ${recipient}.${note}`
       return {
+        resultDetails: `${recipient} · ${subject}`,
+        ...(note ? { data: { partial: true } } : {}),
         status: 'ok',
         action,
         message,
@@ -1222,6 +1224,9 @@ export function createGmailTools(options: GmailToolOptions): Tool[] {
           { message_id: original.id, user_id: 'me', format: 'full' },
           action
         )
+        if (!looked.ok && isConnectionFailure(looked.outcome)) {
+          return { arguments: { ...args }, outcome: looked.outcome }
+        }
         threadId = looked.ok
           ? (extractSingle(looked.data)?.threadId ?? null)
           : null
@@ -1240,6 +1245,9 @@ export function createGmailTools(options: GmailToolOptions): Tool[] {
       }
 
       const thread = await threadContents(threadId, action)
+      if (thread && 'outcome' in thread) {
+        return { arguments: { ...args }, outcome: thread.outcome }
+      }
       const draft = optionalString(args, 'message') ?? ''
       let written: string | null = null
       if (ctx.composeEmailReply !== undefined) {
@@ -1252,6 +1260,9 @@ export function createGmailTools(options: GmailToolOptions): Tool[] {
             { message_id: original.id, user_id: 'me', format: 'full' },
             action
           )
+          if (!full.ok && isConnectionFailure(full.outcome)) {
+            return { arguments: { ...args }, outcome: full.outcome }
+          }
           if (full.ok) sourceBody = extractEmailBody(full.data)
         }
         written = await ctx.composeEmailReply({
@@ -1417,6 +1428,7 @@ export function createGmailTools(options: GmailToolOptions): Tool[] {
 
       const message = `Saved a draft to ${recipient} with subject "${subject}".`
       return {
+        resultDetails: `${recipient} · ${subject}`,
         status: 'ok',
         action,
         message,
