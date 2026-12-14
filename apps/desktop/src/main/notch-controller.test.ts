@@ -1267,7 +1267,7 @@ describe('NotchController write decisions', () => {
     expect(context.actionClient.confirmations).toEqual([])
   })
 
-  it('keeps the card and reports a failed decision honestly', async () => {
+  it('closes the approval card and warns against retrying an unverified action', async () => {
     const context = setup()
     await runTurn(context, PENDING_DELETE)
     context.actionClient.failDecision = new Error('backend offline')
@@ -1275,17 +1275,28 @@ describe('NotchController write decisions', () => {
     await context.controller.decide('confirm')
 
     const state = context.presenter.payloads.at(-1)
-    expect(state?.decision).toEqual({
-      kind: 'confirm',
-      planId: 'plan-1',
-      target: join(TAX_DIR, 'report.pdf'),
-      busy: false
-    })
-    expect(state?.message).toContain('backend offline')
-    expect(state?.spoken).toContain('backend offline')
+    expect(state?.decision).toBeNull()
+    expect(state?.message).toBe(
+      "I couldn't verify whether that action completed. Check the app before trying again."
+    )
+    expect(state?.spoken).toBe(state?.message)
+    await context.controller.decide('confirm')
+    expect(context.actionClient.confirmations).toHaveLength(1)
+  })
 
-    await vi.advanceTimersByTimeAsync(120_000)
-    expect(context.presenter.hidden).toBe(0)
+  it.each([
+    ['cancel', 'backend offline', 'That action was cancelled.'],
+    [
+      'confirm',
+      'Action request failed (404): Unknown or expired plan.',
+      'That action did not run because its confirmation could not be delivered. Please try again.'
+    ]
+  ] as const)('settles a failed %s handoff without leaving a retry card', async (choice, error, message) => {
+    const context = setup()
+    await runTurn(context, PENDING_DELETE)
+    context.actionClient.failDecision = new Error(error)
+    await context.controller.decide(choice)
+    expect(context.presenter.payloads.at(-1)).toMatchObject({ decision: null, message, spoken: message })
   })
 
   it('clears the card and speaks when the confirmed action returns an error', async () => {
@@ -1316,6 +1327,21 @@ describe('NotchController screen questions', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('presents the full screen answer and speaks the short version', async () => {
+    const screen = new FakeScreenService()
+    const context = setup({ screen })
+    context.transcriber.finalText = 'what is this?'
+    vi.spyOn(context.actionClient, 'askScreen').mockResolvedValue({
+      answer: 'Full details.',
+      spokenResponse: 'Quick answer.'
+    })
+    await completeTurn(context)
+    expect(context.presenter.payloads.at(-1)).toMatchObject({
+      message: 'Full details.',
+      spoken: 'Quick answer.'
+    })
   })
 
   it('asks the vision endpoint for a marked hold and skips /act', async () => {
@@ -1432,7 +1458,12 @@ describe('NotchController screen questions', () => {
     expect(context.actionClient.screenInputs[0].question).toBe('what is this?')
   })
 
-  it('captures and asks for an unmarked local screen question without calling /act', async () => {
+  it.each([
+    'what is this?',
+    'Summarize this page',
+    'What should I reply here?',
+    'What does this error mean?'
+  ])('captures and asks for an unmarked local screen question without calling /act: %s', async (question) => {
     const screen = new FakeScreenService()
     const context = setup({ screen })
     context.transcriber.finalText = 'what is this?'
