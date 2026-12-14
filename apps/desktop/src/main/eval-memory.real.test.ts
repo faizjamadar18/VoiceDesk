@@ -1,5 +1,6 @@
 /** Opt in with EVAL_MEMORY=1 and GROQ_API_KEY. EVAL_ONLY accepts comma-separated case IDs. */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { EvalRecording } from './eval-recording'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -102,6 +103,13 @@ describe.skipIf(!key || process.env.EVAL_MEMORY !== '1')('live memory curation',
       try {
         const settingsStore = new SettingsStore(join(dir, 'settings.json'))
         settingsStore.setAccountId('synthetic-eval')
+        const recording = new EvalRecording('memory', scenario.id, {
+          model,
+          before: scenario.before ?? '',
+          transcript: scenario.text,
+          reply: scenario.reply ?? 'Okay.',
+          evidence: scenario.evidence
+        }, key)
         const responses: string[] = []
         const statuses: number[] = []
         const service = new AgentMemoryService({
@@ -109,7 +117,7 @@ describe.skipIf(!key || process.env.EVAL_MEMORY !== '1')('live memory curation',
           getActiveLanguageModelConfig: () => ({ provider: 'groq', model, apiKey: key, visionModel: model }),
           completeText: async (config, request) => {
             const raw = await completeProviderText(config, request, async (url, init) => {
-              const response = await fetch(url, init)
+              const response = await recording.fetch(url, init)
               statuses.push(response.status)
               return response
             })
