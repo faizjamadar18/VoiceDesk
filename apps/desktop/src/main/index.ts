@@ -2809,8 +2809,7 @@ async function initialize(): Promise<void> {
     allowEnvFallback: false,
     getActiveAppContext: () => resolveActiveAppContext(getActiveWindowService().getActiveWindow()),
     onHistoryRecorded: () => {
-      sendToMain(IPC.historyChanged)
-      sidebarWindow?.send(IPC.historyChanged)
+      broadcastHistoryAndInsights()
     },
     onTurnStage: (stage) => {
       notchController?.applyTurnStage(stage)
@@ -2835,11 +2834,15 @@ async function initialize(): Promise<void> {
   const authStorePath =
     process.env.KESTREL_AUTH_PATH?.trim() ||
     join(app.getPath('userData'), 'kestrel-auth.json')
+  const accountScope = new AccountScopeCoordinator({
+    applyScope: applyAccountScope,
+    sendAuthStateChanged: (state) => sendToMain(IPC.authStateChanged, state),
+    broadcastHistoryAndInsights
+  })
   authService = new AuthService({
     store: new FileAuthStore(authStorePath),
     onStateChanged: (state: AuthState) => {
-      applyAccountScope(state.status === 'authenticated' ? state.user.id : null)
-      sendToMain(IPC.authStateChanged, state)
+      accountScope.handleAuthStateChanged(state)
     },
     userSyncCallback: (user) => {
       void syncUserToBackend(user)
@@ -2848,7 +2851,7 @@ async function initialize(): Promise<void> {
 
   // AuthService reads the stored session in its constructor without calling
   // onStateChanged, so apply the loaded account explicitly.
-  applyAccountScope(currentUserId())
+  accountScope.initialize(currentUserId())
 
   registerProtocolClient()
 
@@ -2935,9 +2938,13 @@ async function initialize(): Promise<void> {
   app.on('activate', openMainWindow)
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (!app.requestSingleInstanceLock() || !shouldStartDesktop(app.isPackaged, process.env.ELECTRON_RENDERER_URL)) {
   app.quit()
 } else {
+  if (!app.isPackaged) {
+    const stopWatching = watchDesktopParent(process.ppid, () => app.quit())
+    app.once('will-quit', stopWatching)
+  }
   app.setAppUserModelId(APP_ID)
   // The notch captures after a global keyboard event, not a page click, so the
   // AudioContext must be allowed to start without a user gesture.
