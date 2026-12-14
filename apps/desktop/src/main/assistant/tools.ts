@@ -373,6 +373,7 @@ export class CreateFolderTool implements Tool {
     return {
       status: 'ok',
       action: 'create_folder',
+      resultDetails: target,
       message: `Created "${path.basename(target)}" in ${path.dirname(target)}.`,
       target,
       canUndo: true
@@ -436,6 +437,7 @@ export class CreateFileTool implements Tool {
     return {
       status: 'ok',
       action: 'create_file',
+      resultDetails: target,
       message: `Created "${path.basename(target)}" in ${path.dirname(target)}.`,
       target,
       canUndo: true
@@ -587,6 +589,7 @@ export class DeleteFileTool implements Tool {
     return {
       status: 'ok',
       action: 'delete_file',
+      resultDetails: removed,
       message: `Moved "${path.basename(removed)}" to the Recycle Bin.`,
       target: removed
     }
@@ -719,6 +722,7 @@ export class EditTextTool implements Tool {
     return {
       status: 'ok',
       action: 'edit_text',
+      resultDetails: '',
       message: 'Updated your selection.',
       text: newText,
       spokenResponse: 'Updated your selection.'
