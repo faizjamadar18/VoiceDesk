@@ -103,7 +103,7 @@ function descriptionFor(id: string, tools: readonly ToolSpec[]): string | null {
  */
 export function buildToolMenu(
   specs: readonly ToolSpec[],
-  options?: { chat?: boolean }
+  options?: { chat?: boolean; connectionFailures?: ReadonlyMap<string, string> }
 ): ToolMenuEntry[] {
   const grouped = new Map<string, ToolSpec[]>()
   for (const spec of specs) {
@@ -120,7 +120,7 @@ export function buildToolMenu(
   }
 
   const orderedIds = [
-    ...CATEGORY_ORDER.filter((id) => grouped.has(id)),
+    ...CATEGORY_ORDER.filter((id) => grouped.has(id) || options?.connectionFailures?.has(id)),
     ...[...grouped.keys()]
       .filter(
         (id) =>
@@ -132,10 +132,7 @@ export function buildToolMenu(
 
   const entries: ToolMenuEntry[] = []
   for (const id of orderedIds) {
-    const tools = grouped.get(id)
-    if (tools === undefined || tools.length === 0) {
-      continue
-    }
+    const tools = grouped.get(id) ?? []
     const description = descriptionFor(id, tools)
     if (description === null) {
       continue
