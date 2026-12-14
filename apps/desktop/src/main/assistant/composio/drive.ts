@@ -685,6 +685,7 @@ export function createDriveTools(options: DriveToolOptions): Tool[] {
           ? `Created a blank ${formatLabel(format)} named "${name}" in Google Drive${where}.`
           : `Created "${name}" in Google Drive${where}.`
       return {
+        resultDetails: truncate(`${name} · ${formatLabel(format)}${where}`, MESSAGE_LIMIT),
         status: 'ok',
         action,
         message: truncate(message, MESSAGE_LIMIT),
@@ -754,6 +755,7 @@ export function createDriveTools(options: DriveToolOptions): Tool[] {
 
       const message = `Shared "${located.file.name}" with ${email} as a ${access.label}.`
       return {
+        resultDetails: truncate(`${located.file.name} · ${email} · ${access.label}`, MESSAGE_LIMIT),
         status: 'ok',
         action,
         message: truncate(message, MESSAGE_LIMIT),
@@ -798,6 +800,7 @@ export function createDriveTools(options: DriveToolOptions): Tool[] {
       const message = `Deleted "${located.file.name}" from Google Drive. This can't be undone.`
       const spoken = `Deleted "${located.file.name}" from Google Drive.`
       return {
+        resultDetails: truncate(`${located.file.name} · Google Drive. This can't be undone.`, MESSAGE_LIMIT),
         status: 'ok',
         action,
         message: truncate(message, MESSAGE_LIMIT),
