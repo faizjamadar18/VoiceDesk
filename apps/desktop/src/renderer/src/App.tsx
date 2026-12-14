@@ -311,12 +311,12 @@ export function DashboardApp(): JSX.Element {
     const hydrationRevision = liveSettingsRevision
     if (typeof kestrel?.getSettings === 'function') {
       void Promise.resolve(kestrel.getSettings())
-        .then(applySettings)
+        .then((loaded) => {
+          if (liveSettingsRevision !== hydrationRevision) return
+          applySettings(loaded)
+        })
         .catch(() => undefined)
     }
-    const unsubscribe = kestrel?.onSettingsChanged?.((next) => {
-      applySettings(next)
-    })
 
     return () => {
       disposed = true
@@ -389,6 +389,16 @@ export function DashboardApp(): JSX.Element {
 
   const selectedAgentVoice = getAgentVoiceOptionById(agentVoiceId)
   const selectedAgentVoiceCustomIcon = getAgentVoiceCustomIcon(selectedAgentVoice.id)
+  const parsedDictationKeys = acceleratorToDisplayKeys(dictationShortcut)
+  const dictationDisplayKeys =
+    parsedDictationKeys.length > 0
+      ? parsedDictationKeys
+      : acceleratorToDisplayKeys(DEFAULT_DICTATION_HOTKEY)
+  const parsedAgentKeys = acceleratorToDisplayKeys(agentShortcut)
+  const agentDisplayKeys =
+    parsedAgentKeys.length > 0
+      ? parsedAgentKeys
+      : acceleratorToDisplayKeys(DEFAULT_HOTKEY)
 
   return (
     <div
@@ -697,9 +707,19 @@ export function DashboardApp(): JSX.Element {
                         <div className={`quick-meta ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
                           <span>Hold</span>
                           <span className="key-group">
-                            <kbd className="keycap">control (left)</kbd>
-                            <span className="key-plus">+</span>
-                            <kbd className="keycap">shift (left)</kbd>
+                            {dictationDisplayKeys.map((key, idx) => (
+                              <Fragment key={`${key}-${idx}`}>
+                                <KeyboardKey
+                                  keyboardKey={key}
+                                  variant="inline"
+                                  isDarkMode={isDarkMode}
+                                  className="px-2 py-1"
+                                />
+                                {idx < dictationDisplayKeys.length - 1 && (
+                                  <span className="key-plus">+</span>
+                                )}
+                              </Fragment>
+                            ))}
                           </span>
                           <span>in any text field</span>
                         </div>
@@ -726,8 +746,16 @@ export function DashboardApp(): JSX.Element {
                         <div className={`quick-meta ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
                           <span>Hold</span>
                           <span className="key-group">
-                            <kbd className="keycap">alt</kbd>
-                            <kbd className="keycap">control</kbd>
+                            {agentDisplayKeys.map((key, idx) => (
+                              <KeyboardKey
+                                key={`${key}-${idx}`}
+                                keyboardKey={key}
+                                variant="inline"
+                                isDarkMode={isDarkMode}
+                                showDirectionalArrow={false}
+                                className="px-2 py-1"
+                              />
+                            ))}
                           </span>
                           <span>to ask</span>
                         </div>
