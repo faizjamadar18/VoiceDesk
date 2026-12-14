@@ -420,7 +420,8 @@ export class StdioMcpClient extends McpClientBase {
   protected async request(
     method: string,
     params: Record<string, unknown>,
-    timeout: number
+    timeout: number,
+    onDispatch?: () => void
   ): Promise<Record<string, unknown>> {
     this.checkOpen()
     const requestId = this.nextRequestId()
@@ -431,6 +432,7 @@ export class StdioMcpClient extends McpClientBase {
       params
     })
 
+    onDispatch?.()
     const deadline = Date.now() + timeout * 1000
     for (;;) {
       const remaining = deadline - Date.now()
@@ -589,7 +591,8 @@ export class HttpMcpClient extends McpClientBase {
   protected async request(
     method: string,
     params: Record<string, unknown>,
-    timeout: number
+    timeout: number,
+    onDispatch?: () => void
   ): Promise<Record<string, unknown>> {
     this.checkOpen()
     const requestId = this.nextRequestId()
@@ -602,7 +605,7 @@ export class HttpMcpClient extends McpClientBase {
 
     let response: Response
     try {
-      response = await this.fetchImpl(this.url, {
+      const pending = this.fetchImpl(this.url, {
         method: 'POST',
         headers: this.requestHeaders(),
         body: JSON.stringify(payload),
