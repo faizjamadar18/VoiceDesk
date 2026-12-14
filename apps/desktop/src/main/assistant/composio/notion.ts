@@ -10,6 +10,7 @@
  * needs, so the model never sees Composio's raw surface.
  */
 
+import { isConnectionFailure } from './connection-failure'
 import type { Tool, ToolOutcome, ToolPreparation } from '../types'
 import type { NotchNotionCard } from '../../../shared/types'
 import type { CallTool, InvokeResult } from './support'
@@ -483,6 +484,7 @@ export function createNotionTools(options: NotionToolOptions): Tool[] {
           { block_id: items[0].id, page_size: BLOCK_PAGE_SIZE },
           action
         )
+        if (!blocks.ok && isConnectionFailure(blocks.outcome)) return blocks.outcome
         if (blocks.ok) {
           const text = extractBlockText(blocks.data)
           if (text !== '') {
@@ -776,6 +778,7 @@ export function createNotionTools(options: NotionToolOptions): Tool[] {
           ? `Created "${title.trim()}" in Notion under "${parentName}".`
           : `Created "${title.trim()}" in Notion.`
       return {
+        resultDetails: truncate([parentName, title.trim()].filter(Boolean).join(' / '), MESSAGE_LIMIT),
         status: 'ok',
         action,
         message: truncate(message, MESSAGE_LIMIT),
