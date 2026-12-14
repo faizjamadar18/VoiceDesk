@@ -1129,6 +1129,7 @@ export function createCalendarTools(options: CalendarToolOptions): Tool[] {
       const when = describeWhen(newStart, currentTime(ctx), zone())
       const message = `Moved "${shown}" to ${when}.`
       return {
+        resultDetails: truncate(`${shown} · ${when}`, MESSAGE_LIMIT),
         status: 'ok',
         action,
         message: truncate(message, MESSAGE_LIMIT),
@@ -1174,6 +1175,9 @@ export function createCalendarTools(options: CalendarToolOptions): Tool[] {
 
       try {
         const located = await locateEvent(query, calendarId, action, ctx)
+        if (!located.ok && isConnectionFailure(located.outcome)) {
+          return { arguments: { ...args }, outcome: located.outcome }
+        }
         if (located.ok) {
           title = located.event.summary || title
           start = located.event.start
@@ -1237,6 +1241,7 @@ export function createCalendarTools(options: CalendarToolOptions): Tool[] {
 
       const message = `Cancelled "${summary}".`
       return {
+        resultDetails: summary,
         status: 'ok',
         action,
         message,
