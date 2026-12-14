@@ -496,10 +496,14 @@ export class ComposioIntegration {
     )
     let advertised: McpTool[] | null = null
     let advertisedError: string | null = null
+    let discoveryFailure: ConnectionFailure | null = null
     if (anyConnected) {
       try {
         advertised = await this.advertisedTools()
       } catch (error) {
+        if (error instanceof McpResponseError && error.httpStatus === 401) {
+          discoveryFailure = 'configuration'
+        }
         advertisedError = errorMessage(error)
       }
     }
@@ -576,8 +580,7 @@ export class ComposioIntegration {
       const built = factory({
         callTool: async (slug, args) => {
           const name = resolved.get(slug) ?? slug
-          const result = await mcpClient.callTool(name, args)
-          return { text: result.text, isError: result.isError }
+          return mcpClient.callTool(name, args)
         },
         now: this.now,
         timezone: this.timezone
@@ -607,9 +610,21 @@ export class ComposioIntegration {
       })
     }
 
+    this.discoveryFailure = discoveryFailure
     this.providerStatuses = statuses
     this.registered = tools
     this.error = advertisedError
+    this.notify()
+  }
+
+  private failDiscovery(error: unknown): void {
+    this.discoveryFailure = error instanceof ComposioAuthError ? 'configuration' : 'transient'
+    const message = sessionErrorMessage(error)
+    this.error = message
+    this.registered = []
+    this.providerStatuses = this.providerSpecs.map((provider) =>
+      failedStatus(provider, message)
+    )
     this.notify()
   }
 
