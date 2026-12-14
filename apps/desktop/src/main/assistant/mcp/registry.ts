@@ -10,6 +10,8 @@
 
 import type { Tool, ToolContext, ToolOutcome, ToolSpec } from '../types'
 import { makeClient as defaultMakeClient } from './client'
+import { toFriendlyError } from '../friendly-error'
+import { transportOutcome } from './transport-outcome'
 import { normalizeParameters } from './schema'
 import type {
   McpClient,
@@ -134,12 +136,13 @@ export class McpToolAdapter implements Tool {
     try {
       result = await this.client.callTool(this.tool.name, { ...args })
     } catch (error) {
+      const failure = transportOutcome(error, action)
+      if (failure) return failure
       return {
         status: 'error',
         action,
-        message:
-          `${humanize(this.server.name)} couldn't run ${this.tool.name}: ` +
-          `${errorMessage(error)}`
+        message: toFriendlyError(errorMessage(error)),
+        data: { error: errorMessage(error) }
       }
     }
 
