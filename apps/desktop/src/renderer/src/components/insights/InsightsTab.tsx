@@ -54,13 +54,17 @@ export function useInsightsData(): { data: InsightsData; isLoading: boolean } {
   const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
-    let cancelled = false
+    let disposed = false
+    let latestRequestId = 0
+    let reloadQueued = false
 
-    void (async () => {
-      const fetchInsights = window.kestrel?.getInsights
+    const loadInsights = async (): Promise<void> => {
+      if (disposed) return
+      const requestId = ++latestRequestId
+      const fetchInsights = typeof window !== 'undefined' ? window.kestrel?.getInsights : undefined
       if (typeof fetchInsights !== 'function') {
-        if (!cancelled) {
-          setData(EMPTY_INSIGHTS_DATA)
+        if (!disposed && requestId === latestRequestId) {
+          setData((prev) => prev ?? EMPTY_INSIGHTS_DATA)
           setIsLoading(false)
         }
         return
@@ -68,7 +72,9 @@ export function useInsightsData(): { data: InsightsData; isLoading: boolean } {
 
       try {
         const payload = await fetchInsights()
-        if (!cancelled) setData(toInsightsData(payload))
+        if (!disposed && requestId === latestRequestId) {
+          setData(payload ? toInsightsData(payload) : EMPTY_INSIGHTS_DATA)
+        }
       } catch (error) {
         console.error('Failed to load insights:', error)
         if (!cancelled) setData(EMPTY_INSIGHTS_DATA)
