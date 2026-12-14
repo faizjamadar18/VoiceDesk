@@ -247,6 +247,9 @@ export class GroqPlanner implements Planner {
         return { kind: 'answer', message: ROUTER_CLARIFY }
       }
       context?.onStage?.({ kind: 'route', categories: route.categories })
+      // The second category may be an alternative, e.g. local writing vs Gmail.
+      const message = context?.connectionFailures?.get(route.categories[0])
+      if (message) return { kind: 'connection_error', message }
       routedCategories = route.categories
       chosenSpecs = menu
         .filter((entry) => route.categories.includes(entry.id))
@@ -267,12 +270,16 @@ export class GroqPlanner implements Planner {
       !routedCategories.includes('writing') &&
       // A Slack send/schedule request can be missing the message itself.
       !routedCategories.includes('slack')
+    const workerSpecs = chosenSpecs.map(withReplyFields)
+    const replyTools = new Set(workerSpecs.filter((spec, i) => spec !== chosenSpecs[i]).map(spec => spec.name))
     const reply = await this.chooseWithRetry(
       transcript,
-      chosenSpecs,
+      workerSpecs,
       history,
       context?.selectedText,
-      activeNotification,
+      [activeNotification, panelReply && PANEL_FOCUS_NOTE, !forceTool && AGENT_REPLY_INSTRUCTION,
+        replyTools.size > 0 && TOOL_REPLY_INSTRUCTION]
+        .filter(Boolean).join('\n') || undefined,
       images,
       forceTool
     )
@@ -297,7 +304,7 @@ export class GroqPlanner implements Planner {
         missingDetailTool = call.name
         continue
       }
-      return { kind: 'tool', call }
+      return { kind: 'tool', call: replyTools.has(call.name) ? separateReply(call) : call }
     }
     const content = (reply.content ?? '').trim()
     if (content) {
