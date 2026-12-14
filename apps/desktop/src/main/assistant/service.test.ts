@@ -792,7 +792,13 @@ describe('AssistantService tool chaining and synthesis', () => {
 
     expect(fakeClient.choose).toHaveBeenCalledTimes(1)
     expect(fakeClient.choose).toHaveBeenCalledWith(
-      "The user asked: summarize my DP notes. The tool 'notion_read_page' returned: DP\n\n- Project Alpha is launching on Monday\n- Beta testing starts Friday. Provide a concise, clear spoken answer and response directly answering the user based on the tool result.",
+      expect.stringContaining(
+        "The tool 'notion_read_page' returned: DP\n\n- Project Alpha is launching on Monday\n- Beta testing starts Friday."
+      ),
+      []
+    )
+    expect(fakeClient.choose).toHaveBeenCalledWith(
+      expect.stringContaining('⟦VOICE⟧'),
       []
     )
     expect(response.status).toBe('ok')
@@ -803,6 +809,34 @@ describe('AssistantService tool chaining and synthesis', () => {
     expect(response.spokenResponse).toBe(
       'Your DP notes state that Project Alpha launches on Monday and Beta testing starts on Friday.'
     )
+  })
+
+  it('keeps links visible without reading them aloud when synthesis fails', async () => {
+    const registry = new ToolRegistry()
+    const url = 'https://example.com/launch/release-checklist'
+    registry.register({
+      spec: {
+        name: 'notion_read_page',
+        description: 'read',
+        parameters: { type: 'object', properties: {}, required: [] },
+        risk: 'read',
+        requiresConfirmation: false
+      },
+      run: () => ({
+        status: 'ok',
+        action: 'notion_read_page',
+        message: `Release notes: Launch on Friday. Checklist: ${url}`
+      })
+    })
+    const service = new AssistantService({
+      registry,
+      planner: plannerFor('notion_read_page'),
+      client: { choose: vi.fn().mockRejectedValue(new Error('fetch failed')) }
+    })
+    const response = await service.act('When is the launch?')
+    expect(response.message).toContain(url)
+    expect(response.spokenResponse).toContain('Friday')
+    expect(response.spokenResponse).not.toContain(url)
   })
 
   it('falls back to the raw tool output if synthesis fails', async () => {
@@ -2641,6 +2675,7 @@ describe('Phase 2B: Toggle gating, PromptInsert integration, OpenApp parity, and
     const service = new AssistantService({
       registry,
       planner: forcedPlanner,
+      client: new ScriptedLlmClient({ calls: [], content: 'Unexpected recovery' }),
       executor: baseCtx.executor,
       getNativeActionToggles: () => toggles
     })
