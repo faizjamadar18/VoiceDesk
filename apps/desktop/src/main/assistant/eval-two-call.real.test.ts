@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { DEFAULT_NATIVE_ACTION_TOGGLES } from '../../shared/types'
 import type { TurnStage } from './types'
 import { GroqPlanner } from './planner'
+import { EvalRecording } from '../eval-recording'
 import { resilientForConfig } from './groq'
 import { buildDefaultRegistry } from './tools'
 import { createGmailTools } from './composio/gmail'
@@ -73,10 +74,11 @@ describe.skipIf(KEY === '')('real two-call evaluation', () => {
     async () => {
       const reg = registry()
       const calls: Call[] = []
+      let recording: EvalRecording
       const fetchImpl = async (url: string, init: RequestInit): Promise<Response> => {
         const body = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
         const started = Date.now()
-        const res = await fetch(url, init)
+        const res = await recording.fetch(url, init)
         const data = (await res.clone().json().catch(() => null)) as Record<string, unknown> | null
         const usage = (data?.['usage'] ?? {}) as Record<string, unknown>
         calls.push({
@@ -141,6 +143,7 @@ describe.skipIf(KEY === '')('real two-call evaluation', () => {
       const active = scenarios.filter(s => !requestedIds || requestedIds.includes(s.id))
       expect(active.length).toBeGreaterThan(0)
       for (const scenario of active) {
+        recording = new EvalRecording('two-call', scenario.id, { scenario, model: MODEL }, KEY)
         const before = calls.length
         const stages: TurnStage[] = []
         // Fresh client per turn so a 429 cooldown from the previous turn does
