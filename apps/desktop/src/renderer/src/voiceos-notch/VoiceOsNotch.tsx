@@ -120,6 +120,8 @@ export interface VoiceOsNotchProps {
   onGeometryChange?: (geometry: { width: number; height: number }) => void;
   /** Live progress tags shown in thinking mode, oldest first. */
   activitySteps?: NotchActivityStep[];
+  /** Whether the bottom composer footer is rendered (drives 8px vs 12px bottom inset). */
+  hasBottomComposer?: boolean;
   /** The expanded body: any Kestrel content. */
   children?: ReactNode;
 }
@@ -238,6 +240,7 @@ export function VoiceOsNotch({
   bandAccessory,
   onGeometryChange,
   activitySteps = [],
+  hasBottomComposer = false,
   children
 }: VoiceOsNotchProps): ReactNode {
   const hasExpandedContent = Boolean(
@@ -373,7 +376,9 @@ export function VoiceOsNotch({
     previousHoveredRef.current = hovered;
   }, [hovered]);
 
-  const expandedBottomInsetPx = EXPANDED_SURFACE_CONTENT_BOTTOM_INSET_PX;
+  const expandedBottomInsetPx = hasBottomComposer
+    ? EXPANDED_SURFACE_CONTENT_BOTTOM_INSET_PX
+    : EXPANDED_SURFACE_CONTENT_INSET_PX;
 
   /*
    * Expanded-body measurement. VoiceOS measures the laid-out body and feeds its
