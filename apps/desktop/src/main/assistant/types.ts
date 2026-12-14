@@ -37,6 +37,8 @@ export interface ToolSpec {
 export interface ToolCall {
   name: string
   arguments: Record<string, unknown>
+  /** Proposed wording, used only after a successful result. Never tool input. */
+  reply?: { message: string; spokenResponse: string }
 }
 
 export class ToolGuardError extends Error {
@@ -53,6 +55,7 @@ export interface AssistantTurnImage {
 }
 
 export interface AssistantTurnContext {
+  panelReply?: string
   turnId?: string
   attempt?: number
   targetEditable?: boolean | null
@@ -71,6 +74,8 @@ export interface LlmReply {
 }
 
 export interface ToolOutcome {
+  /** Facts to display under a generated heading. Empty when the heading is sufficient. */
+  resultDetails?: string
   status: string
   action: string
   message: string
