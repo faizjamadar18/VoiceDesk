@@ -1355,8 +1355,11 @@ export function VoiceOsPrompt({
 }: VoiceOsPromptProps): ReactNode {
   const [draft, setDraft] = useState(text);
   const [isHovered, setIsHovered] = useState(false);
-  const [isPencilHovered, setIsPencilHovered] = useState(false);
+  const [isTranscriptExpanded, setIsTranscriptExpanded] = useState(false);
+  const [isTranscriptOverflowing, setIsTranscriptOverflowing] = useState(false);
+  const [editorLineCount, setEditorLineCount] = useState(1);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const transcriptBubbleRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!isEditing) {
@@ -1364,24 +1367,63 @@ export function VoiceOsPrompt({
     }
   }, [text, isEditing]);
 
+  useIsomorphicLayoutEffect(() => {
+    setIsTranscriptExpanded(false);
+  }, [text]);
+
+  useIsomorphicLayoutEffect(() => {
+    if (isEditing) return;
+    const el = transcriptBubbleRef.current;
+    const measure = (): void => {
+      const explicitLines = text.replace(/\r\n?/g, "\n").split("\n").length;
+      const measuredHeight =
+        el && typeof el.scrollHeight === "number" && Number.isFinite(el.scrollHeight)
+          ? el.scrollHeight
+          : 0;
+      const overflowing =
+        measuredHeight > TRANSCRIPT_COLLAPSED_INNER_CLAMP_PX ||
+        explicitLines > TRANSCRIPT_COLLAPSED_MAX_LINES;
+      setIsTranscriptOverflowing((prev) => (prev === overflowing ? prev : overflowing));
+    };
+    measure();
+    if (!el) return;
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [text, isEditing]);
+
   useEffect(() => {
     if (isEditing && textareaRef.current) {
-      textareaRef.current.focus();
-      const len = textareaRef.current.value.length;
-      textareaRef.current.setSelectionRange(len, len);
+      try {
+        textareaRef.current.focus({ preventScroll: true });
+      } catch {
+        textareaRef.current.focus?.();
+      }
+      const len = textareaRef.current.value?.length ?? 0;
+      textareaRef.current.setSelectionRange?.(len, len);
     }
   }, [isEditing]);
 
-  useLayoutEffect(() => {
-    if (isEditing && textareaRef.current) {
-      const el = textareaRef.current;
-      el.style.height = "auto";
-      const scrollHeight = el.scrollHeight;
-      const clampedHeight = Math.min(Math.max(scrollHeight, 22), 66);
-      el.style.height = `${clampedHeight}px`;
-      el.style.overflowY = scrollHeight > 66 ? "auto" : "hidden";
-    }
+  useIsomorphicLayoutEffect(() => {
+    if (!isEditing) return;
+    const measured = measureTextareaLines(
+      textareaRef.current,
+      draft,
+      PROMPT_VERTICAL_PADDING_PX
+    );
+    setEditorLineCount((prev) => (prev === measured ? prev : measured));
   }, [draft, isEditing]);
+
+  const isEditorClamped = editorLineCount > TRANSCRIPT_COLLAPSED_MAX_LINES;
+  const editorContentHeightPx = isEditorClamped
+    ? TRANSCRIPT_COLLAPSED_INNER_CLAMP_PX
+    : Math.max(1, editorLineCount) * COMPOSER_LINE_HEIGHT_PX;
+  const editorBoxHeightPx = editorContentHeightPx + PROMPT_VERTICAL_PADDING_PX;
 
   if (isEditing) {
     return (
