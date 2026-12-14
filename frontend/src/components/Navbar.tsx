@@ -224,8 +224,8 @@ export default function Navbar() {
                 className="vd-nav__btn vd-nav__btn--download"
                 href={EARLY_ACCESS_URL}
               >
-                <WindowsMark />
-                <span>Download</span>
+                <span>Get Early Access</span>
+                <ArrowUpRight />
               </a>
 
               <button
@@ -277,14 +277,11 @@ export default function Navbar() {
             </a>
             <a
               className="vd-nav__mobile-cta vd-nav__mobile-cta--download"
-              href={DOWNLOAD_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Download VoiceDesk"
+              href={EARLY_ACCESS_URL}
               tabIndex={mobileOpen ? 0 : -1}
             >
-              <WindowsMark />
-              <span>Download</span>
+              <span>Get Early Access</span>
+              <ArrowUpRight />
             </a>
           </nav>
         </div>
