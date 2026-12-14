@@ -985,8 +985,7 @@ export function GeneralSettingsTab({
               </div>
             </div>
             <ToggleSwitch
-              checked={true}
-              disabled={true}
+              checked={hideTopNotch}
               onCheckedChange={(checked) => void handleBooleanSettingToggle('hideTopNotch', checked)}
               isDarkMode={isDarkMode}
               aria-label="Hide top notch"
