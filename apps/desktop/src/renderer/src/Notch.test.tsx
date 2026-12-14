@@ -1808,4 +1808,357 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
       expect(findNode(container, (n) => hasClass(n, 'agent-notch-activity'))).toBeNull()
     })
   })
+
+  describe('VoiceOS Notch composer, prompt pill, and footer parity', () => {
+    it('opens bare transparent bottom composer without top VoiceOsPrompt when clicking resting notch, formats Control+Space keycaps, hides overlay on type, and submits into top gray pill', async () => {
+      const { api, callbacks } = installFakeKestrelApi()
+      api.getSettingsSync.mockReturnValue({
+        hotkey: 'Control+Space',
+        onboardingCompleted: true,
+        hideTopNotch: false
+      })
+      api.getSettings.mockResolvedValueOnce({
+        hotkey: 'Control+Space',
+        onboardingCompleted: true,
+        hideTopNotch: false
+      } as never)
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      // Click resting top notch
+      await act(async () => {
+        clickNode(
+          findNode(container, (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined)!
+        )
+      })
+
+      // Must NOT render top gray VoiceOsPrompt or 'Ask anything…' placeholder
+      expect(findNode(container, (n) => hasClass(n, 'vos-prompt-reveal'))).toBeNull()
+      expect(textOf(container)).not.toContain('Ask anything…')
+
+      // Must render bare transparent VoiceOsBottomComposer with control + space keycaps
+      const composer = findNode(container, (n) => hasClass(n, 'agent-notch-composer'))
+      expect(composer).not.toBeNull()
+      expect(getAttr(composer!, 'data-agent-notch-skip-focus')).toBe('true')
+
+      const textarea = findNode(container, (n) => hasClass(n, 'agent-notch-composer-input'))!
+      expect(textarea).not.toBeNull()
+      expect(getAttr(textarea, 'aria-label')).toBe('Ask anything')
+      expect(getAttr(textarea, 'placeholder')).toBe('')
+      const taStyle = getProps(textarea)?.style as Record<string, unknown>
+      expect(taStyle.background).toBe('transparent')
+      expect(taStyle.caretColor).toBeUndefined()
+      expect(taStyle.height).toBe(38)
+
+      const keycaps = findNodes(container, (n) => hasClass(n, 'agent-notch-keycap'))
+      expect(keycaps.map((k) => textOf(k))).toEqual(['control', 'space'])
+      expect(textOf(composer!)).toContain('Type or hold')
+      expect(textOf(composer!)).toContain('to speak')
+
+      // Typing hides the inline hint overlay while keeping textarea transparent
+      await act(async () => {
+        ;(getProps(textarea)?.onChange as ((e: { target: { value: string } }) => void) | undefined)?.({
+          target: { value: 'send hello' }
+        })
+      })
+      expect(findNodes(container, (n) => hasClass(n, 'agent-notch-keycap'))).toHaveLength(0)
+      expect(textOf(composer!)).not.toContain('Type or hold')
+      expect((getProps(findNode(container, (n) => hasClass(n, 'agent-notch-composer-input'))!)?.style as Record<string, unknown>).background).toBe('transparent')
+      expect(findNode(container, (n) => hasClass(n, 'vos-prompt-reveal'))).toBeNull()
+
+      // Submitting with Enter mounts top gray VoiceOsPrompt pill and submits text
+      await act(async () => {
+        ;(getProps(findNode(container, (n) => hasClass(n, 'agent-notch-composer-input'))!)?.onKeyDown as ((e: Record<string, unknown>) => void) | undefined)?.({
+          key: 'Enter',
+          shiftKey: false,
+          preventDefault: () => {}
+        })
+      })
+      expect(api.submitNotchText).toHaveBeenCalledWith('send hello')
+      expect(api.setNotchFocusable).toHaveBeenLastCalledWith(false)
+      const promptReveal = findNode(container, (n) => hasClass(n, 'vos-prompt-reveal'))
+      expect(promptReveal).not.toBeNull()
+      expect(textOf(promptReveal!)).toBe('send hello')
+      expect(findNode(container, (n) => hasClass(n, 'agent-notch-composer'))).toBeNull()
+
+      // Pressing Escape on idle-open composer dismisses the notch cleanly
+      await act(async () => {
+        callbacks.onState?.({ phase: 'idle', transcript: null, message: null, at: Date.now() })
+      })
+      await act(async () => {
+        clickNode(
+          findNode(container, (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined)!
+        )
+      })
+      await act(async () => {
+        for (const fn of windowListeners.get('keydown') ?? []) {
+          fn({
+            key: 'Escape',
+            repeat: false,
+            target: container,
+            preventDefault: () => {},
+            stopPropagation: () => {}
+          })
+        }
+      })
+      await act(async () => {
+        vi.advanceTimersByTime(250)
+      })
+      expect(api.dismissNotchResult).toHaveBeenCalled()
+    })
+
+    it('renders clamped scrollable SlackConfirmationCard with bottom composer footer even while spoken triggers isSynthesizing, preserves context on focus, and requires two Escapes to dismiss after focusing footer', async () => {
+      const { api, callbacks } = installFakeKestrelApi()
+      ;(api as Record<string, unknown>).startSpeechStream = vi.fn()
+      ;(api as Record<string, unknown>).cancelSpeechStream = vi.fn()
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'result',
+          transcript: 'send a message to #all-faiz-hq',
+          selectedText: ['Important launch context'],
+          message: null,
+          spoken: 'Ready to send your Slack message.',
+          card: {
+            kind: 'slack_message',
+            mode: 'send',
+            target: '#all-faiz-hq',
+            message: 'Be ready with launch v4',
+            when: null
+          },
+          decision: {
+            kind: 'confirm',
+            planId: 'slack-plan-9',
+            target: '#all-faiz-hq',
+            busy: false
+          },
+          at: Date.now()
+        })
+      })
+
+      // Slack card renders even while spoken triggers isSynthesizing, wrapped in clamped scroll clip
+      expect(textOf(container)).toContain('all-faiz-hq')
+      const clipFrame = findNode(container, (n) => {
+        const s = getProps(n)?.style as Record<string, unknown> | undefined
+        return (
+          s?.overflowY === 'auto' &&
+          s?.borderRadius === 20 &&
+          typeof s?.maxHeight === 'number' &&
+          getAttr(n, 'data-agent-notch-skip-focus') === 'true'
+        )
+      })
+      expect(clipFrame).not.toBeNull()
+      expect(Number((getProps(clipFrame!)?.style as Record<string, unknown>).maxHeight)).toBeLessThanOrEqual(440)
+
+      // Bottom composer footer renders below Slack card
+      const composer = findNode(container, (n) => hasClass(n, 'agent-notch-composer'))
+      expect(composer).not.toBeNull()
+
+      // Clicking bottom composer grants focus without clearing transcript, selectedText, or Slack card
+      const bottomTextarea = findNode(composer!, (n) => hasClass(n, 'agent-notch-composer-input'))!
+      await act(async () => {
+        ;(getProps(bottomTextarea)?.onMouseDown as ((e: { stopPropagation: () => void }) => void) | undefined)?.({
+          stopPropagation: () => {}
+        })
+        ;(getProps(bottomTextarea)?.onFocus as (() => void) | undefined)?.()
+      })
+      expect(api.setNotchFocusable).toHaveBeenLastCalledWith(true)
+      expect(textOf(container)).toContain('send a message to #all-faiz-hq')
+      expect(textOf(container)).toContain('Important launch context')
+      expect(textOf(container)).toContain('all-faiz-hq')
+
+      // First Escape unfocuses footer without wiping the Slack card
+      await act(async () => {
+        for (const fn of windowListeners.get('keydown') ?? []) {
+          fn({
+            key: 'Escape',
+            repeat: false,
+            target: bottomTextarea,
+            preventDefault: () => {},
+            stopPropagation: () => {}
+          })
+        }
+      })
+      expect(api.setNotchFocusable).toHaveBeenLastCalledWith(false)
+      expect(api.dismissNotchResult).not.toHaveBeenCalled()
+      expect(textOf(container)).toContain('all-faiz-hq')
+
+      // Second Escape dismisses the notch
+      await act(async () => {
+        for (const fn of windowListeners.get('keydown') ?? []) {
+          fn({
+            key: 'Escape',
+            repeat: false,
+            target: container,
+            preventDefault: () => {},
+            stopPropagation: () => {}
+          })
+        }
+      })
+      await act(async () => {
+        vi.advanceTimersByTime(250)
+      })
+      expect(api.dismissNotchResult).toHaveBeenCalled()
+    })
+
+    it('renders bottom composer on generic decision and error screens, and restores composer with is-restoring after Escape from top VoiceOsPrompt edit', async () => {
+      const { api, callbacks } = installFakeKestrelApi()
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      // Generic decision screen renders bottom composer
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'result',
+          transcript: 'delete temp file',
+          selectedText: [],
+          message: 'Delete temp.txt?',
+          decision: { kind: 'confirm', planId: 'del-1', target: 'temp.txt', busy: false },
+          spoken: null,
+          at: Date.now()
+        })
+      })
+      expect(findNode(container, (n) => hasClass(n, 'kestrel-decision'))).not.toBeNull()
+      expect(findNode(container, (n) => hasClass(n, 'agent-notch-composer'))).not.toBeNull()
+
+      // Error screen renders bottom composer
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'error',
+          transcript: 'bad request',
+          selectedText: [],
+          message: 'Something failed.',
+          spoken: null,
+          at: Date.now()
+        })
+      })
+      expect(findNode(container, (n) => hasClass(n, 'agent-notch-response-error'))).not.toBeNull()
+      expect(findNode(container, (n) => hasClass(n, 'agent-notch-composer'))).not.toBeNull()
+
+      // Inline editing top VoiceOsPrompt hides bottom composer, then Escape restores it with is-restoring
+      const editBtn = findNode(container, (n) => getAttr(n, 'aria-label') === 'Edit message')!
+      expect(editBtn).not.toBeNull()
+      await act(async () => {
+        clickNode(editBtn)
+      })
+      expect(api.setNotchFocusable).toHaveBeenLastCalledWith(true)
+      expect(findNode(container, (n) => hasClass(n, 'agent-notch-composer'))).toBeNull()
+      expect(findNode(container, (n) => getAttr(n, 'aria-label') === 'Edit your message')).not.toBeNull()
+
+      await act(async () => {
+        for (const fn of windowListeners.get('keydown') ?? []) {
+          fn({
+            key: 'Escape',
+            repeat: false,
+            target: container,
+            preventDefault: () => {},
+            stopPropagation: () => {}
+          })
+        }
+      })
+      expect(api.setNotchFocusable).toHaveBeenLastCalledWith(false)
+      expect(api.dismissNotchResult).not.toHaveBeenCalled()
+      const restoredComposer = findNode(container, (n) => hasClass(n, 'agent-notch-composer'))
+      expect(restoredComposer).not.toBeNull()
+      expect(hasClass(restoredComposer!, 'is-restoring')).toBe(true)
+    })
+
+    it('deriveShowBottomHint renders across idle-focused, result, and error screens and hides on collapse/acting/dismiss/edit', () => {
+      expect(
+        deriveShowBottomHint({
+          isEditingText: false,
+          composerIntent: 'focus',
+          phase: 'idle',
+          showCards: false,
+          showAnswer: false,
+          results: null,
+          weather: null,
+          emailList: null,
+          hasPreviewModel: false
+        })
+      ).toBe(true)
+
+      expect(
+        deriveShowBottomHint({
+          isEditingText: false,
+          composerIntent: null,
+          phase: 'idle',
+          showCards: false,
+          showAnswer: false,
+          results: null,
+          weather: null,
+          emailList: null,
+          hasPreviewModel: false
+        })
+      ).toBe(false)
+
+      expect(
+        deriveShowBottomHint({
+          isEditingText: false,
+          composerIntent: null,
+          phase: 'error',
+          showCards: true,
+          showAnswer: true,
+          results: null,
+          weather: null,
+          emailList: null,
+          hasPreviewModel: false
+        })
+      ).toBe(true)
+
+      expect(
+        deriveShowBottomHint({
+          isEditingText: false,
+          composerIntent: null,
+          phase: 'result',
+          showCards: true,
+          showAnswer: false,
+          results: null,
+          weather: null,
+          emailList: null,
+          hasPreviewModel: false
+        })
+      ).toBe(true)
+
+      expect(
+        deriveShowBottomHint({
+          isEditingText: true,
+          composerIntent: 'edit',
+          phase: 'result',
+          showCards: true,
+          showAnswer: true,
+          results: null,
+          weather: null,
+          emailList: null,
+          hasPreviewModel: false
+        })
+      ).toBe(false)
+
+      expect(
+        deriveShowBottomHint({
+          isEditingText: false,
+          composerIntent: null,
+          isDismissing: true,
+          phase: 'result',
+          showCards: true,
+          showAnswer: true,
+          results: null,
+          weather: null,
+          emailList: null,
+          hasPreviewModel: false
+        })
+      ).toBe(false)
+    })
+  })
 })
