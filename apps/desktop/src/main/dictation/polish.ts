@@ -179,6 +179,8 @@ function applyGreetingAndStructure(
       return /[.!?]$/.test(content) ? content : `${content}.`
     }
     if (sentenceEndingRule === 'light') {
+      if (contextType === 'other' && /[.!?]$/.test(content)) return content
+      if (chat) return content.replace(/\.+$/, '')
       const words = content.split(/\s+/).filter(Boolean)
       const hasInternalSentence = /[.!?]\s+/.test(content)
       if (words.length > 12 || hasInternalSentence) {
@@ -192,8 +194,11 @@ function applyGreetingAndStructure(
   if (greetingPart) {
     if (!bodyPart) return greetingPart
     const formattedBody = formatEndings(bodyPart)
-    if (greetingRule === 'newline') {
+    if (!chat && greetingRule === 'newline') {
       return `${greetingPart}\n\n${formattedBody}`
+    }
+    if (personalChat && sentenceEndingRule !== 'proper') {
+      greetingPart = greetingPart.replace(/,$/, '')
     }
     return `${greetingPart} ${formattedBody}`
   }
@@ -202,7 +207,10 @@ function applyGreetingAndStructure(
 }
 
 export function polishTranscript(raw: string, options?: PolishOptions): string {
-  let text = raw.trim().replace(/\s+/g, ' ')
+  const email = options?.contextType === 'email' && options.style !== 'none'
+  let text = email
+    ? raw.trim().replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/ *\n */g, '\n')
+    : raw.trim().replace(/\s+/g, ' ')
   if (!text) return ''
   if (startsWithUrlOrPath(text)) return text
 
