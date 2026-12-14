@@ -123,21 +123,6 @@ function applyShortcutsAndReplacements(
   return result
 }
 
-function removeFillerWords(text: string): string {
-  let cleaned = text
-
-  // Remove fillers enclosed by commas or at start/end: "Um, ", ", uh,", ", you know,"
-  cleaned = cleaned.replace(/(?:^|\s*,\s*|\s+)\b(?:you know)\b(?:\s*,\s*|\s*)/gi, ' ')
-  cleaned = cleaned.replace(/(?:^|\s*,\s*|\s+)\b(?:um|uh|erm|er|ah)\b(?:\s*,\s*|\s*)/gi, ' ')
-  // Remove conversational filler "like" when surrounded by commas
-  cleaned = cleaned.replace(/(?:^|\s*,\s*)\blike\b(?:\s*,\s*)/gi, ' ')
-
-  cleaned = cleaned.replace(/\s*,\s*,+/g, ',')
-  cleaned = cleaned.replace(/^\s*,\s*/, '')
-  cleaned = cleaned.replace(/\s+/g, ' ').trim()
-  return cleaned
-}
-
 function applyCapitalization(text: string, rule: 'always' | 'auto' | 'never'): string {
   if (rule === 'never') {
     return text.toLowerCase()
@@ -151,19 +136,30 @@ function applyCapitalization(text: string, rule: 'always' | 'auto' | 'never'): s
 const GREETING_REGEX =
   /^(hi|hello|hey|dear|good morning|good afternoon|good evening)(?:\s+([a-z0-9_-]+))?\s*([,:])\s*(.*)$/i
 
+const EMAIL_GREETING =
+  /^(hi|hello|hey|dear|good morning|good afternoon|good evening)(?: +([\p{L}\p{M}\d_.'’-]+(?: +[\p{L}\p{M}\d_.'’-]+){0,4}))? *([,:])\s*(.*)$/isu
+
+// Only separate a closing already spoken at a sentence or paragraph boundary.
+const EMAIL_CLOSING =
+  /(?:(?<=[.!?]) +|\n+)((?:best(?: regards| wishes)?|kind regards|regards|sincerely|thanks|thank you|cheers),)\s+([\p{L}\p{M}'’-]+(?: +[\p{L}\p{M}'’-]+){0,3})\.?$/iu
+
 function applyGreetingAndStructure(
   text: string,
   greetingRule: 'newline' | 'inline',
   sentenceEndingRule: 'proper' | 'light' | 'none',
-  exclamationRule: 'on' | 'off'
+  exclamationRule: 'on' | 'off',
+  email: boolean,
+  contextType: WritingContextType | undefined
 ): string {
+  const personalChat = contextType === 'personal_chat'
+  const chat = personalChat || contextType === 'work_chat'
   let processed = text
 
   if (exclamationRule === 'off') {
     processed = processed.replace(/!+/g, '.')
   }
 
-  const greetingMatch = processed.match(GREETING_REGEX)
+  const greetingMatch = processed.match(email ? EMAIL_GREETING : GREETING_REGEX)
   let greetingPart = ''
   let bodyPart = processed
 
