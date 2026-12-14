@@ -1110,6 +1110,7 @@ export const IPC = {
   historyDelete: 'kestrel:history-delete',
   historyChanged: 'kestrel:history-changed',
   insightsGet: 'kestrel:insights-get',
+  insightsChanged: 'insights:changed',
   permissionsGetStatus: 'kestrel:permissions-get-status',
   permissionsRequestMicrophone: 'kestrel:permissions-request-microphone',
   permissionsRequestAccessibility: 'kestrel:permissions-request-accessibility',
@@ -1864,6 +1865,7 @@ export interface ActionResponse {
 }
 
 export interface ScreenAnswerResponse {
+  spokenResponse?: string | null
   answer: string
   model?: string
   latencyMs?: number
@@ -2450,6 +2452,7 @@ export interface KestrelApi {
   deleteHistory: (id: string) => Promise<HistoryRecord[]>
   onHistoryChanged: (callback: () => void) => () => void
   getInsights: () => Promise<InsightsPayload>
+  onInsightsChanged: (callback: () => void) => () => void
   deleteAccount: () => Promise<DeleteAccountResult>
   restoreHistoryInNotch: (payload: HistoryRestorePayload) => void
   sidebarRestoreHistory: (prompt: string, reply: string) => void
