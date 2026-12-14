@@ -1618,8 +1618,8 @@ async function saveSettings(patch: Partial<KestrelSettings>): Promise<SaveSettin
     void mediaDuck?.snapshotVolume()
   }
   syncShortcutEngineConfig()
-  const wasRestingEnabled = false
-  const isRestingEnabled = false
+  const wasRestingEnabled = Boolean(current.onboardingCompleted)
+  const isRestingEnabled = Boolean(settings.onboardingCompleted)
   if (isRestingEnabled !== wasRestingEnabled) {
     notchController?.setRestingEnabled(isRestingEnabled)
     if (!notchController) {
@@ -2026,8 +2026,7 @@ function registerIpc(): void {
     await authService?.setSession(tokens, user)
     const claimed = historyStore?.adoptOrphanSessions(user.id) ?? 0
     if (claimed > 0) {
-      sendToMain(IPC.historyChanged)
-      sidebarWindow?.send(IPC.historyChanged)
+      broadcastHistoryAndInsights()
     }
   })
   ipcMain.handle(IPC.integrationsGetStatus, () =>
@@ -2155,8 +2154,7 @@ function registerIpc(): void {
     })
     if (result.ok) {
       sendToMain(IPC.authStateChanged, auth.getState())
-      sendToMain(IPC.historyChanged)
-      sidebarWindow?.send(IPC.historyChanged)
+      broadcastHistoryAndInsights()
       broadcastSchedulingUpdated()
     }
     return result
@@ -2164,8 +2162,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.historyList, () => historyStore?.list() ?? [])
   ipcMain.handle(IPC.historyDelete, (_event, id: unknown) => {
     if (typeof id === 'string') historyStore?.delete(id)
-    sendToMain(IPC.historyChanged)
-    sidebarWindow?.send(IPC.historyChanged)
+    broadcastHistoryAndInsights()
     return historyStore?.list() ?? []
   })
   ipcMain.handle(IPC.dictationUsedApps, () => historyStore?.listUsedApps() ?? [])
@@ -2600,8 +2597,7 @@ function createNotch(): void {
         appName,
         appIcon
       })
-      sendToMain(IPC.historyChanged)
-      sidebarWindow?.send(IPC.historyChanged)
+      broadcastHistoryAndInsights()
     },
     onError: (err) => {
       console.error('[dictation] error:', err)
@@ -2622,7 +2618,7 @@ function createNotch(): void {
     polishLlm: transcriptPolisher,
     getDictationSettings: () => settings.dictation,
     mediaDuck,
-    restingEnabled: false,
+    restingEnabled: Boolean(settings.onboardingCompleted),
     getActionToggles: () => currentNativeActionToggles(),
     getTargetEditable: () => latestTargetEditable,
     onClearStagedPrompt: () => {
