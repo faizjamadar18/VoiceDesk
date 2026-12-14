@@ -206,6 +206,7 @@ const api: KestrelApi = {
   deleteHistory: (id) => ipcRenderer.invoke(IPC.historyDelete, id) as Promise<HistoryRecord[]>,
   onHistoryChanged: (callback) => subscribeEvent(IPC.historyChanged, callback),
   getInsights: () => ipcRenderer.invoke(IPC.insightsGet) as Promise<InsightsPayload>,
+  onInsightsChanged: (callback) => subscribeEvent(IPC.insightsChanged, callback),
   deleteAccount: () => ipcRenderer.invoke(IPC.accountDelete) as Promise<DeleteAccountResult>,
   restoreHistoryInNotch: (payload) => ipcRenderer.send(IPC.sidebarRestoreHistory, payload),
   sidebarRestoreHistory: (prompt: string, reply: string) =>
