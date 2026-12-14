@@ -1428,28 +1428,29 @@ export function VoiceOsPrompt({
   if (isEditing) {
     return (
       <div
-        className="agent-notch-card-present"
+        className="agent-notch-card-present agent-notch-prompt-pill"
+        data-agent-notch-skip-focus="true"
         style={{
           position: "relative",
           background: "rgba(255, 255, 255, 0.09)",
           borderRadius: "24px",
-          padding: "16px 16px",
+          padding: 0,
           fontSize: 15,
-          lineHeight: "22px",
+          lineHeight: `${COMPOSER_LINE_HEIGHT_PX}px`,
           color: "rgba(255, 255, 255, 0.9)",
           boxSizing: "border-box",
           width: "100%",
-          display: "flex",
-          alignItems: "center",
           cursor: "text",
           transition: "background 140ms ease"
         }}
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
         <textarea
           ref={textareaRef}
           className="agent-notch-composer-input"
           rows={1}
+          aria-label="Edit your message"
           value={draft}
           placeholder="Ask anything…"
           onChange={(e) => setDraft(e.target.value)}
