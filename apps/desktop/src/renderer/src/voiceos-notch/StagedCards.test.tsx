@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NotchStagedDraft, NotchStagedPrompt } from '../../../shared/types'
 import {
+  VoiceOsBottomComposer,
   VoiceOsMarkdown,
   VoiceOsPrompt,
   moveMarkersToSentenceEnds,
@@ -409,6 +410,140 @@ describe('VoiceOS 0.1.45 transcript shot markers & prompt markdown', () => {
     expect(reveal).not.toBeNull()
     expect(textOf(reveal!)).toBe('Plain prompt text')
     expect(findNode(container, (n) => tagOf(n) === 'p')).toBeNull()
+  })
+
+  it('VoiceOsPrompt clamps >2 line overflow, toggles expansion on click, enters edit from pencil, and clamps inline editor height 54-94px', async () => {
+    const onStartEdit = vi.fn()
+    const onCancelEdit = vi.fn()
+    const onSubmitEdit = vi.fn()
+
+    await act(async () => {
+      root.render(
+        createElement(VoiceOsPrompt, {
+          text: 'Line 1\nLine 2\nLine 3',
+          onStartEdit,
+          onCancelEdit,
+          onSubmitEdit
+        })
+      )
+    })
+
+    const outerCard = findNode(container, (n) => typeof getProps(n)?.onClick === 'function' && hasClass(n, 'agent-notch-card-present'))!
+    expect(getAttr(outerCard, 'aria-expanded')).toBe('false')
+    const collapsedInner = findNode(container, (n) => hasClass(n, 'agent-notch-transcript-collapsed'))
+    expect(collapsedInner).not.toBeNull()
+    expect((getProps(collapsedInner!)?.style as Record<string, unknown>).maxHeight).toBe(62)
+
+    // Clicking overflowing card expands it instead of editing
+    await act(async () => {
+      ;(getProps(outerCard)?.onClick as (() => void) | undefined)?.()
+    })
+    expect(onStartEdit).not.toHaveBeenCalled()
+    expect(getAttr(outerCard, 'aria-expanded')).toBe('true')
+    expect(findNode(container, (n) => hasClass(n, 'agent-notch-transcript-collapsed'))).toBeNull()
+
+    // Clicking pencil button enters edit mode
+    const pencilBtn = findNode(container, (n) => getAttr(n, 'aria-label') === 'Edit message')!
+    const pencilStyle = getProps(pencilBtn)?.style as Record<string, unknown>
+    expect(pencilStyle.top).toBe(16)
+    expect(pencilStyle.right).toBe(10)
+    expect(pencilStyle.background).toBe('rgba(28, 28, 32, 0.92)')
+    await act(async () => {
+      ;(getProps(pencilBtn)?.onClick as ((e: { stopPropagation: () => void }) => void) | undefined)?.({
+        stopPropagation: () => {}
+      })
+    })
+    expect(onStartEdit).toHaveBeenCalledTimes(1)
+
+    // Inline edit mode: outer padding 0, transparent textarea with padding 16px 16px, boxHeightPx 54..94
+    await act(async () => {
+      root.render(
+        createElement(VoiceOsPrompt, {
+          text: 'Line 1\nLine 2\nLine 3\nLine 4',
+          isEditing: true,
+          onStartEdit,
+          onCancelEdit,
+          onSubmitEdit
+        })
+      )
+    })
+    const editOuter = findNode(container, (n) => hasClass(n, 'agent-notch-card-present'))!
+    expect((getProps(editOuter)?.style as Record<string, unknown>).padding).toBe(0)
+    const editTextarea = findNode(container, (n) => hasClass(n, 'agent-notch-composer-input'))!
+    const editTaStyle = getProps(editTextarea)?.style as Record<string, unknown>
+    expect(editTaStyle.background).toBe('transparent')
+    expect(editTaStyle.padding).toBe('16px 16px')
+    expect(Number(editTaStyle.height)).toBeGreaterThanOrEqual(54)
+    expect(Number(editTaStyle.height)).toBeLessThanOrEqual(94)
+
+    await act(async () => {
+      ;(getProps(editTextarea)?.onKeyDown as ((e: Record<string, unknown>) => void) | undefined)?.({
+        key: 'Escape',
+        preventDefault: () => {},
+        stopPropagation: () => {}
+      })
+    })
+    expect(onCancelEdit).toHaveBeenCalledTimes(1)
+  })
+
+  it('VoiceOsBottomComposer formats keycaps, hides overlay when draft has text, submits on Enter, and cancels on Escape', async () => {
+    const onDraftChange = vi.fn()
+    const onSubmit = vi.fn()
+    const onCancelFocus = vi.fn()
+
+    await act(async () => {
+      root.render(
+        createElement(VoiceOsBottomComposer, {
+          keys: ['Ctrl', 'Space'],
+          draft: '',
+          isRestoring: true,
+          onDraftChange,
+          onSubmit,
+          onCancelFocus
+        })
+      )
+    })
+
+    const wrapper = findNode(container, (n) => hasClass(n, 'agent-notch-composer'))!
+    expect(hasClass(wrapper, 'is-restoring')).toBe(true)
+    const keycaps = collectNodes(container, (n) => hasClass(n, 'agent-notch-keycap'))
+    expect(keycaps.map((k) => textOf(k))).toEqual(['control', 'space'])
+    expect(textOf(wrapper)).toContain('Type or hold')
+    expect(textOf(wrapper)).toContain('to speak')
+
+    // With non-empty draft, overlay disappears and textarea grows up to 3 lines (38/60/82)
+    await act(async () => {
+      root.render(
+        createElement(VoiceOsBottomComposer, {
+          keys: ['Ctrl', 'Space'],
+          draft: 'line 1\nline 2',
+          onDraftChange,
+          onSubmit,
+          onCancelFocus
+        })
+      )
+    })
+    expect(collectNodes(container, (n) => hasClass(n, 'agent-notch-keycap'))).toHaveLength(0)
+
+    const textarea = findNode(container, (n) => hasClass(n, 'agent-notch-composer-input'))!
+    await act(async () => {
+      ;(getProps(textarea)?.onKeyDown as ((e: Record<string, unknown>) => void) | undefined)?.({
+        key: 'Enter',
+        shiftKey: false,
+        preventDefault: () => {}
+      })
+    })
+    expect(onSubmit).toHaveBeenCalledWith('line 1\nline 2')
+
+    await act(async () => {
+      ;(getProps(textarea)?.onKeyDown as ((e: Record<string, unknown>) => void) | undefined)?.({
+        key: 'Escape',
+        preventDefault: () => {},
+        stopPropagation: () => {},
+        currentTarget: textarea
+      })
+    })
+    expect(onCancelFocus).toHaveBeenCalledTimes(1)
   })
 
   it('VoiceOsMarkdown variant="prompt" avoids conflicting inline styles, renders inline shot refs in p/li/h1-h3, and supports task checkboxes', async () => {
