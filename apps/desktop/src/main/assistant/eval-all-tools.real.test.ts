@@ -435,7 +435,9 @@ describe.skipIf(KEY === '')('real two-call evaluation: all remaining tools', () 
             onStage: (stage) => stages.push(stage)
           })
           outcome = directive as unknown as Record<string, unknown>
+          recording.finish(directive)
         } catch (error) {
+          recording.fail(error)
           outcome = {
             kind: 'threw',
             message:
@@ -468,6 +470,7 @@ describe.skipIf(KEY === '')('real two-call evaluation: all remaining tools', () 
         if (ok) passed += 1
 
         const row = {
+          recording: recording.file,
           id: scenario.id,
           text: scenario.text,
           expectedCategory: scenario.category,
