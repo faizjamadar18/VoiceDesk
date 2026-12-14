@@ -556,6 +556,10 @@ export class OverlayScreenService implements ScreenService {
     return run
   }
 
+  hasDrawing(): boolean {
+    return this.tracker.marked || this.gestureShots.length > 0 || this.inFlightGesture !== null
+  }
+
   async finish(): Promise<ScreenTurn> {
     if (this.pendingFinish) return this.pendingFinish
 
@@ -846,7 +850,7 @@ export class OverlayScreenService implements ScreenService {
           await this.sleep(this.shieldSettleMs)
         }
         bytes = await withTimeout(
-          this.options.captureDisplay(display),
+          this.options.captureDisplay(display, 'drawing'),
           this.captureTimeoutMs,
           'Screen capture timed out. Try again.'
         )
@@ -874,7 +878,7 @@ export class OverlayScreenService implements ScreenService {
     try {
       await this.sleep(this.overlaySettleMs)
       return await withTimeout(
-        this.options.captureDisplay(display),
+        this.options.captureDisplay(display, 'drawing'),
         this.captureTimeoutMs,
         'Screen capture timed out. Try again.'
       )
@@ -941,7 +945,7 @@ export class OverlayScreenService implements ScreenService {
       await this.sleep(this.overlaySettleMs)
 
       const clean = await withTimeout(
-        this.options.captureDisplay(active.display),
+        this.options.captureDisplay(active.display, 'drawing'),
         this.captureTimeoutMs,
         'Screen capture timed out. Try again.'
       )
