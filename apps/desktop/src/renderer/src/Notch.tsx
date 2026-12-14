@@ -2188,25 +2188,33 @@ export default function Notch(): JSX.Element {
       )}
 
       {showCards && notionCard && (
-        <NotionConfirmationCard
-          card={notionCard}
-          busy={pendingDecision?.busy}
-          onConfirm={(data) => decide('confirm', data)}
-          onDiscard={() => decide('cancel')}
-        />
+        <ConfirmationCardFrame maxHeight={confirmationMaxHeight}>
+          <NotionConfirmationCard
+            card={notionCard}
+            busy={pendingDecision?.busy}
+            onConfirm={(data) => decide('confirm', data)}
+            onDiscard={() => decide('cancel')}
+          />
+        </ConfirmationCardFrame>
       )}
 
       {showCards && slackCard && (
-        <SlackConfirmationCard
-          card={slackCard}
-          busy={pendingDecision?.busy}
-          onConfirm={(data) => decide('confirm', data)}
-          onDiscard={() => decide('cancel')}
-        />
+        <ConfirmationCardFrame maxHeight={confirmationMaxHeight}>
+          <SlackConfirmationCard
+            card={slackCard}
+            busy={pendingDecision?.busy}
+            onConfirm={(data) => decide('confirm', data)}
+            onDiscard={() => decide('cancel')}
+          />
+        </ConfirmationCardFrame>
       )}
 
       {showCards && !hasActiveStagedCard && results !== null && (
-        <div className="kestrel-file-results">
+        <div
+          className="kestrel-file-results"
+          data-agent-notch-skip-focus="true"
+          style={{ maxHeight: answerMaxHeight, overflowY: 'auto', overflowX: 'hidden' }}
+        >
           <span className="kestrel-file-results-label">
             {resultsLabel ?? `Files · ${results.length} items`}
           </span>
@@ -2236,7 +2244,7 @@ export default function Notch(): JSX.Element {
       )}
 
       {showCards && source === 'decision' && pendingDecision !== null && (
-        <div className="kestrel-decision">
+        <div className="kestrel-decision" data-agent-notch-skip-focus="true">
           <p className="kestrel-decision-target">
             {pendingDecision.target || 'Action requires approval'}
           </p>
@@ -2270,11 +2278,29 @@ export default function Notch(): JSX.Element {
       {hasExpandedContent && contextPlacement === 'before-composer' && (
         <NotchContextStack
           items={selectedTextItems}
+          maxHeight={answerMaxHeight}
           onRemove={handleRemoveSelectedText}
         />
       )}
 
-      {showBottomHint && <VoiceOsBottomHint keys={hotkeyKeys} />}
+      {showBottomComposer && (
+        <VoiceOsBottomComposer
+          keys={hotkeyKeys}
+          draft={typedDraft}
+          isRestoring={isRestoringComposer}
+          autoFocusTrigger={composerFocusSeq}
+          textareaRef={bottomComposerTextareaRef}
+          onDraftChange={(value) => {
+            setTypedDraft(value)
+            if (composerIntent !== 'focus') {
+              handleFocusBottomComposer()
+            }
+          }}
+          onSubmit={handleSubmitText}
+          onFocusComposer={handleFocusBottomComposer}
+          onCancelFocus={handleCancelBottomFocus}
+        />
+      )}
     </VoiceOsNotch>
   )
 }
