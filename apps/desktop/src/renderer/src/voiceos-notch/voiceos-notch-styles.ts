@@ -923,9 +923,6 @@ export function getVoiceOsNotchStyleSheet(transitionMs: number, easing: string):
           }
         }
         .agent-notch-composer {
-          display: flex;
-          align-items: center;
-          gap: 5px;
           box-sizing: border-box;
           transform-origin: top center;
           /* Enter on the SAME clock as the surface height growth
@@ -956,9 +953,10 @@ export function getVoiceOsNotchStyleSheet(transitionMs: number, easing: string):
             transform: none;
           }
         }
-        /* Squircle the input box corners (continuous curvature) to match the
-           rest of the OS-native surfaces instead of a plain circular radius. */
-        .agent-notch-composer-input {
+        /* Squircle the input box and prompt pill corners (continuous curvature) to match
+           the rest of the OS-native surfaces instead of a plain circular radius. */
+        .agent-notch-composer-input,
+        .agent-notch-prompt-pill {
           -electron-corner-smoothing: system-ui;
         }
         /* Match the side-notch search field: crisp typesetting without a
@@ -972,7 +970,7 @@ export function getVoiceOsNotchStyleSheet(transitionMs: number, easing: string):
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          border-radius: 8px;
+          border-radius: 0.5rem;
           background: rgba(255, 255, 255, 0.12);
           border: 1px solid rgba(255, 255, 255, 0.08);
           padding: 2px 6px;
