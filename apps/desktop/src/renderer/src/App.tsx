@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { JSX, MouseEvent } from 'react'
 import voiceDeskLogo from '../../../../../assets/logo.svg'
 import lensOverlay from './voiceos-notch/assets/lens.png'
 import { AgentThinkingOrb } from './voiceos-notch/orb'
 import {
-  DEFAULT_AGENT_VOICE_ID,
   getAgentVoiceCustomIcon,
   getAgentVoiceOptionById
 } from './voiceos-notch/voices'
 import { HistoryPage } from './features/history/HistoryPage'
-import type { HistoryRecord, KestrelSettings } from '../../shared/types'
+import {
+  DEFAULT_DICTATION_HOTKEY,
+  DEFAULT_HOTKEY,
+  type HistoryRecord,
+  type KestrelSettings
+} from '../../shared/types'
 import { DictationPage } from './features/dictation/DictationPage'
 import { AgentPage } from './features/agent/AgentPage'
 import { AppsPage } from './features/apps/AppsPage'
@@ -19,7 +23,9 @@ import { ProfileDrawer } from './features/profile/ProfileDrawer'
 import { SettingsModal } from './features/profile/SettingsModal'
 import { HelpCenterModal } from './features/profile/HelpCenterModal'
 import { ChevronUpIcon } from './features/profile/icons'
+import { KeyboardKey } from './features/profile/KeyTile'
 import { getAvailableMicrophones, verifyStoredMicrophone } from './features/profile/microphone'
+import { acceleratorToDisplayKeys, resolvePrimaryShortcut } from './features/profile/shortcut-keys'
 import type { SettingsTabId } from './features/profile/types'
 import type { TabId } from './components/Sidebar'
 import {
@@ -72,6 +78,20 @@ function getGreeting(hour: number): string {
   if (hour < 12) return 'Good morning'
   if (hour < 18) return 'Good afternoon'
   return 'Good evening'
+}
+
+function readInitialSettingsSync(): Partial<KestrelSettings> | null {
+  try {
+    return typeof window !== 'undefined' ? (window.kestrel?.getSettingsSync?.() ?? null) : null
+  } catch {
+    return null
+  }
+}
+
+function extractProfileFirstName(settings: Partial<KestrelSettings> | null | undefined): string {
+  return typeof settings?.agentMemory?.firstName === 'string'
+    ? settings.agentMemory.firstName.trim()
+    : ''
 }
 
 function trackShine(event: MouseEvent<HTMLElement>): void {
