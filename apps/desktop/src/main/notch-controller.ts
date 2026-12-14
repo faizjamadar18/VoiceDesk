@@ -957,6 +957,7 @@ export class NotchController {
     const trimmed = text.trim()
     if (!trimmed) return
 
+    const panelReply = this.visiblePanelReply()
     this.submissionGeneration += 1
     const generation = this.submissionGeneration
     const targetEditable = this.resolveTurnTargetEditable(null)
@@ -1016,6 +1017,7 @@ export class NotchController {
 
     try {
       const actOptions: ActOptions = {
+        ...(panelReply && !this.selectedText.length ? { panelReply } : {}),
         selectedText: this.selectedText[0] ?? null,
         ...(targetEditable !== undefined ? { targetEditable } : {})
       }
@@ -1024,7 +1026,7 @@ export class NotchController {
       await this.handleActionResponse(ctx, response)
     } catch (error) {
       if (!ctx.isCurrent()) return
-      await ctx.fail(`That didn't work: ${errorMessage(error)}`)
+      await ctx.fail(toFriendlyError(errorMessage(error)))
     } finally {
       if (generation === this.submissionGeneration) {
         this.acting = false
@@ -1044,6 +1046,7 @@ export class NotchController {
     this.showPresenter()
     this.lastTranscript = prompt
     this.emit('result', prompt, reply, 'ok', { spoken: null })
+    this.showingAnswer = true
   }
 
   cancel(options?: { skipSound?: boolean; preserveSelectedText?: boolean }): void {
@@ -1128,10 +1131,11 @@ export class NotchController {
     edits?: Record<string, unknown>
   ): Promise<void> {
     const decision = this.decision
-    if (!decision) return
+    if (!decision || decision.busy) return
     if (decision.kind === 'confirm' && action === 'undo') return
     if (decision.kind === 'undo' && action !== 'undo') return
 
+    decision.busy = true
     this.clearHideTimer()
     this.emit('result', this.lastTranscript || null, decision.message, 'pending', {
       decision: this.decisionPayload(decision, true)
