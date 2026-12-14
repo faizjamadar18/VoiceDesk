@@ -226,11 +226,6 @@ export function polishTranscript(raw: string, options?: PolishOptions): string {
     return applyShortcutsAndReplacements(text, options.shortcuts, options.replacements)
   }
 
-  // Filler word removal
-  if (options.style === 'polished') {
-    text = removeFillerWords(text)
-  }
-
   // Resolve structure
   const baseStructure = options.contextType
     ? DEFAULT_STRUCTURES[options.contextType]
@@ -248,14 +243,23 @@ export function polishTranscript(raw: string, options?: PolishOptions): string {
     exclamation: options.structure?.exclamation ?? baseStructure.exclamation
   }
 
+  const candidate = email ? EMAIL_CLOSING.exec(text) : null
+  // In running prose a comma may introduce a clause rather than a signature.
+  const closing = candidate && (
+    /,\s*\n/.test(candidate[0]) || candidate[2].split(' ').every(word => /^\p{Lu}/u.test(word))
+  ) ? candidate : null
+  if (closing) text = text.slice(0, closing.index).trimEnd()
   text = applyGreetingAndStructure(
     text,
     structure.greeting,
     structure.sentenceEndings,
-    structure.exclamation
+    structure.exclamation,
+    email,
+    options.contextType
   )
 
   text = applyCapitalization(text, structure.capitalization)
+  if (closing) text += '\n\n' + closing[1] + '\n' + closing[2]
 
   // Taught spellings win over the structure, and autofill stays verbatim.
   text = applyDictionary(text, options.dictionary)
