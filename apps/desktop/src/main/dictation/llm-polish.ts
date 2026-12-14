@@ -252,7 +252,8 @@ function stripSurroundingQuotes(text: string): string {
  */
 export function sanitizePolishOutput(
   raw: string | null | undefined,
-  original: string
+  original: string,
+  contextType?: WritingContextType
 ): string | null {
   if (typeof raw !== 'string') return null
 
@@ -275,7 +276,21 @@ export function sanitizePolishOutput(
   const ratio = wordCount(text) / originalWords
   if (ratio < 0.35 || ratio > 2.5) return null
 
-  const collapsed = text.replace(/\s+/g, ' ').trim()
+  const collapsed = contextType === 'email'
+    ? text
+        .replace(/\r\n?/g, '\n')
+        .replace(/[^\S\n]+/g, ' ')
+        .replace(/ *\n */g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+    : text.replace(/\s+/g, ' ').trim()
+  if (
+    (contextType === 'email' || contextType === 'personal_chat' || contextType === 'work_chat') &&
+    original.trimEnd().endsWith('?') &&
+    /[\p{L}\p{N}.]$/u.test(collapsed)
+  ) {
+    return collapsed.replace(/\.?$/, '?')
+  }
   return collapsed || null
 }
 
@@ -410,7 +425,9 @@ export class GroqTranscriptPolisher implements TranscriptPolisher {
           },
           this.fetchImpl
         )
-        return sanitizePolishOutput(content, request.text) ?? request.text
+        return (
+          sanitizePolishOutput(content, request.text, request.contextType) ?? request.text
+        )
       } catch {
         return request.text
       }
@@ -445,7 +462,9 @@ export class GroqTranscriptPolisher implements TranscriptPolisher {
       } | null
       const content = payload?.choices?.[0]?.message?.content ?? null
 
-      return sanitizePolishOutput(content, request.text) ?? request.text
+      return (
+        sanitizePolishOutput(content, request.text, request.contextType) ?? request.text
+      )
     } catch {
       return request.text
     } finally {
