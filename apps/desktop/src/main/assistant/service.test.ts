@@ -235,6 +235,7 @@ function makeFakeIntegration(initialTools: Tool[] = []) {
   }
 
   const fake = {
+    connectionFailure: () => null,
     get tools(): Tool[] {
       return [...state.tools]
     },
@@ -381,6 +382,81 @@ describe('AssistantService integrations', () => {
         'googlecalendar_list_events'
       ])
     )
+  })
+})
+
+describe('AssistantService intent recovery', () => {
+  it('keeps a confirmed permission denial distinct from uncertain delivery', async () => {
+    const registry = new ToolRegistry()
+    const send = makeWriteTool('send_message', () => ({ arguments: {} }))
+    const message = "You don't have permission to perform this action."
+    send.run = () => ({ status: 'error', action: 'send_message', message })
+    registry.register(send)
+    const choose = vi.fn(async () => ({ calls: [], content: 'Check whether it was sent.' }))
+    const service = new AssistantService({ registry, planner: plannerFor('send_message'), client: { choose } })
+
+    const pending = await service.act('Send Sam a message')
+    const result = await service.confirm(pending.planId!, true)
+
+    expect(result).toMatchObject({ status: 'error', message, spokenResponse: message })
+    expect(choose).not.toHaveBeenCalled()
+  })
+
+  it('blocks the same failed read after argument preparation but allows a corrected target', async () => {
+    const registry = new ToolRegistry()
+    const lookup = makeTool('lookup')
+    lookup.spec.parameters = { type: 'object', properties: { target: { type: 'string' } } }
+    lookup.prepare = ({ target }) => ({ arguments: { target: String(target).trim() } })
+    const run = vi.fn<Tool['run']>(({ target }) => ({
+      status: target === 'Sam' ? 'error' : 'ok', action: 'lookup', message: String(target)
+    }))
+    lookup.run = run
+    registry.register(lookup)
+    const choose = vi.fn<LlmClient['choose']>()
+      .mockResolvedValueOnce({ calls: [{ name: 'lookup', arguments: { target: ' Sam ' } }], content: null })
+      .mockResolvedValueOnce({ calls: [], content: 'Which Sam?' })
+      .mockResolvedValueOnce({ calls: [{ name: 'lookup', arguments: { target: 'Sam Lee' } }], content: null })
+    const service = new AssistantService({
+      registry,
+      planner: { plan: async () => ({ kind: 'tool', call: { name: 'lookup', arguments: { target: 'Sam' } } }) },
+      client: { choose }
+    })
+
+    expect((await service.act('find Sam')).message).toBe('Which Sam?')
+    expect(run).toHaveBeenCalledTimes(1)
+    expect((await service.act('find Sam Lee')).message).toBe('Sam Lee')
+    expect(run).toHaveBeenCalledTimes(3)
+  })
+
+  it('asks for clarification after an uncertain write without sending it twice', async () => {
+    const registry = new ToolRegistry()
+    const send = makeWriteTool('send_message', () => ({ arguments: { to: 'Sam' } }))
+    const run = vi.fn(() => { throw new Error('connection closed') })
+    send.run = run
+    registry.register(send)
+    const choose = vi.fn<LlmClient['choose']>()
+      .mockResolvedValueOnce({
+        calls: [{ name: 'send_message', arguments: { to: 'Samuel' } }],
+        content: null
+      })
+      .mockResolvedValueOnce({ calls: [], content: 'Can you check whether Sam received it?' })
+    const service = new AssistantService({
+      registry, planner: plannerFor('send_message'), client: { choose }
+    })
+
+    const pending = await service.act('send this to Sam')
+    const [result, duplicate] = await Promise.all([
+      service.confirm(pending.planId!, true),
+      service.confirm(pending.planId!, true)
+    ])
+
+    expect(duplicate).toEqual(result)
+    expect(result.status).toBe('error')
+    expect(result.message).toBe('Can you check whether Sam received it?')
+    expect(choose.mock.calls[0]?.[0]).toContain('unknown')
+    expect(choose.mock.calls[1]?.[0]).toContain('replay is blocked')
+    await service.confirm(pending.planId!, true)
+    expect(run).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -534,6 +610,32 @@ describe('AssistantService history', () => {
     expect(history.entries()).toHaveLength(1)
     expect(history.entries()[0]?.prompt).toBe('what time is it')
     expect(history.entries()[0]?.reply).toBe('It is noon.')
+  })
+
+  it.each([
+    '⟦VOICE⟧ Short answer.\nLIVE_RESPONSE: Written details.',
+    'SPOKEN RESPONSE: Short answer.\nWritten details.',
+    'Written details.\n⟦VOICE⟧ Short answer.'
+  ])('separates spoken and written answers for %s', async (raw) => {
+    const history = new FakeHistory()
+    const service = serviceWith({ plan: async () => ({ kind: 'answer', message: raw }) }, history)
+    const response = await service.act('explain this')
+    expect(response).toMatchObject({ message: 'Written details.', spokenResponse: 'Short answer.' })
+    expect(history.entries()[0]?.reply).toBe('Written details.')
+  })
+
+  it('uses the literal path for speech when asked to read it word for word', async () => {
+    const service = serviceWith({
+      plan: async () => ({
+        kind: 'answer',
+        message: '⟦VOICE⟧ src slash main slash index dot ts\nLIVE_RESPONSE: src/main/index.ts'
+      })
+    }, new FakeHistory())
+    const response = await service.act('Read this path word for word: src/main/index.ts')
+    expect(response).toMatchObject({
+      message: 'src/main/index.ts',
+      spokenResponse: 'src/main/index.ts'
+    })
   })
 
   it('records a plain answer with a null tool', async () => {
