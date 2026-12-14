@@ -1073,6 +1073,7 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
         action,
         message: message2,
         spokenResponse: truncate(message2, SPOKEN_LIMIT),
+        resultDetails: resolved.target.label + threadNote,
         target: sent.channel ?? resolved.target.id,
         results: [{ channel: sent.channel, ts: sent.ts }],
         contactEvidence: slackContactEvidence(resolved.target)
@@ -1231,6 +1232,7 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
         action,
         message: message2,
         spokenResponse: truncate(message2, SPOKEN_LIMIT),
+        resultDetails: `${resolved.target.label} · ${when}`,
         target: resolved.target.id,
         contactEvidence: slackContactEvidence(resolved.target)
       }
@@ -1516,6 +1518,7 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
       const when = describeWhen(moment.date, zone())
       const message = `Set a Slack reminder for ${when}.`
       return {
+        resultDetails: when,
         status: 'ok',
         action,
         message,
