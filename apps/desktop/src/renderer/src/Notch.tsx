@@ -1619,7 +1619,13 @@ export default function Notch(): JSX.Element {
       if (composerIntentRef.current === 'edit' || isEditingTopTextRef.current) {
         event.preventDefault()
         event.stopPropagation()
-        cancelEditRef.current?.()
+        cancelTopEditRef.current?.()
+        return
+      }
+      if (composerIntentRef.current === 'focus') {
+        event.preventDefault()
+        event.stopPropagation()
+        cancelBottomFocusRef.current?.()
         return
       }
       if (stagedKeyboardFocusRef.current) {
@@ -1677,6 +1683,13 @@ export default function Notch(): JSX.Element {
       contextRef.current = null
       if (context) void context.close().catch(() => undefined)
     }
+  }, [])
+
+  useEffect(() => {
+    const updateAvailHeight = (): void => setAvailHeight(readScreenAvailHeight())
+    updateAvailHeight()
+    window.addEventListener('resize', updateAvailHeight)
+    return () => window.removeEventListener('resize', updateAvailHeight)
   }, [])
 
   const startDismissAnimation = (): void => {
@@ -1743,17 +1756,26 @@ export default function Notch(): JSX.Element {
     stopLocalMediaRef.current?.()
     window.kestrel?.startNotchTyping()
     window.kestrel?.setNotchFocusable(true)
+    setIsRestoringComposer(false)
     setTypedDraft(transcript)
-    setIsEditingText(true)
+    setComposerIntent('edit')
   }
 
   const handleStartTypingFromIdle = (): void => {
     stopLocalMediaRef.current?.()
     window.kestrel?.startNotchTyping()
     window.kestrel?.setNotchFocusable(true)
+    setIsRestoringComposer(false)
     setTranscript('')
     setTypedDraft('')
-    setIsEditingText(true)
+    setComposerIntent('focus')
+    setComposerFocusSeq((seq) => seq + 1)
+  }
+
+  const handleFocusBottomComposer = (): void => {
+    window.kestrel?.setNotchFocusable(true)
+    setIsRestoringComposer(false)
+    setComposerIntent('focus')
   }
 
   const handleSubmitText = (newText: string): void => {
