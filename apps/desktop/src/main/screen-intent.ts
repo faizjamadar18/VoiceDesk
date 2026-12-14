@@ -17,6 +17,8 @@ const SCREEN_QUESTION_PATTERNS: RegExp[] = [
   new RegExp(`^what does (?:this|that) (?:${SCREEN_NOUN}) (?:say|mean|show|do)$`),
   /^what(?:'s| is) (?:happening|going on) here$/,
   /^what happened here$/,
+  /^summari[sz]e (?:this|that) page$/,
+  /^what should i reply here$/,
   new RegExp(`^what(?:'s| is) (?:in|inside) (?:this|that|the) (?:${SCREEN_NOUN})$`),
 
   // Explicit requests to inspect the screen. Keeping these anchored prevents
