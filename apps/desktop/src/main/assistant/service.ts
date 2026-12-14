@@ -953,6 +953,17 @@ export class AssistantService {
       throw new AssistantHttpError(404, 'Unknown tool for plan.')
     }
 
+    // Approval applies only to the Composio session that produced the preview.
+    if (
+      record.state !== 'done' &&
+      this.integrationToolNames.includes(record.tool) &&
+      this.pendingTurnMeta.get(planId)?.integrationSession !== this.integrations?.status().sessionId
+    ) {
+      this.pendingTurnMeta.delete(planId)
+      this.pending.cancel(planId)
+      throw new AssistantHttpError(404, 'Unknown or expired plan.')
+    }
+
     let executedNow = false
     let appliedArgs = record.arguments
     if (record.state !== 'done') {
@@ -962,8 +973,12 @@ export class AssistantService {
         tool.applyEdits && edits !== undefined
           ? tool.applyEdits(record.arguments, edits)
           : record.arguments
-      const outcome = await runTool(this.registry, record.tool, appliedArgs, context)
-      this.pending.markDone(planId, outcome)
+      const meta = this.pendingTurnMeta.get(planId)
+      const unchanged = isDeepStrictEqual(appliedArgs, record.arguments)
+      const outcome = await this.executeIntent(tool, appliedArgs, context, meta?.transcript ?? '')
+      this.pending.markDone(planId, unchanged
+        ? renderToolReply(tool.spec, outcome, meta?.reply)
+        : outcome)
     }
 
     const stored = this.pending.get(planId)
@@ -975,9 +990,7 @@ export class AssistantService {
       status: outcome.status as ActionResponse['status'],
       action: tool.spec.actionLabel || tool.spec.name,
       message: outcome.message,
-      // The confirmation is the last thing the user hears after approving, so
-      // speak it rather than leaving the approval line as the final word.
-      spokenResponse: outcome.spokenResponse || outcome.message,
+      spokenResponse: outcome.spokenResponse === null ? null : outcome.spokenResponse || outcome.message,
       dryRun: false,
       canUndo: outcome.status === 'ok' && Boolean(tool.spec.undo),
       target: outcome.target ?? null
@@ -995,7 +1008,7 @@ export class AssistantService {
         this.emitAgentTurnCompleted({
           sessionId: `confirm:${planId}`,
           transcript: meta.transcript.trim(),
-          responseText: (response.spokenResponse || response.message || '').trim(),
+          responseText: (response.message || response.spokenResponse || '').trim(),
           ...(contactEvidence.length > 0 ? { contactEvidence } : {})
         })
       }
@@ -1105,7 +1118,7 @@ export class AssistantService {
       throw new AssistantHttpError(502, 'Vision provider returned an empty answer.')
     }
 
-    const cleaned = answer.trim()
+    const { message: cleaned, spokenResponse } = splitAgentReply(answer, input.question)
     const appContext = this.options.getActiveAppContext?.()
     const appName = appContext?.appName || 'VoiceDesk'
     const appIcon = appContext?.appIcon ?? null
@@ -1130,6 +1143,7 @@ export class AssistantService {
     const latencyMs = Math.max(0, Math.floor(performance.now() - started))
     return {
       answer: cleaned,
+      spokenResponse,
       model: useDynamicVision ? visionModel(resolvedVision) : visionModel(this.options.visionClient),
       latencyMs
     }
