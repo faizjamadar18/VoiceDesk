@@ -1466,7 +1466,7 @@ describe('NotchController screen questions', () => {
   ])('captures and asks for an unmarked local screen question without calling /act: %s', async (question) => {
     const screen = new FakeScreenService()
     const context = setup({ screen })
-    context.transcriber.finalText = 'what is this?'
+    context.transcriber.finalText = question
 
     await completeTurn(context)
 
@@ -1474,7 +1474,7 @@ describe('NotchController screen questions', () => {
     expect(screen.captures).toBe(1)
     expect(context.actionClient.screenInputs).toEqual([
       {
-        question: 'what is this?',
+        question,
         imageBase64: SCREEN_FRAME.imageBase64,
         marked: false
       }
@@ -1492,6 +1492,124 @@ describe('NotchController screen questions', () => {
     expect(context.actionClient.screenInputs).toEqual([])
     expect(screen.captures).toBe(0)
     expect(context.presenter.payloads.at(-1)?.message).toBe('Opening Notepad.')
+  })
+
+  it('retains the marked frame when the planner requests vision after a gesture', async () => {
+    const screen = new FakeScreenService()
+    screen.turn = {
+      marked: true,
+      frame: SCREEN_FRAME,
+      error: null,
+      gestureShots: [{
+        badge: 1,
+        appName: 'VS Code',
+        windowTitle: 'App.tsx',
+        data: new Uint8Array([0xff, 0xd8, 0xff, 1]),
+        thumbDataUrl: 'data:image/jpeg;base64,thumb1',
+        voicedMsAtCapture: 500,
+        capturedAtMs: 1500
+      }],
+      speech: { startedAtMs: 1000, endedAtMs: 2000, totalVoicedMs: 1000 }
+    }
+    const context = setup({ screen })
+    context.transcriber.finalText = 'why is this happening'
+    context.actionClient.response = {
+      status: 'ok',
+      action: 'look_at_screen',
+      message: '',
+      spokenResponse: null
+    }
+    await completeTurn(context)
+    expect(screen.captures).toBe(0)
+    expect(context.actionClient.screenInputs).toEqual([{
+      question: 'why is this happening',
+      imageBase64: SCREEN_FRAME.imageBase64,
+      marked: true
+    }])
+  })
+
+  it('uses a visible panel reply for an unmarked summary without capturing a new screen', async () => {
+    const screen = new FakeScreenService()
+    const context = setup({ screen })
+    context.controller.restoreHistory('question', 'answer')
+    context.transcriber.finalText = 'summarize this'
+    await completeTurn(context)
+    expect(context.actionClient.actOptions.at(-1)?.panelReply).toBe('answer')
+    expect(screen.captures).toBe(0)
+    expect(context.actionClient.screenInputs).toHaveLength(0)
+  })
+
+  it('prioritizes selected text over a visible reply for an unmarked summary', async () => {
+    const screen = new FakeScreenService()
+    const context = setup({ screen })
+    context.controller.restoreHistory('question', 'answer')
+    context.controller.attachSelectedText('selection')
+    context.transcriber.finalText = 'summarize this'
+    await completeTurn(context)
+    const options = context.actionClient.actOptions.at(-1)
+    expect(options?.selectedText).toBe('selection')
+    expect(options?.panelReply).toBeFalsy()
+    expect(screen.captures).toBe(0)
+    expect(context.actionClient.screenInputs).toHaveLength(0)
+  })
+
+  it('sends both the marked frame and selected text to the planner for a summary', async () => {
+    const screen = new FakeScreenService()
+    screen.turn = { marked: true, frame: SCREEN_FRAME, error: null }
+    const context = setup({ screen })
+    context.controller.attachSelectedText('selection')
+    context.transcriber.finalText = 'summarize this'
+    await completeTurn(context)
+    const options = context.actionClient.actOptions.at(-1)
+    expect(options?.selectedText).toBe('selection')
+    expect(options?.images).toEqual([expect.objectContaining({ imageBase64: SCREEN_FRAME.imageBase64 })])
+    expect(context.actionClient.screenInputs).toHaveLength(0)
+  })
+
+  it('does not cancel a newer screen turn when an abandoned capture expires', async () => {
+    const screen = new FakeScreenService()
+    screen.finishGate = new Promise<void>(() => {})
+    const context = setup({ screen })
+    await completeTurn(context)
+    context.controller.cancel()
+    context.controller.start()
+    const cancels = screen.cancels
+    await vi.advanceTimersByTimeAsync(3001)
+    expect(screen.cancels).toBe(cancels)
+    context.controller.cancel()
+  })
+
+  it('uses screen again after the answer panel closes', async () => {
+    const screen = new FakeScreenService()
+    const context = setup({ screen })
+    context.controller.restoreHistory('old', 'answer')
+    context.controller.cancel()
+    context.transcriber.finalText = 'summarize this'
+    await completeTurn(context)
+    expect(screen.captures).toBe(1)
+  })
+
+  it('continues with an unrelated command when optional screen finishing stalls', async () => {
+    const screen = new FakeScreenService()
+    screen.finishGate = new Promise<void>(() => {})
+    const context = setup({ screen })
+    context.transcriber.finalText = 'open Slack'
+    await completeTurn(context)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(context.actionClient.actOptions).toHaveLength(1)
+    expect(context.actionClient.screenInputs).toHaveLength(0)
+  })
+
+  it('times out a stalled unmarked screen capture without making a vision request', async () => {
+    const screen = new FakeScreenService()
+    const capture = vi.spyOn(screen, 'capture').mockImplementation(() => new Promise(() => {}))
+    const context = setup({ screen })
+    context.transcriber.finalText = 'what is on my screen?'
+    await completeTurn(context)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(capture).toHaveBeenCalledOnce()
+    expect(context.actionClient.screenInputs).toHaveLength(0)
+    expect(context.presenter.payloads.at(-1)?.phase).toBe('error')
   })
 
   it('follows up a planner look_at_screen directive with one vision request', async () => {
@@ -1900,7 +2018,7 @@ describe('NotchController escape & cancel', () => {
       const lastPayload = context.presenter.payloads.at(-1)
       expect(lastPayload?.phase).toBe('error')
       expect(lastPayload?.transcript).toBe('check status')
-      expect(lastPayload?.message).toBe("That didn't work: Backend offline")
+      expect(lastPayload?.message).toBe('The request was interrupted. Please try again.')
     })
 
     it('submitText handles paste if response action is type', async () => {
