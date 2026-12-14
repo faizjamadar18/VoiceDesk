@@ -1948,16 +1948,50 @@ export default function Notch(): JSX.Element {
   })
 
   const presentation = deriveNotchPresentation({
-    phase: isEditingText ? 'result' : phase,
-    isSynthesizing: isEditingText ? false : isSynthesizing,
-    isSpeaking: isEditingText ? false : isSpeaking,
+    phase: isComposing && phase === 'idle' ? 'result' : phase,
+    isSynthesizing: isEditingTopPrompt ? false : isSynthesizing,
+    isSpeaking: isEditingTopPrompt ? false : isSpeaking,
     hasExpandedContent,
     isDismissing,
     handsFree
   })
   hasExpandedContentRef.current = hasExpandedContent
-  // Temporarily hide the resting notch completely so it only opens on keystrokes.
-  const shouldHideRestingSurface = presentation.mode === 'idle' && !isDismissing
+
+  const notchViewportMaxHeight = agentNotchSurfaceMaxHeight(availHeight)
+  const composerLineCountEstimate =
+    typedDraft.length === 0
+      ? 1
+      : Math.min(3, Math.max(1, typedDraft.replace(/\r\n?/g, '\n').split('\n').length))
+  const composerReservePx = showBottomComposer ? composerLineCountEstimate * 22 + 16 : 0
+  const promptLineCountEstimate = hasTranscript
+    ? Math.min(3, Math.max(1, transcript.replace(/\r\n?/g, '\n').split('\n').length))
+    : 0
+  const promptReservePx = hasTranscript
+    ? promptLineCountEstimate > 2
+      ? 94
+      : promptLineCountEstimate * 22 + 32
+    : 0
+  const footerReservePx =
+    presentation.mode === 'thinking' && activitySteps && activitySteps.length > 0 ? 44 : 0
+  const contextReservePx =
+    selectedTextItems.length > 0 ? (selectedTextItems.length > 4 ? 92 : 46) : 0
+  const answerChromeReservePx =
+    EXPANDED_SURFACE_CONTENT_TOP_INSET_PX +
+    (showBottomComposer
+      ? EXPANDED_SURFACE_CONTENT_BOTTOM_INSET_PX
+      : EXPANDED_SURFACE_CONTENT_INSET_PX) +
+    promptReservePx +
+    footerReservePx +
+    contextReservePx +
+    composerReservePx +
+    32
+  const dynamicMaxHeight = Math.max(
+    120,
+    notchViewportMaxHeight - NOTCH_TOP_BAND_HEIGHT_PX - answerChromeReservePx
+  )
+  const answerMaxHeight = Math.min(NOTCH_ANSWER_MAX_HEIGHT_PX, dynamicMaxHeight)
+  const confirmationMaxHeight = Math.min(CONFIRMATION_MAX_HEIGHT_PX, dynamicMaxHeight)
+  const shouldHideRestingSurface = !onboardingCompleted && presentation.mode === 'idle' && !isDismissing
   const hoverEligible =
     onboardingCompleted &&
     shouldEnableNotchHoverAffordance({ hideTopNotch }) &&
@@ -1998,7 +2032,7 @@ export default function Notch(): JSX.Element {
       onCancel={startDismissAnimation}
       handsFree={presentation.showHandsFreeLock}
       onCancelHandsFree={handleCancelHandsFree}
-      onActivate={!shouldHideRestingSurface && onboardingCompleted ? handleStartTypingFromIdle : undefined}
+      onActivate={onboardingCompleted ? handleStartTypingFromIdle : undefined}
       onToggleVoice={handleToggleVoice}
       remainingSeconds={remainingSeconds}
       bandAccessory={
@@ -2008,15 +2042,17 @@ export default function Notch(): JSX.Element {
       }
       onGeometryChange={setSurface}
       activitySteps={undefined}
+      hasBottomComposer={showBottomComposer}
     >
       {hasExpandedContent && contextPlacement === 'before-turn' && (
         <NotchContextStack
           items={selectedTextItems}
+          maxHeight={answerMaxHeight}
           onRemove={handleRemoveSelectedText}
         />
       )}
 
-      {(hasTranscript || isEditingText) && (
+      {hasTranscript && (
         <VoiceOsPrompt
           text={isEditingText ? typedDraft : transcript}
           isEditing={isEditingText}
