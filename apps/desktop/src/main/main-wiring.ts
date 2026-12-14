@@ -23,6 +23,7 @@ import {
   type AgentMemorySettings,
   type AppearanceTheme,
   type AsrMode,
+  type AuthState,
   type DictationSettings,
   type EffectiveTheme,
   type KestrelSettings,
@@ -87,6 +88,61 @@ export function broadcastToWindows(
       win.webContents.send(channel)
     } else {
       win.webContents.send(channel, payload)
+    }
+  }
+}
+
+/**
+ * Notify all live target windows that history and derived insights data have changed.
+ */
+export function broadcastHistoryAndInsightsChanged(
+  windows: Iterable<BroadcastWindowLike | null | undefined>
+): void {
+  const targets = Array.from(windows)
+  broadcastToWindows(targets, IPC.historyChanged)
+  broadcastToWindows(targets, IPC.insightsChanged)
+}
+
+/** Resolve the active account identifier from an auth state snapshot. */
+export function resolveAuthAccountId(state: AuthState): string | null {
+  return state.status === 'authenticated' ? state.user.id : null
+}
+
+export interface AccountScopeWiringDeps {
+  applyScope: (accountId: string | null) => void
+  sendAuthStateChanged: (state: AuthState) => void
+  broadcastHistoryAndInsights: () => void
+}
+
+/**
+ * Coordinates startup hydration and auth state transitions so account-scoped
+ * stores update and history/insights listeners are notified once per active
+ * account change (sign-in, switch, sign-out).
+ */
+export class AccountScopeCoordinator {
+  private activeAccountId: string | null = null
+  private initialized = false
+  private readonly deps: AccountScopeWiringDeps
+
+  constructor(deps: AccountScopeWiringDeps) {
+    this.deps = deps
+  }
+
+  initialize(accountId: string | null): void {
+    this.activeAccountId = accountId
+    this.initialized = true
+    this.deps.applyScope(accountId)
+  }
+
+  handleAuthStateChanged(state: AuthState): void {
+    const nextAccountId = resolveAuthAccountId(state)
+    const accountChanged = !this.initialized || nextAccountId !== this.activeAccountId
+    this.activeAccountId = nextAccountId
+    this.initialized = true
+    this.deps.applyScope(nextAccountId)
+    this.deps.sendAuthStateChanged(state)
+    if (accountChanged) {
+      this.deps.broadcastHistoryAndInsights()
     }
   }
 }
