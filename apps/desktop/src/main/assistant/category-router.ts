@@ -14,10 +14,12 @@ export const ROUTER_SYSTEM_PROMPT =
   'Choose which available category can handle the user\'s request. Prefer one category. Choose two only if both are needed or both are plausible from the wording and context. Choose chat for an ordinary question that needs no tool. If you cannot tell what the user means, return unclear. Use only IDs from the supplied menu. Return JSON only: {"categories":["id"]} or {"categories":[],"status":"unclear"}. Do not answer the user or perform the action.'
 
 const ROUTER_MAX_TOKENS = 96
+export const PANEL_FOCUS_NOTE = 'The open assistant panel shows your last answer. Resolve ambiguous references (this, it) from that answer. For a summary or rewrite of it, choose ONLY chat and return the revised text directly. Never type or edit in an app unless explicitly requested. An explicitly named subject takes priority.'
 const MAX_CATEGORIES = 2
 const MAX_PREVIOUS_ACTION_CHARS = 160
 
 export interface RouterHint {
+  panelVisible?: boolean
   activeApp?: string | null
   previousAction?: string | null
   hasSelection?: boolean
@@ -70,6 +72,12 @@ export function buildRouterMessage(
   const activeApp = (hint.activeApp ?? '').trim()
   if (activeApp !== '') {
     context.push(`active app: ${activeApp}`)
+  }
+  if (hint.panelVisible) {
+    context.push(PANEL_FOCUS_NOTE)
+  }
+  if (hint.hasSelection && !hint.hasScreenshot) {
+    context.push('For ambiguous references use the selected text. Summarize it in chat without a screenshot. Explicit subjects take priority.')
   }
   if (hint.hasSelection !== undefined) {
     context.push(`text selected: ${hint.hasSelection ? 'yes' : 'no'}`)
