@@ -579,6 +579,18 @@ export class AssistantService {
     }
   }
 
+  private connectionFailures(): Map<string, string> {
+    const failures = new Map<string, string>()
+    if (!this.integrations) return failures
+    for (const { id, label } of COMPOSIO_PROVIDERS) {
+      const failure = this.integrations.connectionFailure(id)
+      if (!failure) continue
+      const category = id === 'googlecalendar' ? 'calendar' : id === 'googlesuper' ? 'drive' : id
+      failures.set(category, connectionFailureMessage(failure, label))
+    }
+    return failures
+  }
+
   private async runAct(
     transcript: string,
     selectedText?: string | null,
@@ -614,7 +626,14 @@ export class AssistantService {
         : undefined
     const activeNotificationContext = this.currentActiveNotificationContext()
     const activeApp = this.options.getActiveAppContext?.()?.appName ?? null
+    // Account changes can refresh Composio outside the service. Use the current snapshot.
+    this.applyIntegrationTools()
+    const integrationSession = this.integrations?.status().sessionId
     const directive: Directive = await activePlanner.plan(transcript, {
+      ...(turnContext?.panelReply && !selectedText?.trim() && !images && !turnContext.turnShots?.length
+        ? { panelReply: turnContext.panelReply }
+        : {}),
+      connectionFailures: this.connectionFailures(),
       selectedText: selectedText ?? null,
       targetEditable,
       hasFreshStagedPrompt,
@@ -625,6 +644,16 @@ export class AssistantService {
       ...(activeApp ? { activeApp } : {}),
       onStage: (stage) => this.emitStage(stage)
     })
+
+    if (directive.kind === 'connection_error') {
+      return actionResponse({
+        status: 'error',
+        action: 'none',
+        message: directive.message,
+        spokenResponse: directive.message,
+        dryRun
+      })
+    }
 
     if (directive.kind === 'none') {
       return actionResponse({
@@ -640,15 +669,14 @@ export class AssistantService {
       const response = actionResponse({
         status: 'ok',
         action: 'answer',
-        message: directive.message,
-        spokenResponse: directive.message,
+        ...splitAgentReply(directive.message, transcript),
         dryRun
       })
       if (transcript.trim()) {
         this.emitAgentTurnCompleted({
           sessionId: randomUUID(),
           transcript: transcript.trim(),
-          responseText: (response.spokenResponse || response.message || '').trim()
+          responseText: (response.message || response.spokenResponse || '').trim()
         })
       }
       return response
