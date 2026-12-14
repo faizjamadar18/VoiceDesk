@@ -77,14 +77,41 @@ export function useInsightsData(): { data: InsightsData; isLoading: boolean } {
         }
       } catch (error) {
         console.error('Failed to load insights:', error)
-        if (!cancelled) setData(EMPTY_INSIGHTS_DATA)
+        if (!disposed && requestId === latestRequestId) {
+          setData((prev) => prev ?? EMPTY_INSIGHTS_DATA)
+        }
       } finally {
-        if (!cancelled) setIsLoading(false)
+        if (!disposed && requestId === latestRequestId) {
+          setIsLoading(false)
+        }
       }
-    })()
+    }
+
+    const scheduleReload = (): void => {
+      if (disposed || reloadQueued) return
+      reloadQueued = true
+      // Coalesce synchronous broadcasts (e.g. history:changed + insights:changed)
+      // into a single getInsights() IPC call while preserving latest-request order.
+      queueMicrotask(() => {
+        reloadQueued = false
+        if (!disposed) {
+          void loadInsights()
+        }
+      })
+    }
+
+    void loadInsights()
+
+    const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
+    const unsubscribeInsights = kestrel?.onInsightsChanged?.(scheduleReload)
+    const unsubscribeHistory = kestrel?.onHistoryChanged?.(scheduleReload)
+    const unsubscribeAuth = kestrel?.onAuthStateChanged?.(scheduleReload)
 
     return () => {
-      cancelled = true
+      disposed = true
+      unsubscribeInsights?.()
+      unsubscribeHistory?.()
+      unsubscribeAuth?.()
     }
   }, [])
 
