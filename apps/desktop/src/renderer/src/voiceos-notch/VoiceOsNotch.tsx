@@ -486,7 +486,7 @@ export function VoiceOsNotch({
       <div
         data-agent-notch-geometry-key={`${surfaceWidth}|${visualSurfaceWidth}|${surfaceHeight}|${bandHeight}`}
         onClick={
-          isIdle && onActivate
+          isIdle && !isExpanded && onActivate
             ? () => {
                 onActivate();
               }
@@ -799,6 +799,7 @@ export function VoiceOsNotch({
 
           {/* ---- Expanded body ---- */}
           <div
+            data-agent-notch-skip-focus="true"
             style={{
               boxSizing: "border-box",
               height: isExpanded ? `${expandedContentHeight}px` : undefined,
