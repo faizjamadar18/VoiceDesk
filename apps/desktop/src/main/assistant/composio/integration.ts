@@ -214,6 +214,7 @@ export class ComposioIntegration {
         return this.status()
       }
 
+      this.discoveryFailure = 'transient'
       this.client = this.clientFactory(key)
       let session: ComposioSession
       try {
@@ -222,6 +223,7 @@ export class ComposioIntegration {
           providers: this.providerSpecs
         })
       } catch (error) {
+        if (error instanceof ComposioAuthError) this.discoveryFailure = 'configuration'
         if (source === 'env' && error instanceof ComposioAuthError) {
           this.hasKey = false
           this.keySource = null
@@ -254,6 +256,7 @@ export class ComposioIntegration {
    * changes, so a new account can never inherit the old connection state.
    */
   async switchAccount(): Promise<ComposioStatus> {
+    this.discoveryFailure = 'transient'
     this.client = null
     this.session = null
     this.registered = []
@@ -318,6 +321,7 @@ export class ComposioIntegration {
       this.registered = []
       await this.closeMcp()
       this.keyStore.clear()
+      this.discoveryFailure = 'configuration'
       this.resetProviders()
       this.error = null
 
@@ -364,16 +368,12 @@ export class ComposioIntegration {
         }
       }
 
-      try {
-        const url = await client.createConnectLink({
-          sessionId: session.sessionId,
-          toolkit: provider.toolkit.toLowerCase(),
-          callbackUrl: this.callbackUrl
-        })
-        return { ok: true, url, message: CONNECT_MESSAGE }
-      } catch (error) {
-        return { ok: false, url: null, message: errorMessage(error) }
-      }
+      const url = await client.createConnectLink({
+        sessionId: session.sessionId,
+        toolkit: provider.toolkit.toLowerCase(),
+        callbackUrl: this.callbackUrl
+      })
+      return { ok: true, url, message: CONNECT_MESSAGE }
     } catch (error) {
       return { ok: false, url: null, message: errorMessage(error) }
     }
