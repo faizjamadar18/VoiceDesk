@@ -1172,9 +1172,9 @@ export class NotchController {
         ? toFriendlyError(errorMessage(error))
         : confirmationError(action === 'confirm', errorMessage(error))
       this.emit('error', this.lastTranscript || null, errorMsg, 'error', {
-        decision: this.decisionPayload(decision, false),
         spoken: errorMsg
       })
+      this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
     }
     console.log(`[notch] decide action=${action} plan=${decision.planId}`)
   }
@@ -1286,7 +1286,7 @@ export class NotchController {
           this.cancel({ skipSound: true })
           return
         }
-        await this.fail(session, "I didn't hear anything. Hold the shortcut and speak.")
+        await this.fail(session, NO_SPEECH_MESSAGE)
         return
       }
     }
@@ -1315,7 +1315,7 @@ export class NotchController {
         this.cancel({ skipSound: true })
         return
       }
-      await this.fail(session, "I didn't catch that. Try again a little closer to the mic.")
+      await this.fail(session, NO_SPEECH_MESSAGE)
       return
     }
 
@@ -1376,7 +1376,7 @@ export class NotchController {
 
     const voiceCtx: ActionTurnContext = {
       source: 'voice',
-      rawTranscript: actionTranscript,
+      rawTranscript: transcript,
       displayTranscript,
       isCurrent: () => !this.disposed && this.session === session,
       completeSession: () => {
@@ -1389,7 +1389,11 @@ export class NotchController {
     }
 
     if (marked) {
-      if (rawGestureShots.length === 0 && !isPointingPromptOrDraftIntent(transcript, toggles)) {
+      if (
+        rawGestureShots.length === 0 &&
+        (!this.selectedText.length || !transcript.trim()) &&
+        !isPointingPromptOrDraftIntent(transcript, toggles)
+      ) {
         if (!toggles.insertText) {
           await this.fail(session, SCREEN_ACTION_DISABLED_MESSAGE, displayTranscript || null)
           return
