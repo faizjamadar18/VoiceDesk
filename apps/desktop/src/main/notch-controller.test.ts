@@ -132,7 +132,7 @@ class FakeActionClient implements ActionClient {
   confirmResponse: ActionResponse = {
     status: 'cancelled',
     action: 'none',
-    message: 'Cancelled.',
+    message: "Okay, I've cancelled that.",
     dryRun: true
   }
   undoResponse: ActionResponse = {
@@ -172,7 +172,7 @@ class FakeActionClient implements ActionClient {
     return this.undoResponse
   }
 
-  async askScreen(input: ScreenAskInput): Promise<{ answer: string; model?: string }> {
+  async askScreen(input: ScreenAskInput): Promise<{ answer: string; model?: string; spokenResponse?: string | null }> {
     this.screenInputs.push({ ...input })
     if (this.screenError) throw this.screenError
     return { answer: this.screenAnswer, model: 'fake-vision' }
@@ -700,7 +700,7 @@ describe('NotchController', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(presenter.payloads.at(-1)?.phase).toBe('error')
-    expect(presenter.payloads.at(-1)?.spoken).toContain('backend offline')
+    expect(presenter.payloads.at(-1)?.spoken).toBe('The request was interrupted. Please try again.')
   })
 
   it('waits for error speech before hiding', async () => {
@@ -769,7 +769,8 @@ describe('NotchController', () => {
     expect(actionClient.transcripts).toEqual([])
     expect(transcriber.cancels).toBe(1)
     expect(presenter.states.at(-1)?.phase).toBe('error')
-    expect(presenter.states.at(-1)?.message).toContain("didn't hear anything")
+    const hint = "I couldn't hear you."
+    expect(presenter.payloads.at(-1)).toMatchObject({ message: hint, spoken: hint })
   })
 
   it('reports an empty final transcript as no speech detected instead of acting', async () => {
@@ -785,7 +786,8 @@ describe('NotchController', () => {
 
     expect(actionClient.transcripts).toEqual([])
     expect(presenter.states.at(-1)?.phase).toBe('error')
-    expect(presenter.states.at(-1)?.message).toContain("didn't catch that")
+    const hint = "I couldn't hear you."
+    expect(presenter.payloads.at(-1)).toMatchObject({ message: hint, spoken: hint })
   })
 
   it('reports transcription failures as an error', async () => {
