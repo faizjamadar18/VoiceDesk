@@ -1151,24 +1151,26 @@ export class NotchController {
               action === 'confirm' ? edits : undefined
             )
 
+      if (this.decision !== decision) return
       this.decision = null
-      const spoken = response.spokenResponse || response.message
       if (response.status === 'error') {
         this.emit('error', this.lastTranscript || null, response.message, 'error', {
-          spoken
+          spoken: response.spokenResponse || response.message
         })
         this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
         return
       }
-      // Speak the confirmation once the choice is applied. Falling back to the
-      // message keeps a cancel ("Cancelled.") audible too.
+      // Explicit null keeps staged content silent. Older replies omit speech.
       this.emit('result', this.lastTranscript || null, response.message, response.status, {
-        spoken
+        spoken: response.spokenResponse === null ? null : response.spokenResponse || response.message
       })
       this.scheduleHide(this.options.resultVisibleMs ?? 2_000)
     } catch (error) {
-      // The card stays put so the user can try again; the plan is unchanged.
-      const errorMsg = `That didn't work: ${errorMessage(error)}`
+      if (this.decision !== decision) return
+      this.decision = null
+      const errorMsg = action === 'undo'
+        ? toFriendlyError(errorMessage(error))
+        : confirmationError(action === 'confirm', errorMessage(error))
       this.emit('error', this.lastTranscript || null, errorMsg, 'error', {
         decision: this.decisionPayload(decision, false),
         spoken: errorMsg
