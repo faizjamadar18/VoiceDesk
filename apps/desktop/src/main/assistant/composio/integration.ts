@@ -375,6 +375,7 @@ export class ComposioIntegration {
       })
       return { ok: true, url, message: CONNECT_MESSAGE }
     } catch (error) {
+      if (error instanceof ComposioAuthError) this.failDiscovery(error)
       return { ok: false, url: null, message: errorMessage(error) }
     }
   }
@@ -416,6 +417,7 @@ export class ComposioIntegration {
         message: `${provider.label} disconnected. You can connect a different account now.`
       }
     } catch (error) {
+      if (error instanceof ComposioAuthError) this.failDiscovery(error)
       return { ok: false, message: errorMessage(error) }
     }
   }
@@ -441,13 +443,14 @@ export class ComposioIntegration {
         let connected: string[]
         try {
           connected = await client.listConnectedToolkits(session.sessionId)
-        } catch {
+        } catch (error) {
+          this.failDiscovery(error)
           return false
         }
 
         if (connected.some((name) => name.toLowerCase() === slug)) {
           await this.sync()
-          return true
+          return this.connectionFailure(providerId) === null
         }
       }
       return false
@@ -484,13 +487,7 @@ export class ComposioIntegration {
       const slugs = await client.listConnectedToolkits(session.sessionId)
       connected = new Set(slugs.map((slug) => slug.toLowerCase()))
     } catch (error) {
-      const message = errorMessage(error)
-      this.error = message
-      this.registered = []
-      this.providerStatuses = this.providerSpecs.map((provider) =>
-        failedStatus(provider, message)
-      )
-      this.notify()
+      this.failDiscovery(error)
       return
     }
 
