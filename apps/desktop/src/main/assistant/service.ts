@@ -837,14 +837,90 @@ export class AssistantService {
       this.emitAgentTurnCompleted({
         sessionId: randomUUID(),
         transcript: transcript.trim(),
-        responseText: (response.spokenResponse || response.message || '').trim(),
+        responseText: (response.message || response.spokenResponse || '').trim(),
         ...(contactEvidence.length > 0 ? { contactEvidence } : {})
       })
     }
     return response
   }
 
+  private async executeIntent(
+    tool: Tool,
+    args: Record<string, unknown>,
+    context: ToolContext,
+    transcript: string
+  ): Promise<ToolOutcome> {
+    let outcome: ToolOutcome
+    try {
+      outcome = await tool.run(args, context)
+    } catch (error) {
+      const action = tool.spec.actionLabel || tool.spec.name
+      if (error instanceof ToolGuardError) {
+        return { status: 'error', action, message: error.message, spokenResponse: error.message }
+      }
+      outcome = {
+        status: 'error',
+        action,
+        message: UNKNOWN_ACTION_MESSAGE,
+        data: { outcome: 'unknown', error: error instanceof Error ? error.message : String(error) }
+      }
+    }
+    if (outcome.status !== 'error' || context.dryRun || !transcript.trim()) return outcome
+    if (isConnectionFailure(outcome)) return outcome
+    // A rejected request has a known result. Some tools provide only the localized denial.
+    if (outcome.data?.outcome === 'permission_denied' ||
+        (outcome.data?.outcome == null && outcome.message === permissionDeniedMessage())) {
+      return outcome
+    }
+
+    try {
+      const client = this.currentLlmClient()
+      if (!client) return outcome
+      const lookups = this.registry.specsForContext({
+        transcript,
+        toggles: this.currentNativeActionToggles(),
+        isToolAvailable: (name) => this.isToolEnabledForPlanning(name)
+      }).filter((spec) =>
+        spec.risk === 'read' &&
+        // These native tools launch an app or browser despite their risk label.
+        spec.name !== 'open_app' && spec.name !== 'web_search' &&
+        !(this.shouldConfirmTool?.(spec.name, spec.requiresConfirmation) ?? spec.requiresConfirmation)
+      )
+      this.emitStage({ kind: 'answering' })
+      return await recoverIntent(client, transcript, tool.spec, args, outcome, lookups, async (call, blocked) => {
+        const lookup = this.registry.get(call.name)
+        if (!lookup || !lookups.includes(lookup.spec) || !validateArguments(lookup.spec, call.arguments)) {
+          return null
+        }
+        const prepared = await prepareTool(lookup, call.arguments, context)
+        if (blocked(prepared.arguments)) return null
+        return prepared.outcome ?? lookup.run(prepared.arguments, context)
+      })
+    } catch {
+      // If recovery itself is unavailable, keep the original action outcome.
+      return outcome
+    }
+  }
+
   async confirm(
+    planId: string,
+    approved: boolean,
+    edits?: Record<string, unknown>
+  ): Promise<ActionResponse> {
+    // A duplicate confirmation can arrive while an uncertain write is being
+    // checked. Share that decision through recovery, then use the stored result.
+    const active = this.confirmations.get(planId)
+    if (active) return active
+    const decision = this.resolveConfirmation(planId, approved, edits)
+    this.confirmations.set(planId, decision)
+    try {
+      return await decision
+    } finally {
+      this.confirmations.delete(planId)
+    }
+  }
+
+  private async resolveConfirmation(
     planId: string,
     approved: boolean,
     edits?: Record<string, unknown>
@@ -857,11 +933,23 @@ export class AssistantService {
     if (!approved) {
       this.pendingTurnMeta.delete(planId)
       this.pending.cancel(planId)
-      return actionResponse({ status: 'cancelled', action: 'none', message: 'Cancelled.' })
+      const message = "Okay, I've cancelled that."
+      return actionResponse({ status: 'cancelled', action: 'none', message, spokenResponse: message })
     }
 
+    this.applyIntegrationTools()
     const tool = this.registry.get(record.tool)
     if (tool === undefined) {
+      if (record.state === 'done' && record.outcome) return outcomeResponse(record.outcome, false)
+      // A refresh may remove a connector while its preview is open.
+      const category = this.pendingTurnMeta.get(planId)?.category
+      const message = category && this.connectionFailures().get(category)
+      if (message) {
+        const outcome = { status: 'error', action: 'none', message }
+        this.pending.markDone(planId, outcome)
+        this.pendingTurnMeta.delete(planId)
+        return outcomeResponse(outcome, false)
+      }
       throw new AssistantHttpError(404, 'Unknown tool for plan.')
     }
 
