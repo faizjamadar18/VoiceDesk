@@ -1567,6 +1567,7 @@ export class NotchController {
       resultsLabel: fileResults?.label ?? null,
       decision: decision ? this.decisionPayload(decision, false) : null
     })
+    this.showingAnswer = response.action === 'answer'
     console.log(
       `[notch] result phase=result status=${response.status} results=${fileResults?.results.length ?? 0} decision=${decision?.kind ?? 'none'}`
     )
@@ -1599,10 +1600,32 @@ export class NotchController {
     }
   }
 
+  private visiblePanelReply(): string | undefined {
+    if (!this.visible || !this.showingAnswer) return undefined
+    if (this.lastState?.phase !== 'result' || this.lastState.status !== 'ok') return undefined
+    return this.lastState.message?.trim().slice(0, 4000) || undefined
+  }
+
+  private async withScreenTimeout<T>(work: Promise<T>, session?: ActiveSession): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('Screen capture timed out'))
+        if (session && this.session === session) this.cancelScreen()
+      }, 3000)
+    })
+    try {
+      return await Promise.race([work, timeout])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   private async awaitScreenTurn(session: ActiveSession): Promise<ScreenTurn | null> {
     if (!session.screenTurn) return null
     try {
-      return await session.screenTurn
+      if (this.options.screen?.hasDrawing?.()) return await session.screenTurn
+      return await this.withScreenTimeout(session.screenTurn, session)
     } catch (error) {
       return { marked: false, frame: null, error: errorMessage(error) }
     }
@@ -1638,7 +1661,7 @@ export class NotchController {
 
     let frame: ScreenFrame
     try {
-      frame = await screen.capture()
+      frame = await this.withScreenTimeout(screen.capture())
     } catch (error) {
       await ctx.fail(`Couldn't read your screen: ${errorMessage(error)}`)
       return
@@ -1674,7 +1697,10 @@ export class NotchController {
       ctx.completeSession()
       this.lastTranscript = promptForDisplay
       this.decision = null
-      this.emit('result', promptForDisplay, answer, 'ok', { spoken: answer })
+      this.emit('result', promptForDisplay, answer, 'ok', {
+        spoken: response.spokenResponse === undefined ? answer : response.spokenResponse
+      })
+      this.showingAnswer = true
       console.log(`[notch] result phase=result screen=true chars=${answer.length}`)
       this.options.onTurnComplete?.()
       this.options.mediaDuck?.onAgentTurnSettled()
@@ -1823,6 +1849,7 @@ export class NotchController {
         : {}),
       at: this.options.now?.() ?? Date.now()
     }
+    this.showingAnswer = false
     this.lastState = state
     this.options.presenter.update(state)
     this.options.onActivity?.({ ...state })
