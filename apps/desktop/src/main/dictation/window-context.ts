@@ -276,7 +276,7 @@ function hostnameOf(url?: string): string {
 }
 
 /**
- * Every name a window can be recognised by: process, app, URL, title and the
+ * Every name a window can be recognised by: process, app, URL, bundle ID and the
  * URL host. Normalized once so pins and targets are compared the same way.
  */
 export function normalizeWindowTargets(info: WindowInfo | null): string[] {
@@ -284,7 +284,7 @@ export function normalizeWindowTargets(info: WindowInfo | null): string[] {
     info?.processName,
     info?.appName,
     info?.url,
-    info?.windowTitle,
+    info?.bundleId ?? undefined,
     hostnameOf(info?.url)
   ]
 
