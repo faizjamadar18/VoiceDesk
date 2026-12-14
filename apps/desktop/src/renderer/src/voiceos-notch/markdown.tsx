@@ -1526,36 +1526,48 @@ export function VoiceOsPrompt({
         transition: "background 140ms ease"
       }}
     >
-      <span className="vos-prompt-reveal">
-        {renderTranscriptWithShotChips(text, gestureShotThumbs)}
-      </span>
+      <div
+        ref={transcriptBubbleRef}
+        className={isTranscriptCollapsed ? "agent-notch-transcript-collapsed" : undefined}
+        style={
+          isTranscriptCollapsed
+            ? {
+                maxHeight: TRANSCRIPT_COLLAPSED_INNER_CLAMP_PX,
+                overflow: "hidden"
+              }
+            : undefined
+        }
+      >
+        <span className="vos-prompt-reveal">
+          {renderTranscriptWithShotChips(text, gestureShotThumbs)}
+        </span>
+      </div>
       {onStartEdit && (
         <button
           type="button"
           aria-label="Edit message"
           title="Edit message"
-          onMouseEnter={() => setIsPencilHovered(true)}
-          onMouseLeave={() => setIsPencilHovered(false)}
+          onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
             onStartEdit();
           }}
           style={{
             position: "absolute",
-            top: 8,
-            right: 8,
+            top: 16,
+            right: 10,
             width: 22,
             height: 22,
             borderRadius: "50%",
             border: "none",
-            background: isPencilHovered ? "rgba(255, 255, 255, 0.22)" : "rgba(255, 255, 255, 0.12)",
-            color: "rgba(255, 255, 255, 0.85)",
+            background: "rgba(28, 28, 32, 0.92)",
+            color: "rgba(255, 255, 255, 0.9)",
             cursor: "pointer",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             opacity: isHovered ? 1 : 0,
-            transition: "opacity 150ms ease, background 150ms ease",
+            transition: "opacity 150ms ease",
             padding: 0
           }}
         >
