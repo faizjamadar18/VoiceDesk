@@ -48,6 +48,7 @@ export interface McpTool {
 
 /** The flattened result of `tools/call`. */
 export interface McpCallResult {
+  readonly structuredContent?: unknown
   readonly text: string
   readonly isError: boolean
 }
@@ -74,6 +75,18 @@ export class McpConnectionError extends McpError {
     super(message)
     this.name = 'McpConnectionError'
   }
+}
+
+/** An explicit HTTP or JSON-RPC error reply, distinct from a lost response. */
+export class McpResponseError extends McpConnectionError {
+  constructor(message: string, readonly httpStatus?: number) {
+    super(message)
+  }
+}
+
+/** The tool request was dispatched, but no usable response arrived. */
+export class McpUnknownOutcomeError extends McpConnectionError {
+  readonly outcome = 'unknown'
 }
 
 /** A live connection to one MCP server. */
