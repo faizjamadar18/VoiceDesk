@@ -18,10 +18,11 @@
  */
 
 import { makeClient } from '../mcp/client'
-import type { McpClient, McpServerConfig, McpTool } from '../mcp/types'
+import { McpResponseError, type McpClient, type McpServerConfig, type McpTool } from '../mcp/types'
 import type { Tool } from '../types'
 import { createCalendarTools } from './calendar'
 import { ComposioAuthError, ComposioClient } from './client'
+import type { ConnectionFailure } from './connection-failure'
 import { createDriveTools } from './drive'
 import { createGmailTools } from './gmail'
 import type { ComposioKeyStore } from './key'
@@ -122,6 +123,7 @@ export class ComposioIntegration {
   private hasKey = false
   private keySource: 'stored' | 'env' | null = null
   private error: string | null = null
+  private discoveryFailure: ConnectionFailure | null = 'transient'
 
   constructor(options: ComposioIntegrationOptions) {
     this.keyStore = options.keyStore
@@ -146,6 +148,15 @@ export class ComposioIntegration {
     return [...this.registered]
   }
 
+  /** Only a successful toolkit listing can establish that an account is disconnected. */
+  connectionFailure(id: ComposioProviderId): ConnectionFailure | null {
+    const provider = this.providerStatuses.find((entry) => entry.id === id)
+    if (!provider) return null
+    if (this.discoveryFailure) return this.discoveryFailure
+    if (provider.connected) return null
+    return provider.error ? 'transient' : 'not_connected'
+  }
+
   /** The current state, safe to push straight to the UI. */
   status(): ComposioStatus {
     return {
@@ -164,6 +175,7 @@ export class ComposioIntegration {
       this.keySource = source
 
       if (!key) {
+        this.discoveryFailure = 'configuration'
         this.hasKey = false
         this.error = null
         this.registered = []
@@ -177,6 +189,7 @@ export class ComposioIntegration {
       // A consumer key can never work. Say so plainly and make no request.
       const problem = keyProblem(key)
       if (problem !== null) {
+        this.discoveryFailure = 'configuration'
         if (source === 'env') {
           this.hasKey = false
           this.keySource = null
