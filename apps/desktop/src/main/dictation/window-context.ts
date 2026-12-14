@@ -3,7 +3,7 @@ import type {
   WritingContextType,
   WritingStructure
 } from '../../shared/dictation'
-import { WRITING_CONTEXT_TYPES } from '../../shared/dictation'
+import { FORMAL_STRUCTURE, WRITING_CONTEXT_TYPES } from '../../shared/dictation'
 import { getActiveWindowService } from './active-window-service'
 
 export type { WritingContextType, WritingStructure }
@@ -38,12 +38,7 @@ export const DEFAULT_STRUCTURES: Record<WritingContextType, WritingStructure> = 
     greeting: 'inline',
     exclamation: 'on'
   },
-  other: {
-    capitalization: 'auto',
-    sentenceEndings: 'proper',
-    greeting: 'inline',
-    exclamation: 'off'
-  }
+  other: { ...FORMAL_STRUCTURE }
 }
 
 const EMAIL_PATTERNS = [
@@ -190,13 +185,6 @@ export function classifyWindowContext(
     if (matchesAnyPattern(appOrProcess, EMAIL_PATTERNS)) return 'email'
     if (matchesAnyPattern(appOrProcess, WORK_CHAT_PATTERNS)) return 'work_chat'
     if (matchesAnyPattern(appOrProcess, PERSONAL_CHAT_PATTERNS)) return 'personal_chat'
-  }
-
-  if (info.windowTitle) {
-    const titleLower = info.windowTitle.toLowerCase()
-    if (matchesAnyPattern(titleLower, EMAIL_PATTERNS)) return 'email'
-    if (matchesAnyPattern(titleLower, WORK_CHAT_PATTERNS)) return 'work_chat'
-    if (matchesAnyPattern(titleLower, PERSONAL_CHAT_PATTERNS)) return 'personal_chat'
   }
 
   return 'other'
