@@ -972,15 +972,18 @@ export function getVoiceOsNotchStyleSheet(transitionMs: number, easing: string):
           justify-content: center;
           border-radius: 0.5rem;
           background: rgba(255, 255, 255, 0.12);
-          border: 1px solid rgba(255, 255, 255, 0.08);
+          border: 1px solid rgba(255, 255, 255, 0.02);
           padding: 2px 6px;
           font-family: inherit;
           font-size: 10px;
           font-weight: 600;
           line-height: 1.4;
-          color: rgba(255, 255, 255, 0.75);
+          color: rgba(255, 255, 255, 0.7);
+          -webkit-backdrop-filter: blur(8px);
+          backdrop-filter: blur(8px);
+          box-shadow: 0 1px rgba(255, 255, 255, 0.1), inset 0 4px 6px rgba(30, 30, 30, 0.15), 1px 2px 3px rgba(34, 34, 34, 0.3), 0 1px 4px rgba(53, 56, 87, 0.2);
+          -webkit-user-select: none;
           user-select: none;
-          box-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
         }
         /* Scroll container for the agent response card — hides the
            scrollbar (matching the legacy bottom-screen panel) and
