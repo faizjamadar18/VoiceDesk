@@ -1452,8 +1452,9 @@ export function VoiceOsPrompt({
           rows={1}
           aria-label="Edit your message"
           value={draft}
-          placeholder="Ask anything…"
           onChange={(e) => setDraft(e.target.value)}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -1462,7 +1463,7 @@ export function VoiceOsPrompt({
               }
             } else if (e.key === "Escape") {
               e.preventDefault();
-              e.stopPropagation();
+              e.stopPropagation?.();
               onCancelEdit?.();
             }
           }}
@@ -1471,11 +1472,13 @@ export function VoiceOsPrompt({
             width: "100%",
             background: "transparent",
             border: "none",
+            boxShadow: "none",
+            borderRadius: "24px",
             outline: "none",
             margin: 0,
-            padding: 0,
+            padding: "16px 16px",
             fontSize: 15,
-            lineHeight: "22px",
+            lineHeight: `${COMPOSER_LINE_HEIGHT_PX}px`,
             color: "rgba(255, 255, 255, 0.9)",
             fontFamily: "inherit",
             resize: "none",
