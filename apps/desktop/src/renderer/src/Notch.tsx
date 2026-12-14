@@ -2054,11 +2054,11 @@ export default function Notch(): JSX.Element {
 
       {hasTranscript && (
         <VoiceOsPrompt
-          text={isEditingText ? typedDraft : transcript}
-          isEditing={isEditingText}
+          text={isEditingTopPrompt ? typedDraft : transcript}
+          isEditing={isEditingTopPrompt}
           onStartEdit={handleStartEdit}
           onSubmitEdit={handleSubmitText}
-          onCancelEdit={handleCancelEdit}
+          onCancelEdit={handleCancelTopEdit}
           gestureShotThumbs={gestureShotThumbs}
         />
       )}
@@ -2066,7 +2066,7 @@ export default function Notch(): JSX.Element {
       {showAnswer && (
         <VoiceOsAnswer
           text={text}
-          maxHeight={NOTCH_ANSWER_MAX_HEIGHT_PX}
+          maxHeight={answerMaxHeight}
           isError={phase === 'error'}
         />
       )}
@@ -2074,7 +2074,7 @@ export default function Notch(): JSX.Element {
       {hasActiveStagedCard && resolvedStagedPrompt && (
         <StagedPromptCard
           prompt={resolvedStagedPrompt}
-          maxHeight={NOTCH_ANSWER_MAX_HEIGHT_PX}
+          maxHeight={answerMaxHeight}
           onCopy={handleCopyPrompt}
           onRequestKeyboardFocus={handleRequestStagedKeyboardFocus}
         />
@@ -2083,14 +2083,14 @@ export default function Notch(): JSX.Element {
       {hasActiveStagedCard && !resolvedStagedPrompt && resolvedStagedDraft && (
         <StagedDraftCard
           draft={resolvedStagedDraft}
-          maxHeight={NOTCH_ANSWER_MAX_HEIGHT_PX}
+          maxHeight={answerMaxHeight}
           onCopy={handleCopyDraft}
           onRequestKeyboardFocus={handleRequestStagedKeyboardFocus}
         />
       )}
 
       {showCards && weather && (
-        <div className="kestrel-weather-card">
+        <div className="kestrel-weather-card" data-agent-notch-skip-focus="true">
           <div className="kestrel-weather-row">
             <div className="kestrel-weather-left">
               <span className="kestrel-weather-loc">{weather.location}</span>
