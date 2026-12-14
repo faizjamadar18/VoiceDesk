@@ -27,6 +27,11 @@ __pycache__/
 coverage/
 *.tsbuildinfo
 
+# Generated evaluation reports
+/apps/desktop/eval-all-tools-*.json
+/apps/desktop/eval-two-call-*.json
+
 # Local agent skills and customizations
 skills/
 .agents/
+/.codex-attachments/
