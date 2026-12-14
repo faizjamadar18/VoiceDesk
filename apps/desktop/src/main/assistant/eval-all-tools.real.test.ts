@@ -23,6 +23,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_NATIVE_ACTION_TOGGLES } from '../../shared/types'
 import type { TurnStage } from './types'
 import { GroqPlanner } from './planner'
+import { EvalRecording } from '../eval-recording'
 import { validateArguments } from './service'
 import { resilientForConfig } from './groq'
 import { buildDefaultRegistry } from './tools'
@@ -363,13 +364,14 @@ describe.skipIf(KEY === '')('real two-call evaluation: all remaining tools', () 
       let passed = 0
 
       for (const [index, scenario] of scenarios.entries()) {
+        const recording = new EvalRecording('all-tools', scenario.id, { scenario, model: MODEL }, KEY)
         const calls: CallRecord[] = []
         const stages: TurnStage[] = []
 
         const fetchImpl = async (url: string, init: RequestInit): Promise<Response> => {
           const body = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
           const started = Date.now()
-          const response = await fetch(url, init)
+          const response = await recording.fetch(url, init)
           const data = (await response.clone().json().catch(() => null)) as Record<
             string,
             unknown
