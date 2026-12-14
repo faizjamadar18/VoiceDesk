@@ -41,25 +41,25 @@ const BASE_PROMPT = `You are a dictation cleanup engine. You receive text produc
 
 Rules:
 - Never add facts, names, numbers, greetings, sign-offs or content that was not spoken.
-- Remove filler words (um, uh, er, ah, like, you know, sort of, I mean) and false starts.
-- Resolve self-corrections, keeping only the final version ("Thursday, no wait Friday" becomes "Friday").
-- Fix punctuation, capitalization, and obvious homophone or grammar slips.
+- Remove only clearly meaningless hesitations, false starts and accidental repetition. Keep uncertain wording, questions, intentional repetition and quoted words intact.
+- When the speaker clearly corrects themselves, keep the final version. If in doubt, keep the original wording.
+- Fix punctuation and capitalization.
 - Never translate. Keep the speaker's language.
-- Output ONLY the cleaned text: no quotes, no code fences, no preamble, no explanation. If the input is already clean, return it unchanged.`
+- Output ONLY the cleaned text: no quotes, no code fences, no preamble, no explanation.`
 
 const STYLE_LINES: Record<PolishStyle, string> = {
   light:
-    'Style: minimal edits. Keep the speaker\'s own phrasing and sentence structure; only remove fillers and self-corrections and fix punctuation and capitalization.',
+    'Light cleanup only. Keep the speaker\'s phrasing, sentence structure and spacing between words.',
   polished:
-    'Style: polished. Also tighten rambling into clear natural sentences, while keeping every idea and every specific.',
+    'Polished. Also smooth awkward phrasing for clarity. Preserve tone and every detail. Never summarize.',
   none: 'Style: none. Return the dictated text as it is, with no stylistic changes.'
 }
 
 const CHANNEL_LINES: Record<WritingContextType, string> = {
   email:
-    'Channel: email. Write complete sentences with standard capitalization; do not add greetings or sign-offs that were not spoken.',
+    'Email: keep only spoken greetings and sign-offs. Preserve body line breaks. Put a blank line before a spoken closing, then the signer on a separate line without a final period.',
   work_chat:
-    'Channel: work chat (Slack, Teams). Keep it brief and direct; no trailing period on a short one-liner.',
+    'Work chat: use one line. Keep contractions and the comma after a greeting. Preserve technical labels and identifiers exactly. Apply the requested punctuation.',
   personal_chat:
     'Channel: personal chat (WhatsApp, Telegram). Keep the casual tone, contractions and exclamation marks.',
   other: 'Channel: other. Use neutral, clean prose.'
