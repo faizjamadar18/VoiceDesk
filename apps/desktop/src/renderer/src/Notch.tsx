@@ -1551,11 +1551,13 @@ export default function Notch(): JSX.Element {
       setHandsFree(false)
       stagedKeyboardFocusRef.current = false
       teardown(false, { skipSound: true })
-      setPhase('result')
+      setPhase('idle')
       setTranscript('')
       setTypedDraft('')
+      setIsRestoringComposer(false)
       window.kestrel?.setNotchFocusable(true)
-      setIsEditingText(true)
+      setComposerIntent('focus')
+      setComposerFocusSeq((seq) => seq + 1)
     })
 
     const offTimeLimitWarning = api.onNotchTimeLimitWarning?.(({ remainingSeconds: nextSeconds }) => {
@@ -1569,7 +1571,8 @@ export default function Notch(): JSX.Element {
 
     const offDismiss = api.onNotchDismiss(() => {
       stagedKeyboardFocusRef.current = false
-      setIsEditingText(false)
+      setComposerIntent(null)
+      setIsRestoringComposer(false)
       setTypedDraft('')
       window.kestrel?.setNotchFocusable(false)
       dismissAnimator.start()
@@ -1583,7 +1586,8 @@ export default function Notch(): JSX.Element {
 
       const restored = applyNotchHistoryRestore(payload)
       setIsDismissing(restored.isDismissing)
-      setIsEditingText(restored.isEditingText)
+      setComposerIntent(null)
+      setIsRestoringComposer(false)
       setTypedDraft(restored.typedDraft)
       setIsSpeaking(restored.isSpeaking)
       setIsSynthesizing(restored.isSynthesizing)
@@ -1612,7 +1616,7 @@ export default function Notch(): JSX.Element {
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.repeat) return
-      if (isEditingTopTextRef.current) {
+      if (composerIntentRef.current === 'edit' || isEditingTopTextRef.current) {
         event.preventDefault()
         event.stopPropagation()
         cancelEditRef.current?.()
