@@ -13,6 +13,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import {
@@ -35,8 +36,13 @@ import {
 import { buildRecentContext } from '../history/context'
 import type { SqliteHistoryStore } from '../history/sqlite-store'
 import { WindowsActionExecutor } from './actions'
+import { connectionFailureMessage, isConnectionFailure } from './composio/connection-failure'
+import { COMPOSIO_PROVIDERS } from './composio/providers'
 import type { ComposioIntegration } from './composio/integration'
 import { DirectFileSearch, FileOps } from './files'
+import { permissionDeniedMessage } from './friendly-error'
+import { recoverIntent, UNKNOWN_ACTION_MESSAGE } from './intent-recovery'
+import { splitAgentReply, AGENT_REPLY_INSTRUCTION } from './agent-reply'
 import { DEFAULT_GROQ_MODEL, resilientForConfig, resilientFromEnv, type FetchLike } from './groq'
 import { loadServerConfigs } from './mcp/config'
 import {
@@ -78,6 +84,7 @@ import {
   type Planner,
   type PromptShotSummary,
   type Tool,
+  type ToolCall,
   type ToolContext,
   type ToolOutcome,
   type ToolPreparation,
@@ -353,6 +360,40 @@ export function pendingMessage(actionLabel: string): string {
   return `Ready to ${body}. Approval needed.`
 }
 
+interface PendingTurnMeta {
+  reply?: ToolCall['reply']
+  transcript: string
+  display: string | null
+  category?: string
+  integrationSession?: string | null
+}
+
+/** The planner can phrase an acknowledgement, but only the tool knows the result. */
+function renderToolReply(
+  spec: ToolSpec,
+  outcome: ToolOutcome,
+  reply: ToolCall['reply']
+): ToolOutcome {
+  if (
+    !reply || outcome.status !== 'ok' || outcome.spokenResponse === null ||
+    outcome.data?.partial || !outcome.message.trim()
+  ) return outcome
+  const { name } = spec
+  if (name === 'open_app' && !/^https?:\/\//i.test(outcome.target ?? '')) return outcome
+
+  const title = reply.message.trim()
+  const details = outcome.resultDetails ?? outcome.message
+  const included = title.split(/\s+/).some(word => word.replace(/[.,!?]$/, '') === details)
+  const message = !title ? outcome.message : !details || included ? title : `${title}\n${details}`
+  // A lookup's facts are only known after it runs. The app and browser
+  // launchers also carry the 'read' label but only need acknowledgment.
+  const factual = spec.risk === 'read' && !['open_app', 'web_search', 'search_files'].includes(name)
+  const spokenResponse = factual || reply.spokenResponse.includes('{result}')
+    ? outcome.spokenResponse || outcome.message
+    : reply.spokenResponse
+  return { ...outcome, message, spokenResponse }
+}
+
 export class AssistantService {
   private readonly options: AssistantServiceOptions
   private readonly clock: () => Date
@@ -368,10 +409,8 @@ export class AssistantService {
   private readonly recentContext: () => ChatTurn[]
   private readonly dynamicMode: boolean
   private cachedDynamic: { key: string; client: LlmClient; planner: Planner } | null = null
-  private readonly pendingTurnMeta = new Map<
-    string,
-    { transcript: string; display: string | null }
-  >()
+  private readonly confirmations = new Map<string, Promise<ActionResponse>>()
+  private readonly pendingTurnMeta = new Map<string, PendingTurnMeta>()
   private readonly planner: Planner
   private readonly client: LlmClient | null
   readonly plannerProvider: string
@@ -516,7 +555,7 @@ export class AssistantService {
    * `screen` directive, which defers to the vision route) is not recorded.
    */
   private recordTurn(prompt: string, response: ActionResponse): void {
-    const reply = (response.spokenResponse || response.message || '').trim()
+    const reply = (response.message || response.spokenResponse || '').trim()
     if (!reply) {
       return
     }
