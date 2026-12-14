@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX } from 'react'
+import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import {
   fileKind,
   fileKindBadge,
@@ -58,15 +58,20 @@ import VoiceOsNotch from './voiceos-notch/VoiceOsNotch'
 import { AgentActivityFooter } from './voiceos-notch/AgentActivitySteps'
 import {
   VoiceOsAnswer,
-  VoiceOsBottomHint,
+  VoiceOsBottomComposer,
   VoiceOsPrompt
 } from './voiceos-notch/markdown'
 import {
+  EXPANDED_SURFACE_CONTENT_BOTTOM_INSET_PX,
+  EXPANDED_SURFACE_CONTENT_INSET_PX,
+  EXPANDED_SURFACE_CONTENT_TOP_INSET_PX,
   NOTCH_COMPACT_CORNER_RADIUS_PX,
   NOTCH_HOVER_AFFORDANCE_GROW_PX,
   NOTCH_HOVER_AFFORDANCE_WIDEN_PX,
   NOTCH_IDLE_HOVER_EXIT_PADDING_PX,
   NOTCH_IDLE_HOVER_TARGET_PADDING_PX,
+  NOTCH_TOP_BAND_HEIGHT_PX,
+  agentNotchSurfaceMaxHeight,
   getNotchSilhouetteGeometry,
   isPointOverHoverSurfaceWithHysteresis,
   restingHoverValue,
@@ -671,6 +676,41 @@ function playSpeech(
 
 /** Longest the answer scroll region grows before it scrolls internally. */
 export const NOTCH_ANSWER_MAX_HEIGHT_PX = 340
+const CONFIRMATION_MAX_HEIGHT_PX = 440
+
+function readScreenAvailHeight(): number {
+  return typeof window !== 'undefined' &&
+    window.screen &&
+    typeof window.screen.availHeight === 'number'
+    ? window.screen.availHeight
+    : 800
+}
+
+function ConfirmationCardFrame({
+  maxHeight,
+  children
+}: {
+  maxHeight: number
+  children: ReactNode
+}): JSX.Element {
+  return (
+    <div
+      data-agent-notch-skip-focus="true"
+      className="agent-notch-card-present"
+      style={{
+        width: '100%',
+        maxHeight,
+        borderRadius: 20,
+        overflowY: 'auto',
+        overflowX: 'hidden',
+        minWidth: 0,
+        position: 'relative'
+      }}
+    >
+      {children}
+    </div>
+  )
+}
 
 export interface NotchHistoryRestoreState {
   isDismissing: boolean
@@ -739,6 +779,9 @@ export function computeNotchRegion(
  */
 export function deriveShowBottomHint(params: {
   isEditingText: boolean
+  composerIntent?: 'focus' | 'edit' | null
+  isDismissing?: boolean
+  hasActiveStagedCard?: boolean
   phase: string
   showCards: boolean
   showAnswer: boolean
@@ -750,19 +793,29 @@ export function deriveShowBottomHint(params: {
   stagedPrompt?: unknown
   hasPreviewModel: boolean
 }): boolean {
-  return (
-    !params.isEditingText &&
-    params.phase !== 'listening' &&
-    params.showCards &&
-    (params.showAnswer ||
-      params.results !== null ||
-      params.weather !== null ||
-      params.emailList !== null ||
-      (params.scheduleCard ?? null) !== null ||
-      (params.stagedDraft ?? null) !== null ||
-      (params.stagedPrompt ?? null) !== null ||
-      params.hasPreviewModel)
-  )
+  if (params.isDismissing) return false
+  const isEditingTopPrompt =
+    params.composerIntent !== undefined
+      ? params.composerIntent === 'edit'
+      : params.isEditingText
+  if (isEditingTopPrompt) return false
+  if (params.phase === 'idle') {
+    return params.composerIntent === 'focus'
+  }
+  if (params.phase === 'listening' || params.phase === 'processing') {
+    return false
+  }
+  if (params.phase === 'acting') {
+    return Boolean(
+      params.hasActiveStagedCard ||
+        (params.stagedDraft ?? null) !== null ||
+        (params.stagedPrompt ?? null) !== null
+    )
+  }
+  if (params.phase === 'result' || params.phase === 'error') {
+    return true
+  }
+  return false
 }
 
 /**
