@@ -274,17 +274,17 @@ html {
 }
 
 .vd-nav__btn--download {
-  height: 2.375rem;
-  gap: 6px;
-  padding: 0 18px;
+  height: 2.125rem;
+  gap: 5px;
+  padding: 0 14px;
   border: 1px solid transparent;
   border-radius: 9999px;
   background: #000;
   color: #fff;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 22px;
-  letter-spacing: 0;
+  line-height: 1;
+  letter-spacing: -0.01em;
   transition: background-color 320ms;
 }
 
@@ -297,8 +297,8 @@ html {
 }
 
 .vd-nav__btn--download svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
 }
 
