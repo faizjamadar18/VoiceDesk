@@ -2116,7 +2116,11 @@ export default function Notch(): JSX.Element {
       )}
 
       {showCards && emailList && (
-        <div className="kestrel-email-list">
+        <div
+          className="kestrel-email-list"
+          data-agent-notch-skip-focus="true"
+          style={{ maxHeight: answerMaxHeight, overflowY: 'auto', overflowX: 'hidden' }}
+        >
           <div className="kestrel-email-list-title">{emailList.title}</div>
           <ul className="kestrel-email-list-rows">
             {emailList.rows.map((row, index) => (
@@ -2133,46 +2137,54 @@ export default function Notch(): JSX.Element {
       )}
 
       {showCards && scheduleCard && (
-        <ScheduleCard card={scheduleCard} maxHeight={NOTCH_ANSWER_MAX_HEIGHT_PX} />
+        <ScheduleCard card={scheduleCard} maxHeight={answerMaxHeight} />
       )}
 
       {showCards && emailReply && (
-        <EmailReplyCard
-          card={emailReply}
-          onCopy={(text) => window.kestrel?.copyToClipboard(text)}
-        />
+        <ConfirmationCardFrame maxHeight={confirmationMaxHeight}>
+          <EmailReplyCard
+            card={emailReply}
+            onCopy={(text) => window.kestrel?.copyToClipboard(text)}
+          />
+        </ConfirmationCardFrame>
       )}
 
       {showCards && emailCompose && (
-        <GmailComposeCard
-          card={emailCompose}
-          busy={pendingDecision?.busy}
-          onSend={(updated) =>
-            decide('confirm', updated as unknown as Record<string, unknown>)
-          }
-          onDiscard={() => decide('cancel')}
-          onCopy={(text) => window.kestrel?.copyToClipboard(text)}
-        />
+        <ConfirmationCardFrame maxHeight={confirmationMaxHeight}>
+          <GmailComposeCard
+            card={emailCompose}
+            busy={pendingDecision?.busy}
+            onSend={(updated) =>
+              decide('confirm', updated as unknown as Record<string, unknown>)
+            }
+            onDiscard={() => decide('cancel')}
+            onCopy={(text) => window.kestrel?.copyToClipboard(text)}
+          />
+        </ConfirmationCardFrame>
       )}
 
       {showCards && calendarEvent && (
-        <GoogleCalendarCard
-          card={calendarEvent}
-          busy={pendingDecision?.busy}
-          onConfirm={(updated) =>
-            decide('confirm', updated as unknown as Record<string, unknown>)
-          }
-          onDiscard={() => decide('cancel')}
-        />
+        <ConfirmationCardFrame maxHeight={confirmationMaxHeight}>
+          <GoogleCalendarCard
+            card={calendarEvent}
+            busy={pendingDecision?.busy}
+            onConfirm={(updated) =>
+              decide('confirm', updated as unknown as Record<string, unknown>)
+            }
+            onDiscard={() => decide('cancel')}
+          />
+        </ConfirmationCardFrame>
       )}
 
       {showCards && driveCard && (
-        <GoogleDriveCard
-          card={driveCard}
-          busy={pendingDecision?.busy}
-          onConfirm={(data) => decide('confirm', data)}
-          onDiscard={() => decide('cancel')}
-        />
+        <ConfirmationCardFrame maxHeight={confirmationMaxHeight}>
+          <GoogleDriveCard
+            card={driveCard}
+            busy={pendingDecision?.busy}
+            onConfirm={(data) => decide('confirm', data)}
+            onDiscard={() => decide('cancel')}
+          />
+        </ConfirmationCardFrame>
       )}
 
       {showCards && notionCard && (
