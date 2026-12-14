@@ -1781,7 +1781,8 @@ export default function Notch(): JSX.Element {
   const handleSubmitText = (newText: string): void => {
     stagedKeyboardFocusRef.current = false
     window.kestrel?.setNotchFocusable(false)
-    setIsEditingText(false)
+    setComposerIntent(null)
+    setIsRestoringComposer(false)
     setTypedDraft('')
     setTranscript(newText)
     setPhase('acting')
@@ -1818,20 +1819,33 @@ export default function Notch(): JSX.Element {
 
   const handleRequestStagedKeyboardFocus = (focused: boolean): void => {
     stagedKeyboardFocusRef.current = focused
-    isEditingTextRef.current = isEditingTopTextRef.current || focused
+    isEditingTextRef.current = composerIntentRef.current !== null || focused
     window.kestrel?.setNotchFocusable?.(focused)
   }
 
-  const handleCancelEdit = (): void => {
+  const handleCancelTopEdit = (): void => {
     window.kestrel?.setNotchFocusable(false)
-    setIsEditingText(false)
+    setComposerIntent(null)
     setTypedDraft('')
+    setIsRestoringComposer(true)
     if (!transcript.trim()) {
       startDismissAnimation()
     }
   }
 
-  cancelEditRef.current = handleCancelEdit
+  const handleCancelBottomFocus = (): void => {
+    bottomComposerTextareaRef.current?.blur?.()
+    if (!hasOtherExpandedContentRef.current) {
+      startDismissAnimation()
+      return
+    }
+    window.kestrel?.setNotchFocusable(false)
+    setComposerIntent(null)
+    setTypedDraft('')
+  }
+
+  cancelTopEditRef.current = handleCancelTopEdit
+  cancelBottomFocusRef.current = handleCancelBottomFocus
 
   const handleRemoveSelectedText = (
     item: NotchContextItem,
