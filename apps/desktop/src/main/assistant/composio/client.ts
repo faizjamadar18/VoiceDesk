@@ -167,14 +167,15 @@ export class ComposioClient {
     const slugs: string[] = []
     const seen = new Set<string>()
     const items = result.items
-    if (Array.isArray(items)) {
-      for (const item of items) {
-        if (!isRecord(item)) continue
-        const slug = stringField(item, 'slug')?.toLowerCase()
-        if (!slug || seen.has(slug)) continue
-        seen.add(slug)
-        slugs.push(slug)
-      }
+    if (!Array.isArray(items)) {
+      throw new ComposioError('Composio did not return a toolkit list.')
+    }
+    for (const item of items) {
+      const slug = isRecord(item) ? stringField(item, 'slug')?.toLowerCase() : null
+      if (!slug) throw new ComposioError('Composio returned an invalid toolkit.')
+      if (seen.has(slug)) continue
+      seen.add(slug)
+      slugs.push(slug)
     }
     return slugs
   }
