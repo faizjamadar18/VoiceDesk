@@ -231,6 +231,7 @@ export interface ScreenDirective {
 }
 
 export type Directive =
+  | { kind: 'connection_error'; message: string }
   | AnswerDirective
   | ToolDirective
   | NoDirective
@@ -238,6 +239,9 @@ export type Directive =
 
 /** What the planner knows beyond the spoken transcript itself. */
 export interface PlanContext {
+  panelReply?: string
+  /** Categories the router can recognize but cannot execute. */
+  connectionFailures?: ReadonlyMap<string, string>
   /** Text the user highlighted in another app when the turn started. */
   selectedText?: string | null
   /** Optional `ACTIVE NOTIFICATION CARD:` section injected dynamically per turn. */
