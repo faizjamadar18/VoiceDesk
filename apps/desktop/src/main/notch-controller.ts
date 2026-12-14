@@ -17,6 +17,7 @@ import {
   type ScreenAskInput
 } from '../shared/types'
 import type { ActionClient, ActOptions, ActTurnImage, ActTurnShot } from './action-client'
+import { confirmationError, toFriendlyError } from './assistant/friendly-error'
 import {
   insertGestureMarkers,
   migrateGestureMarkers
@@ -150,6 +151,7 @@ interface StateExtras {
 
 /** A write the user still has to decide on. Kept in the main process only. */
 interface PendingDecision {
+  busy?: boolean
   kind: 'confirm' | 'undo'
   planId: string
   target: string | null
@@ -167,6 +169,7 @@ interface ActiveSession {
   endTimer: NodeJS.Timeout | null
   turnError: Error | null
   screenTurn: Promise<ScreenTurn> | null
+  panelReply?: string
   targetEditable?: boolean | null
 }
 
@@ -184,6 +187,7 @@ const FILE_RESULTS_SAFETY_MS = 120_000
 const DEFAULT_SCREEN_QUESTION = 'What is this?'
 const DEFAULT_SCREEN_RESULT_VISIBLE_MS = 8_000
 const REPLACE_SELECTION_FAILED = "Couldn't replace your selection."
+const NO_SPEECH_MESSAGE = "I couldn't hear you."
 const SCREEN_ACTION_DISABLED_MESSAGE =
   'Point and ask about your screen is turned off in Agent settings.'
 /** A short beat after the voice ends before the notch leaves. */
@@ -323,6 +327,7 @@ export class NotchController {
   /** Active staged prompt card (preserved when parked via outside-click dismiss). */
   private stagedPrompt: NotchStagedPrompt | null = null
   private lastState: NotchStatePayload | null = null
+  private showingAnswer = false
   /** Live activity tags for the current turn, oldest first. */
   private turnSteps: NotchActivityStep[] = []
   /** Monotonic per-turn id suffix for tool pills. */
@@ -692,6 +697,7 @@ export class NotchController {
       endTimer: null,
       turnError: null,
       screenTurn: null,
+      panelReply: this.visiblePanelReply(),
       ...(pendingEditable !== undefined ? { targetEditable: pendingEditable } : {})
     }
     this.session = session
