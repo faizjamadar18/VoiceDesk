@@ -948,8 +948,10 @@ export default function Notch(): JSX.Element {
   const isDismissingRef = useRef(isDismissing)
   isDismissingRef.current = isDismissing
   const hasExpandedContentRef = useRef(false)
+  const hasOtherExpandedContentRef = useRef(false)
   const stopLocalMediaRef = useRef<((options?: { skipSound?: boolean }) => void) | null>(null)
-  const cancelEditRef = useRef<(() => void) | null>(null)
+  const cancelTopEditRef = useRef<(() => void) | null>(null)
+  const cancelBottomFocusRef = useRef<(() => void) | null>(null)
   const phaseRef = useRef<NotchPhase>('idle')
   phaseRef.current = phase
 
@@ -1215,7 +1217,8 @@ export default function Notch(): JSX.Element {
     const api = window.kestrel
     const dismissAnimator = createDismissAnimator({
       onStart: () => {
-        setIsEditingText(false)
+        setComposerIntent(null)
+        setIsRestoringComposer(false)
         setTypedDraft('')
         window.kestrel?.setNotchFocusable(false)
         stopLocalMedia()
@@ -1300,7 +1303,8 @@ export default function Notch(): JSX.Element {
     const offStart = api.onNotchStart(({ sessionId, handsFree: startHandsFree, skipSound }) => {
       dismissAnimator.cancel()
       setIsDismissing(false)
-      setIsEditingText(false)
+      setComposerIntent(null)
+      setIsRestoringComposer(false)
       setTypedDraft('')
       window.kestrel?.setNotchFocusable(false)
       teardown(false, { skipSound: true })
@@ -1350,7 +1354,8 @@ export default function Notch(): JSX.Element {
 
         dismissAnimator.cancel()
         setIsDismissing(false)
-        setIsEditingText(false)
+        setComposerIntent(null)
+        setIsRestoringComposer(false)
         setTypedDraft('')
         if (!keepStagedFocus) {
           stagedKeyboardFocusRef.current = false
@@ -1362,7 +1367,8 @@ export default function Notch(): JSX.Element {
       if (state.phase === 'idle') {
         dismissAnimator.cancel()
         setIsDismissing(false)
-        setIsEditingText(false)
+        setComposerIntent(null)
+        setIsRestoringComposer(false)
         setTypedDraft('')
         if (stagedKeyboardFocusRef.current) {
           stagedKeyboardFocusRef.current = false
@@ -1451,7 +1457,8 @@ export default function Notch(): JSX.Element {
       dismissAnimator.cancel()
       setIsDismissing(false)
       setHandsFree(false)
-      setIsEditingText(false)
+      setComposerIntent(null)
+      setIsRestoringComposer(false)
       setTypedDraft('')
       hoveredRef.current = false
       setHovered(false)
