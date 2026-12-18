@@ -19,6 +19,13 @@ const DEFAULTS = {
   maxChars: 160
 } as const
 
+// Smaller opening chunk halves first-audio latency on local ONNX synthesis
+// while leaving later chunks long enough for natural prosody.
+const OPENING_CHUNK_DEFAULTS = {
+  targetWords: 6,
+  minWords: 4
+} as const
+
 const TERMINATORS = new Set(['.', ',', ';', ':', '!', '?', '—', '–'])
 
 function endsWithTerminator(word: string): boolean {
@@ -35,6 +42,10 @@ export function splitSpeechChunks(text: string, options: SpeechChunkOptions = {}
   const normalized = text.replace(/\s+/g, ' ').trim()
   if (!normalized) return []
 
+  const hasExplicitWordSizing =
+    options.targetWords !== undefined ||
+    options.maxWords !== undefined ||
+    options.minWords !== undefined
   const maxWords = Math.max(1, positiveCount(options.maxWords, DEFAULTS.maxWords))
   const targetWords = Math.min(maxWords, positiveCount(options.targetWords, DEFAULTS.targetWords))
   const minWords = positiveCount(options.minWords, DEFAULTS.minWords)
@@ -61,12 +72,20 @@ export function splitSpeechChunks(text: string, options: SpeechChunkOptions = {}
     buffer.push(word)
     bufferChars = buffer.length === 1 ? word.length : bufferChars + 1 + word.length
 
-    if (buffer.length >= targetWords) {
-      // Prefer the nearest chunk-final terminator, but never cut below minWords.
-      // buffer.length equals targetWords here, so the default cut is in range.
+    const isOpeningChunk = chunks.length === 0 && !hasExplicitWordSizing
+    const activeTargetWords = isOpeningChunk
+      ? Math.min(targetWords, OPENING_CHUNK_DEFAULTS.targetWords)
+      : targetWords
+    const activeMinWords = isOpeningChunk
+      ? Math.min(activeTargetWords, OPENING_CHUNK_DEFAULTS.minWords)
+      : minWords
+
+    if (buffer.length >= activeTargetWords) {
+      // Prefer the nearest chunk-final terminator, but never cut below activeMinWords.
+      // buffer.length equals activeTargetWords here, so the default cut is in range.
       let cut = buffer.length
       for (let index = buffer.length - 1; index >= 0; index -= 1) {
-        if (endsWithTerminator(buffer[index]) && index + 1 >= minWords) {
+        if (endsWithTerminator(buffer[index]) && index + 1 >= activeMinWords) {
           cut = index + 1
           break
         }
