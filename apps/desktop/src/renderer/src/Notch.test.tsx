@@ -240,10 +240,14 @@ function setupMockEnvironment(): void {
   if (!globals.AudioContext) {
     globals.AudioContext = class FakeAudioContext {
       sampleRate = 16000
+      currentTime = 0
       state = 'running'
       destination = {}
       async resume(): Promise<void> {}
       async close(): Promise<void> {}
+      async decodeAudioData(): Promise<{ duration: number }> {
+        return { duration: 0.35 }
+      }
       createMediaStreamSource() {
         return { connect: vi.fn(), disconnect: vi.fn() }
       }
@@ -254,6 +258,25 @@ function setupMockEnvironment(): void {
           disconnect: vi.fn()
         }
         return latestProcessor
+      }
+      createAnalyser() {
+        return {
+          fftSize: 256,
+          smoothingTimeConstant: 0.3,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          getFloatTimeDomainData: vi.fn()
+        }
+      }
+      createBufferSource() {
+        return {
+          buffer: null,
+          onended: null,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn()
+        }
       }
       createGain() {
         return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }
@@ -2072,6 +2095,98 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
       const restoredComposer = findNode(container, (n) => hasClass(n, 'agent-notch-composer'))
       expect(restoredComposer).not.toBeNull()
       expect(hasClass(restoredComposer!, 'is-restoring')).toBe(true)
+    })
+
+    it('adopts main-pushed speechStreamId during acting without re-invoking startSpeechStream and renders responding mode immediately once answer text appears', async () => {
+      const { api, callbacks } = installFakeKestrelApi()
+      const startSpeechStream = vi.fn()
+      const cancelSpeechStream = vi.fn()
+      let onSpeechChunkCb: ((payload: { requestId: string; audio: Uint8Array }) => void) | undefined
+      let onSpeechDoneCb: ((payload: { requestId: string }) => void) | undefined
+      ;(api as Record<string, unknown>).startSpeechStream = startSpeechStream
+      ;(api as Record<string, unknown>).cancelSpeechStream = cancelSpeechStream
+      ;(api as Record<string, unknown>).onSpeechChunk = vi.fn((cb) => {
+        onSpeechChunkCb = cb
+        return () => {}
+      })
+      ;(api as Record<string, unknown>).onSpeechStreamDone = vi.fn((cb) => {
+        onSpeechDoneCb = cb
+        return () => {}
+      })
+      ;(api as Record<string, unknown>).onSpeechStreamError = vi.fn(() => () => {})
+
+      let resolveDecode!: (value: AudioBuffer) => void
+      const OrigAudioContext = globalThis.AudioContext
+      globalThis.AudioContext = class DeferredDecodeAudioContext extends OrigAudioContext {
+        override async decodeAudioData(): Promise<AudioBuffer> {
+          return new Promise<AudioBuffer>((resolve) => {
+            resolveDecode = resolve
+          })
+        }
+      } as unknown as typeof AudioContext
+
+      try {
+        await act(async () => {
+          root.render(createElement(Notch))
+          await flushMicrotasks()
+        })
+
+        // 1. Main starts stream early during acting -> Notch adopts stream without calling startSpeechStream
+        await act(async () => {
+          callbacks.onState?.({
+            phase: 'acting',
+            transcript: 'check my inbox',
+            message: 'Writing the reply…',
+            speechStreamId: 'main-speech-42',
+            steps: [{ id: 'gmail-1', toolName: 'gmail_read', label: 'Running Gmail…', state: 'done' }],
+            at: Date.now()
+          })
+        })
+        expect(startSpeechStream).not.toHaveBeenCalled()
+        expect(findNode(container, (n) => getAttr(n, 'aria-label') === 'Stop')).not.toBeNull()
+
+        // 2. Chunk arrives, but decodeAudioData has not settled yet -> not speaking yet (voice orb still loading/hidden)
+        await act(async () => {
+          onSpeechChunkCb?.({ requestId: 'main-speech-42', audio: new Uint8Array([1, 2, 3]) })
+          await flushMicrotasks()
+        })
+        const muteBeforeDecode = findNode(
+          container,
+          (n) => getAttr(n, 'aria-label') === 'Mute agent voice'
+        )
+        expect(muteBeforeDecode === null || getProps(muteBeforeDecode)?.disabled === true).toBe(true)
+
+        // 3. Once result text arrives alongside matching speechStreamId, Notch immediately leaves thinking mode
+        //    (no AgentActivityFooter) while Stop stays visible and startSpeechStream still stays uncalled
+        await act(async () => {
+          callbacks.onState?.({
+            phase: 'result',
+            transcript: 'check my inbox',
+            message: 'You have two emails from Sarah.',
+            spoken: 'You have two emails from Sarah.',
+            speechStreamId: 'main-speech-42',
+            steps: [{ id: 'gmail-1', toolName: 'gmail_read', label: 'Running Gmail…', state: 'done' }],
+            at: Date.now()
+          })
+        })
+        expect(startSpeechStream).not.toHaveBeenCalled()
+        expect(findNode(container, (n) => hasClass(n, 'agent-notch-activity'))).toBeNull()
+        expect(textOf(container)).toContain('You have two emails from Sarah.')
+        expect(findNode(container, (n) => getAttr(n, 'aria-label') === 'Stop')).not.toBeNull()
+        const muteActive = findNode(container, (n) => getAttr(n, 'aria-label') === 'Mute agent voice')
+        expect(muteActive).not.toBeNull()
+        expect(getProps(muteActive!)?.disabled).toBe(false)
+
+        // 4. Resolving decode schedules buffer and completes stream cleanly
+        await act(async () => {
+          resolveDecode({ duration: 0.25 } as unknown as AudioBuffer)
+          await flushMicrotasks()
+          onSpeechDoneCb?.({ requestId: 'main-speech-42' })
+          await flushMicrotasks()
+        })
+      } finally {
+        globalThis.AudioContext = OrigAudioContext
+      }
     })
 
     it('deriveShowBottomHint renders across idle-focused, result, and error screens and hides on collapse/acting/dismiss/edit', () => {

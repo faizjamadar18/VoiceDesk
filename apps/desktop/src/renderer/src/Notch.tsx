@@ -126,7 +126,10 @@ let speechRequestSeq = 0
 let activeSpeechStream: {
   requestId: string
   close: (cancelRemote: boolean) => void
+  setFallbackText: (nextText: string | null) => void
 } | null = null
+let lastHandledMainStreamId: string | null = null
+let mainStreamFailedBeforeFallbackId: string | null = null
 
 function getSpeechPlayer(): SpeechPlayer {
   if (speechSink === null) speechSink = new WebAudioSink()
@@ -224,6 +227,7 @@ function cancelSpeech(onEnd?: () => void): void {
 function playKokoroAudio(
   audioBytes: Uint8Array,
   run: number,
+  onStart?: () => void,
   onEnd?: () => void
 ): void {
   try {
@@ -235,6 +239,14 @@ function playKokoroAudio(
     const audio = new Audio(url)
     currentAudio = audio
 
+    let started = false
+    const safeStart = (): void => {
+      if (started || settled || run !== speechRun) return
+      started = true
+      notifySpeech(true)
+      onStart?.()
+    }
+
     let settled = false
     const settle = (): void => {
       if (settled || run !== speechRun) return
@@ -245,6 +257,7 @@ function playKokoroAudio(
       onEnd?.()
     }
 
+    audio.onplaying = safeStart
     audio.onended = settle
     audio.onerror = () => {
       console.warn('[notch] Kokoro audio playback error')
@@ -262,10 +275,13 @@ function playKokoroAudio(
       settle()
     }, watchdogMs)
 
-    audio.play().catch((err) => {
-      console.warn('[notch] Audio play failed:', err)
-      settle()
-    })
+    audio
+      .play()
+      .then(() => safeStart())
+      .catch((err) => {
+        console.warn('[notch] Audio play failed:', err)
+        settle()
+      })
   } catch (err) {
     console.warn('[notch] Failed to initialize audio element for Kokoro:', err)
     if (run === speechRun) {
@@ -419,9 +435,15 @@ function playFullSpeech(
           return
         }
         if (audioBytes && audioBytes.length > 0) {
-          safeReady()
-          onStart?.()
-          playKokoroAudio(audioBytes, run, onEnd)
+          playKokoroAudio(
+            audioBytes,
+            run,
+            () => {
+              safeReady()
+              onStart?.()
+            },
+            onEnd
+          )
         } else {
           safeReady()
           fallbackSpeechSynthesis(text, run, onStart, onEnd)
@@ -456,18 +478,18 @@ interface SpeechStreamApi {
   ) => () => void
 }
 
-function getSpeechStreamApi(): SpeechStreamApi | null {
+type SpeechStreamListenerApi = Omit<SpeechStreamApi, 'startSpeechStream'>
+
+function getSpeechStreamListenerApi(): SpeechStreamListenerApi | null {
   const bridge = window.kestrel ?? window.api
   if (!bridge) return null
   const {
-    startSpeechStream,
     cancelSpeechStream,
     onSpeechChunk,
     onSpeechStreamDone,
     onSpeechStreamError
   } = bridge
   if (
-    typeof startSpeechStream !== 'function' ||
     typeof cancelSpeechStream !== 'function' ||
     typeof onSpeechChunk !== 'function' ||
     typeof onSpeechStreamDone !== 'function' ||
@@ -476,7 +498,6 @@ function getSpeechStreamApi(): SpeechStreamApi | null {
     return null
   }
   return {
-    startSpeechStream,
     cancelSpeechStream,
     onSpeechChunk,
     onSpeechStreamDone,
@@ -484,26 +505,50 @@ function getSpeechStreamApi(): SpeechStreamApi | null {
   }
 }
 
-/**
- * Streaming path: main synthesizes one sentence at a time and sends each WAV
- * chunk here. The player schedules chunks back to back so the first sentence
- * plays while the rest are still being synthesized.
- */
-function streamSpeech(
-  text: string,
-  run: number,
-  options?: SpeechSynthesizeOptions,
-  onReady?: () => void,
-  onStart?: () => void,
+function getSpeechStreamApi(): SpeechStreamApi | null {
+  const bridge = window.kestrel ?? window.api
+  const listenerApi = getSpeechStreamListenerApi()
+  if (!bridge || !listenerApi) return null
+  if (typeof bridge.startSpeechStream !== 'function') return null
+  return {
+    startSpeechStream: bridge.startSpeechStream,
+    ...listenerApi
+  }
+}
+
+interface RunSpeechStreamParams {
+  requestId: string
+  text: string | null
+  run: number
+  options?: SpeechSynthesizeOptions
+  startRemote: boolean
+  onReady?: () => void
+  onStart?: () => void
   onEnd?: () => void
-): void {
-  const api = getSpeechStreamApi()
-  if (api === null) {
-    playFullSpeech(text, run, options, onReady, onStart, onEnd)
+}
+
+function runSpeechStream({
+  requestId,
+  text,
+  run,
+  options,
+  startRemote,
+  onReady,
+  onStart,
+  onEnd
+}: RunSpeechStreamParams): void {
+  const api = startRemote ? getSpeechStreamApi() : null
+  const listenerApi = api ?? getSpeechStreamListenerApi()
+  if (startRemote && api === null) {
+    playFullSpeech(text ?? '', run, options, onReady, onStart, onEnd)
+    return
+  }
+  if (listenerApi === null) {
+    onReady?.()
     return
   }
 
-  const requestId = createSpeechRequestId()
+  let fallbackText = text
   const player = getSpeechPlayer()
 
   let ready = false
@@ -563,15 +608,21 @@ function streamSpeech(
     settled = true
     unsubscribe()
     if (run !== speechRun) return
-    console.warn('[notch] speech stream failed, falling back to speech-synthesis:', reason)
     sendCancelSpeechStream(requestId)
     resetSpeechPlayer()
+    if (!fallbackText) {
+      mainStreamFailedBeforeFallbackId = requestId
+      safeReady()
+      notifySpeech(false)
+      onEnd?.()
+      return
+    }
+    console.warn('[notch] speech stream failed, falling back to speech-synthesis:', reason)
     safeReady()
-    fallbackSpeechSynthesis(text, run, onStart, onEnd)
+    fallbackSpeechSynthesis(fallbackText, run, onStart, onEnd)
   }
 
   const finishPlayback = (): void => {
-    // Everything has been handed to the player; wait for it to drain.
     const drain = (): void => {
       clearDrain()
       complete()
@@ -586,7 +637,6 @@ function streamSpeech(
     console.warn('[notch] speech stream stalled, ending after the audio already received')
     doneSeen = true
     unsubscribe()
-    // Let the buffered tail play out, then end normally. complete() is idempotent.
     finishPlayback()
   }
 
@@ -595,21 +645,31 @@ function streamSpeech(
     stallTimer = setTimeout(onStall, SPEECH_STREAM_STALL_MS)
   }
 
-  offChunk = api.onSpeechChunk((payload) => {
+  offChunk = listenerApi.onSpeechChunk((payload) => {
     if (settled || doneSeen || run !== speechRun || payload.requestId !== requestId) return
     clearWatchdog()
     armStall()
-    safeReady()
-    if (!started) {
-      started = true
-      notifySpeech(true)
-      onStart?.()
-    }
     chunkCount += 1
-    player.enqueue(payload.audio)
+    // VoiceOS flips speaking only once decoded audio is genuinely scheduled for playback.
+    player.enqueue(payload.audio, {
+      onScheduled: () => {
+        if (settled || run !== speechRun) return
+        safeReady()
+        if (!started) {
+          started = true
+          notifySpeech(true)
+          onStart?.()
+        }
+      },
+      onError: () => {
+        if (!started && !settled && run === speechRun) {
+          fallToWebSpeech('chunk decode failed')
+        }
+      }
+    })
   })
 
-  offDone = api.onSpeechStreamDone((payload) => {
+  offDone = listenerApi.onSpeechStreamDone((payload) => {
     if (settled || doneSeen || run !== speechRun || payload.requestId !== requestId) return
     clearWatchdog()
     clearStall()
@@ -621,7 +681,7 @@ function streamSpeech(
     finishPlayback()
   })
 
-  offError = api.onSpeechStreamError((payload) => {
+  offError = listenerApi.onSpeechStreamError((payload) => {
     if (settled || run !== speechRun || payload.requestId !== requestId) return
     fallToWebSpeech(payload.message || 'speech stream error')
   })
@@ -631,6 +691,9 @@ function streamSpeech(
     close: (cancelRemote: boolean): void => {
       unsubscribe()
       if (cancelRemote) sendCancelSpeechStream(requestId)
+    },
+    setFallbackText: (nextText: string | null): void => {
+      if (nextText && nextText.trim()) fallbackText = nextText.trim()
     }
   }
 
@@ -639,11 +702,38 @@ function streamSpeech(
     fallToWebSpeech(`no speech chunk within ${SPEECH_STREAM_START_MS / 1000}s`)
   }, SPEECH_STREAM_START_MS)
 
-  try {
-    api.startSpeechStream(requestId, text, options)
-  } catch (error) {
-    fallToWebSpeech(error instanceof Error ? error.message : 'speech stream failed')
+  if (startRemote && api) {
+    try {
+      api.startSpeechStream(requestId, text ?? '', options)
+    } catch (error) {
+      fallToWebSpeech(error instanceof Error ? error.message : 'speech stream failed')
+    }
   }
+}
+
+/**
+ * Streaming path: main synthesizes one sentence at a time and sends each WAV
+ * chunk here. The player schedules chunks back to back so the first sentence
+ * plays while the rest are still being synthesized.
+ */
+function streamSpeech(
+  text: string,
+  run: number,
+  options?: SpeechSynthesizeOptions,
+  onReady?: () => void,
+  onStart?: () => void,
+  onEnd?: () => void
+): void {
+  runSpeechStream({
+    requestId: createSpeechRequestId(),
+    text,
+    run,
+    options,
+    startRemote: true,
+    onReady,
+    onStart,
+    onEnd
+  })
 }
 
 /**
@@ -1328,6 +1418,8 @@ export default function Notch(): JSX.Element {
 
     const offCancel = api.onNotchCancel((payload) => {
       setHandsFree(false)
+      lastHandledMainStreamId = null
+      mainStreamFailedBeforeFallbackId = null
       teardown(false, { skipSound: Boolean(payload?.skipSound) })
       if (!dismissAnimator.isActive()) {
         resetContent()
@@ -1418,13 +1510,23 @@ export default function Notch(): JSX.Element {
         setRowError(null)
         setOpeningId(null)
       }
+      if (state.phase === 'idle' || state.phase === 'listening') {
+        lastHandledMainStreamId = null
+        mainStreamFailedBeforeFallbackId = null
+      }
+      const mainStreamId =
+        typeof state.speechStreamId === 'string' && state.speechStreamId.trim()
+          ? state.speechStreamId.trim()
+          : null
+
       const speechPlan = getNotchSpeechPlan({
         spoken: state.spoken,
         voiceId: agentVoiceIdRef.current,
         speed: agentVoiceSpeedRef.current,
         enabled: agentVoiceEnabledRef.current
       })
-      if (speechPlan.shouldSpeak) {
+      const triggerPlaySpeech = (): void => {
+        if (!speechPlan.shouldSpeak) return
         setIsSynthesizing(true)
         playSpeech(
           speechPlan.text,
@@ -1435,7 +1537,59 @@ export default function Notch(): JSX.Element {
         )
         // A spoken answer already signals completion; suppress the muted cue.
         completionSoundRef.current = true
+      }
+
+      if (mainStreamId) {
+        if (!agentVoiceEnabledRef.current) {
+          sendCancelSpeechStream(mainStreamId)
+          if (activeSpeechStream?.requestId === mainStreamId) {
+            cancelSpeech(() => setIsSpeaking(false))
+          }
+          setIsSynthesizing(false)
+        } else if (activeSpeechStream?.requestId === mainStreamId) {
+          if (speechPlan.shouldSpeak) {
+            activeSpeechStream.setFallbackText(speechPlan.text)
+            completionSoundRef.current = true
+          }
+        } else if (lastHandledMainStreamId !== mainStreamId) {
+          if (getSpeechStreamListenerApi()) {
+            lastHandledMainStreamId = mainStreamId
+            mainStreamFailedBeforeFallbackId = null
+            setIsSynthesizing(true)
+            stopSpeech()
+            const run = ++speechRun
+            notifySpeech(true)
+            runSpeechStream({
+              requestId: mainStreamId,
+              text: speechPlan.shouldSpeak ? speechPlan.text : null,
+              run,
+              options: {
+                voice: agentVoiceIdRef.current,
+                speed: agentVoiceSpeedRef.current
+              },
+              startRemote: false,
+              onReady: () => setIsSynthesizing(false),
+              onStart: () => setIsSpeaking(true),
+              onEnd: () => {
+                setIsSynthesizing(false)
+                setIsSpeaking(false)
+              }
+            })
+            completionSoundRef.current = true
+          } else {
+            lastHandledMainStreamId = mainStreamId
+            triggerPlaySpeech()
+          }
+        } else if (mainStreamFailedBeforeFallbackId === mainStreamId && speechPlan.shouldSpeak) {
+          mainStreamFailedBeforeFallbackId = null
+          triggerPlaySpeech()
+        }
+      } else if (speechPlan.shouldSpeak) {
+        triggerPlaySpeech()
       } else {
+        if ((state.phase === 'result' || state.phase === 'error') && activeSpeechStream !== null) {
+          cancelSpeech(() => setIsSpeaking(false))
+        }
         setIsSynthesizing(false)
       }
       if (state.phase === 'result' && !completionSoundRef.current) {
@@ -1463,6 +1617,8 @@ export default function Notch(): JSX.Element {
       hoveredRef.current = false
       setHovered(false)
       window.kestrel?.setNotchFocusable(false)
+      lastHandledMainStreamId = null
+      mainStreamFailedBeforeFallbackId = null
       cancelSpeech(() => setIsSpeaking(false))
       setIsSynthesizing(false)
       clearCountdown()
@@ -1947,11 +2103,16 @@ export default function Notch(): JSX.Element {
     hasBottomComposer: showBottomComposer
   })
 
+  const hasVisibleResult =
+    showAnswer ||
+    (showCards && (results !== null || showsCard || pendingDecision !== null))
+
   const presentation = deriveNotchPresentation({
     phase: isComposing && phase === 'idle' ? 'result' : phase,
     isSynthesizing: isEditingTopPrompt ? false : isSynthesizing,
     isSpeaking: isEditingTopPrompt ? false : isSpeaking,
     hasExpandedContent,
+    hasVisibleResult,
     isDismissing,
     handsFree
   })
