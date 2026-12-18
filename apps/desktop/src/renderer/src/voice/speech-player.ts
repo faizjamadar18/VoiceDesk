@@ -15,6 +15,11 @@ export interface SpeechPlayerOptions {
   leadSeconds?: number
 }
 
+export interface SpeechPlayerEnqueueCallbacks {
+  onScheduled?: () => void
+  onError?: () => void
+}
+
 const DEFAULT_LEAD_SECONDS = 0.05
 
 /**
@@ -53,10 +58,10 @@ export class SpeechPlayer {
     return this.decodeFailureCount
   }
 
-  enqueue(bytes: Uint8Array): void {
+  enqueue(bytes: Uint8Array, callbacks?: SpeechPlayerEnqueueCallbacks): void {
     if (this.stopped) return
     this.pending += 1
-    this.decodes = this.decodes.then(() => this.playOne(bytes))
+    this.decodes = this.decodes.then(() => this.playOne(bytes, callbacks))
   }
 
   /** Resolves once every enqueued buffer has finished playing. */
@@ -76,7 +81,10 @@ export class SpeechPlayer {
     this.releaseWaiters()
   }
 
-  private async playOne(bytes: Uint8Array): Promise<void> {
+  private async playOne(
+    bytes: Uint8Array,
+    callbacks?: SpeechPlayerEnqueueCallbacks
+  ): Promise<void> {
     if (this.stopped) return
 
     let decoded: DecodedSpeechAudio
@@ -85,6 +93,7 @@ export class SpeechPlayer {
     } catch {
       this.decodeFailureCount += 1
       this.settleBuffer()
+      callbacks?.onError?.()
       return
     }
     if (this.stopped) return
@@ -107,8 +116,10 @@ export class SpeechPlayer {
 
     try {
       this.sink.schedule(decoded.handle, start, onEnded)
+      callbacks?.onScheduled?.()
     } catch {
       this.settleBuffer()
+      callbacks?.onError?.()
     }
   }
 
