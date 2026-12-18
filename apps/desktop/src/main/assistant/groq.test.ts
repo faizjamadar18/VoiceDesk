@@ -522,3 +522,137 @@ describe('Timezone, local time, and active notification context injection', () =
     expect(systemPrompts[4]).not.toContain('ACTIVE NOTIFICATION CARD:')
   })
 })
+
+function sseResponse(events: string[]): Response {
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const event of events) {
+        controller.enqueue(encoder.encode(event))
+      }
+      controller.close()
+    }
+  })
+  return new Response(stream, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream; charset=utf-8' }
+  })
+}
+
+describe('LLM SSE text streaming', () => {
+  it('streams incremental text deltas through GroqClient, ProviderLlmClient, and ResilientLlmClient and falls back cleanly on JSON', async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { stream?: boolean }
+      if (fetchMock.mock.calls.length === 1) {
+        expect(body.stream).toBe(true)
+        return sseResponse([
+          'data: {"choices":[{"delta":{"content":"⟦VOICE⟧ Short line."}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"\\nLIVE_RESPONSE: Full details."},"finish_reason":"stop"}]}\n\n',
+          'data: [DONE]\n\n'
+        ])
+      }
+      if (fetchMock.mock.calls.length === 2) {
+        expect(body.stream).toBe(true)
+        return sseResponse([
+          'data: {"choices":[{"delta":{"content":"One "}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"two"},"finish_reason":"stop"}]}\n\n',
+          'data: [DONE]\n\n'
+        ])
+      }
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'Non-streaming fallback.' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    })
+
+    const groqClient = new GroqClient('gsk_test', {
+      fetch: fetchMock as unknown as typeof fetch,
+      clock: FIXED_CLOCK
+    })
+    const groqDeltas: string[] = []
+    const groqReply = await groqClient.choose(
+      'hello',
+      [],
+      [],
+      null,
+      null,
+      null,
+      false,
+      (delta) => groqDeltas.push(delta)
+    )
+    expect(groqDeltas).toEqual(['⟦VOICE⟧ Short line.', '\nLIVE_RESPONSE: Full details.'])
+    expect(groqReply.content).toBe('⟦VOICE⟧ Short line.\nLIVE_RESPONSE: Full details.')
+
+    const resilientClient = resilientForConfig({
+      provider: 'openai',
+      apiKey: 'sk-test',
+      model: 'gpt-4o',
+      fetch: fetchMock as unknown as typeof fetch,
+      promptClock: FIXED_CLOCK
+    })
+    const providerDeltas: string[] = []
+    const providerReply = await resilientClient.choose(
+      'count',
+      [],
+      [],
+      null,
+      null,
+      null,
+      false,
+      (delta) => providerDeltas.push(delta)
+    )
+    expect(providerDeltas).toEqual(['One ', 'two'])
+    expect(providerReply.content).toBe('One two')
+
+    const fallbackDeltas: string[] = []
+    const fallbackReply = await groqClient.choose(
+      'fallback',
+      [],
+      [],
+      null,
+      null,
+      null,
+      false,
+      (delta) => fallbackDeltas.push(delta)
+    )
+    expect(fallbackReply.content).toBe('Non-streaming fallback.')
+    expect(fallbackDeltas).toEqual(['Non-streaming fallback.'])
+  })
+
+  it('assembles streamed OpenAI native tool calls without breaking tool invocation', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"gmail_read","arguments":"{\\"qu"}}]}}]}\n\n',
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"ery\\":\\"inbox\\"}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    )
+
+    const client = new ProviderLlmClient(
+      { provider: 'openai', apiKey: 'sk-test', model: 'gpt-4o' },
+      { fetch: fetchMock as unknown as typeof fetch, clock: FIXED_CLOCK }
+    )
+    const deltas: string[] = []
+    const reply = await client.choose(
+      'check email',
+      [
+        {
+          name: 'gmail_read',
+          description: 'Read email',
+          parameters: { type: 'object', properties: { query: { type: 'string' } } },
+          risk: 'read',
+          requiresConfirmation: false
+        }
+      ],
+      [],
+      null,
+      null,
+      null,
+      false,
+      (delta) => deltas.push(delta)
+    )
+
+    expect(deltas).toEqual([])
+    expect(reply.calls).toEqual([{ name: 'gmail_read', arguments: { query: 'inbox' } }])
+  })
+})

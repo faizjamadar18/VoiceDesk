@@ -14,6 +14,7 @@ import {
   type VisionCapabilityContext
 } from '../../shared/types'
 import {
+  assembleOpenAIChatSse,
   chooseProviderTools,
   completeProviderText,
   getOpenRouterModelMetadata,
@@ -107,6 +108,7 @@ interface ChatBody {
   tool_choice?: 'auto' | 'required'
   temperature: number
   max_tokens?: number
+  stream?: boolean
 }
 
 export class GroqClient implements LlmClient {
@@ -156,7 +158,8 @@ export class GroqClient implements LlmClient {
     selectedText?: string | null,
     activeNotificationContext?: string | null,
     images?: readonly AssistantTurnImage[] | null,
-    requireTool = false
+    requireTool = false,
+    onTextDelta?: (delta: string) => void
   ): Promise<LlmReply> {
     return this.chooseWithMemory(
       transcript,
@@ -167,7 +170,8 @@ export class GroqClient implements LlmClient {
       activeNotificationContext,
       undefined,
       images,
-      requireTool
+      requireTool,
+      onTextDelta
     )
   }
 
@@ -215,7 +219,8 @@ export class GroqClient implements LlmClient {
     activeNotificationContext?: string | null,
     timezoneOverride?: string | null,
     images?: readonly AssistantTurnImage[] | null,
-    requireTool = false
+    requireTool = false,
+    onTextDelta?: (delta: string) => void
   ): Promise<LlmReply> {
     const url = `${this.baseUrl}/chat/completions`
     const headers = {
@@ -245,6 +250,9 @@ export class GroqClient implements LlmClient {
         systemSuffix,
         requireToolCall
       )
+      if (onTextDelta) {
+        body.stream = true
+      }
       const startedAt = this.clock().getTime()
       response = await this.post(url, headers, body)
       elapsedMs = this.clock().getTime() - startedAt
@@ -285,7 +293,7 @@ export class GroqClient implements LlmClient {
       throw new GroqError('Groq planner request failed (no response).')
     }
 
-    const data = await this.parseResponseJson(response, 'Groq planner failed')
+    const data = await this.parseResponseJson(response, 'Groq planner failed', onTextDelta)
 
     const usage = usageFrom(data)
     console.info(
@@ -332,7 +340,11 @@ export class GroqClient implements LlmClient {
     return contentFromResponse(data) ?? ''
   }
 
-  private async parseResponseJson(response: Response, errorPrefix: string): Promise<unknown> {
+  private async parseResponseJson(
+    response: Response,
+    errorPrefix: string,
+    onTextDelta?: (delta: string) => void
+  ): Promise<unknown> {
     if (response.status === 429) {
       throw new GroqQuotaError(
         `Groq quota exhausted for ${this.model} (HTTP 429).`,
@@ -354,11 +366,31 @@ export class GroqClient implements LlmClient {
       )
     }
 
+    const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
+    if (onTextDelta && contentType.includes('text/event-stream')) {
+      try {
+        return await assembleOpenAIChatSse(response, onTextDelta)
+      } catch (error) {
+        if (error instanceof GroqError) throw error
+        const message =
+          error instanceof Error ? error.message : 'Groq stream failed'
+        throw new GroqError(message, { status: response.status })
+      }
+    }
+
+    let data: unknown
     try {
-      return await response.json()
+      data = await response.json()
     } catch {
       throw new GroqError('Groq response was not valid JSON.')
     }
+    if (onTextDelta) {
+      const reply = replyFromResponse(data)
+      if (reply.calls.length === 0 && reply.content) {
+        onTextDelta(reply.content)
+      }
+    }
+    return data
   }
 
   private buildBody(
@@ -1068,7 +1100,8 @@ export class ResilientLlmClient implements LlmClient {
     selectedText?: string | null,
     activeNotificationContext?: string | null,
     images?: readonly AssistantTurnImage[] | null,
-    requireTool = false
+    requireTool = false,
+    onTextDelta?: (delta: string) => void
   ): Promise<LlmReply> {
     const failures: string[] = []
     const now = this.clock()
@@ -1112,7 +1145,8 @@ export class ResilientLlmClient implements LlmClient {
               resolvedNotification,
               resolvedTimezone,
               images,
-              requireTool
+              requireTool,
+              onTextDelta
             )
           }
           return await client.choose(
@@ -1122,7 +1156,8 @@ export class ResilientLlmClient implements LlmClient {
             selectedText,
             resolvedNotification,
             images,
-            requireTool
+            requireTool,
+            onTextDelta
           )
         } catch (error) {
           if (error instanceof GroqQuotaError) {
@@ -1262,7 +1297,9 @@ export class ProviderLlmClient implements LlmClient {
     history: ChatTurn[] = [],
     selectedText?: string | null,
     activeNotificationContext?: string | null,
-    images?: readonly AssistantTurnImage[] | null
+    images?: readonly AssistantTurnImage[] | null,
+    _requireTool = false,
+    onTextDelta?: (delta: string) => void
   ): Promise<LlmReply> {
     const systemPrompt = buildAssistantSystemPrompt(
       this.clock,
@@ -1304,7 +1341,8 @@ export class ProviderLlmClient implements LlmClient {
             systemPrompt,
             userPrompt,
             temperature: 0.1,
-            timeoutMs
+            timeoutMs,
+            onTextDelta
           },
           this.fetchImpl
         )
@@ -1338,7 +1376,8 @@ export class ProviderLlmClient implements LlmClient {
           history: requestHistory,
           ...(requestImages.length > 0 ? { images: requestImages } : {}),
           temperature: 0.1,
-          timeoutMs
+          timeoutMs,
+          onTextDelta
         },
         this.fetchImpl
       )

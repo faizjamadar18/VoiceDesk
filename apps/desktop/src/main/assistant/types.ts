@@ -269,6 +269,7 @@ export type TurnStage =
   | { kind: 'tool'; tool: string; label: string }
   | { kind: 'tool_done'; tool: string }
   | { kind: 'answering' }
+  | { kind: 'speech_ready'; text: string }
 
 export interface Planner {
   plan(transcript: string, context?: PlanContext): Promise<Directive>
@@ -288,7 +289,8 @@ export interface LlmClient {
     selectedText?: string | null,
     activeNotificationContext?: string | null,
     images?: readonly AssistantTurnImage[] | null,
-    requireTool?: boolean
+    requireTool?: boolean,
+    onTextDelta?: (delta: string) => void
   ): Promise<LlmReply>
   /**
    * Raw text completion with no tools and no history, used for the small
