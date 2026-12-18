@@ -684,3 +684,98 @@ describe('registerLanguageModelIpc', () => {
     dispose()
   })
 })
+
+function sseStreamResponse(events: string[]): Response {
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const event of events) {
+        controller.enqueue(encoder.encode(event))
+      }
+      controller.close()
+    }
+  })
+  return new Response(stream, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream' }
+  })
+}
+
+describe('Provider SSE streaming dialects', () => {
+  it('streams Anthropic, Gemini, and vision SSE deltas cleanly', async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.includes('anthropic.com')) {
+        const body = JSON.parse(String(init.body)) as { stream?: boolean }
+        expect(body.stream).toBe(true)
+        return sseStreamResponse([
+          'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello "}}\n\n',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Anthropic"}}\n\n',
+          'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n',
+          'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+        ])
+      }
+      if (url.includes('generativelanguage.googleapis.com')) {
+        expect(url).toContain(':streamGenerateContent')
+        expect(url).toContain('alt=sse')
+        return sseStreamResponse([
+          'data: {"candidates":[{"content":{"parts":[{"text":"Gemini "}]}}]}\n\n',
+          'data: {"candidates":[{"content":{"parts":[{"text":"stream"}]},"finishReason":"STOP"}]}\n\n'
+        ])
+      }
+      return sseStreamResponse([
+        'data: {"choices":[{"delta":{"content":"⟦VOICE⟧ It shows settings.\\n"}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"LIVE_RESPONSE: The Settings window is open."},"finish_reason":"stop"}]}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    })
+
+    const anthropicDeltas: string[] = []
+    await expect(
+      completeProviderVision(
+        { provider: 'anthropic', apiKey: 'sk-ant', model: 'claude-sonnet-4-5' },
+        {
+          systemPrompt: 'sys',
+          userPrompt: 'usr',
+          images: [],
+          onTextDelta: (d) => anthropicDeltas.push(d)
+        },
+        fetchMock as unknown as FetchLike
+      )
+    ).resolves.toBe('Hello Anthropic')
+    expect(anthropicDeltas).toEqual(['Hello ', 'Anthropic'])
+
+    const geminiDeltas: string[] = []
+    await expect(
+      completeProviderVision(
+        { provider: 'gemini', apiKey: 'gem-key', model: 'gemini-2.5-flash' },
+        {
+          systemPrompt: 'sys',
+          userPrompt: 'usr',
+          images: [],
+          onTextDelta: (d) => geminiDeltas.push(d)
+        },
+        fetchMock as unknown as FetchLike
+      )
+    ).resolves.toBe('Gemini stream')
+    expect(geminiDeltas).toEqual(['Gemini ', 'stream'])
+
+    const visionDeltas: string[] = []
+    await expect(
+      completeProviderVision(
+        { provider: 'openai', apiKey: 'sk-oai', model: 'gpt-4o' },
+        {
+          systemPrompt: 'sys',
+          userPrompt: 'what is on screen',
+          images: [{ base64: 'ZmFrZQ==', mimeType: 'image/png' }],
+          onTextDelta: (d) => visionDeltas.push(d)
+        },
+        fetchMock as unknown as FetchLike
+      )
+    ).resolves.toBe('⟦VOICE⟧ It shows settings.\nLIVE_RESPONSE: The Settings window is open.')
+    expect(visionDeltas).toEqual([
+      '⟦VOICE⟧ It shows settings.\n',
+      'LIVE_RESPONSE: The Settings window is open.'
+    ])
+  })
+})

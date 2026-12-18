@@ -43,6 +43,7 @@ export interface ProviderTextRequest {
   signal?: AbortSignal
   promptCacheKey?: string
   unboundedOutput?: boolean
+  onTextDelta?: (delta: string) => void
 }
 
 export interface ProviderVisionImage {
@@ -61,6 +62,7 @@ export interface ProviderVisionRequest {
   signal?: AbortSignal
   retryWithoutImages?: boolean
   onLearnedTextOnly?: (provider: LanguageModelProviderId, model: string) => void
+  onTextDelta?: (delta: string) => void
 }
 
 export interface ProviderToolDefinition {
@@ -84,6 +86,7 @@ export interface ProviderToolChoiceRequest {
   temperature?: number
   timeoutMs?: number
   signal?: AbortSignal
+  onTextDelta?: (delta: string) => void
 }
 
 export interface ProviderToolChoiceResult {
@@ -713,7 +716,8 @@ export async function completeProviderText(
       timeoutMs: request.timeoutMs ?? DEFAULT_TEXT_TIMEOUT_MS,
       signal: request.signal,
       promptCacheKey: request.promptCacheKey,
-      unboundedOutput: request.unboundedOutput
+      unboundedOutput: request.unboundedOutput,
+      onTextDelta: request.onTextDelta
     },
     fetchImpl
   )
@@ -748,7 +752,8 @@ export async function completeProviderVision(
         temperature: request.temperature,
         topP: request.topP,
         timeoutMs: request.timeoutMs ?? DEFAULT_VISION_TIMEOUT_MS,
-        signal: request.signal
+        signal: request.signal,
+        onTextDelta: request.onTextDelta
       },
       fetchImpl
     )
@@ -799,7 +804,8 @@ export async function chooseProviderTools(
       maxTokens: request.maxTokens,
       temperature: request.temperature,
       timeoutMs: request.timeoutMs ?? DEFAULT_TEXT_TIMEOUT_MS,
-      signal: request.signal
+      signal: request.signal,
+      onTextDelta: request.onTextDelta
     },
     fetchImpl
   )
@@ -822,6 +828,7 @@ interface UnifiedRequestParams {
   signal?: AbortSignal
   promptCacheKey?: string
   unboundedOutput?: boolean
+  onTextDelta?: (delta: string) => void
 }
 
 async function executeProviderRequest(
@@ -893,13 +900,12 @@ async function executeOpenAIChatCompletions(
     }
   }
 
-  const data = await postJson(
+  const data = await postOpenAIChatCompletion(
     fetchImpl,
     'https://api.openai.com/v1/chat/completions',
     buildBearerHeaders(apiKey),
     body,
-    req.timeoutMs,
-    req.signal
+    req
   )
 
   return parseOpenAICompatibleResponse('OpenAI', model, data, {
@@ -954,13 +960,12 @@ async function executeOpenAIResponses(
     body.tool_choice = 'auto'
   }
 
-  const data = await postJson(
+  const data = await postOpenAIResponses(
     fetchImpl,
     'https://api.openai.com/v1/responses',
     buildBearerHeaders(apiKey),
     body,
-    req.timeoutMs,
-    req.signal
+    req
   )
 
   return parseResponsesApiOutput('openai', model, data, {
@@ -1026,19 +1031,22 @@ async function executeAnthropic(
     body.tools = anthropicTools
   }
 
-  const data = await postJson(
+  const data = await postJsonOrStream({
     fetchImpl,
-    'https://api.anthropic.com/v1/messages',
-    {
-      Accept: 'application/json',
+    url: 'https://api.anthropic.com/v1/messages',
+    headers: {
+      Accept: req.onTextDelta ? 'text/event-stream, application/json' : 'application/json',
       'Content-Type': 'application/json',
       'X-Api-Key': apiKey,
       'anthropic-version': '2023-06-01'
     },
     body,
-    req.timeoutMs,
-    req.signal
-  )
+    timeoutMs: req.timeoutMs,
+    callerSignal: req.signal,
+    onTextDelta: req.onTextDelta,
+    assembleSse: assembleAnthropicSse,
+    fallbackText: extractAnthropicFallbackText
+  })
 
   if (!isRecord(data)) {
     throw new ProviderRequestError('Anthropic response was not a JSON object.')
@@ -1097,7 +1105,9 @@ async function executeGemini(
   fetchImpl: FetchLike
 ): Promise<ProviderToolChoiceResult> {
   const cleanModel = model.replace(/^models\//, '')
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`
+  const url = req.onTextDelta
+    ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:streamGenerateContent?alt=sse`
+    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`
 
   const defaultTemp = getGeminiTemperature(model)
   const generationConfig: Record<string, unknown> = {
@@ -1161,18 +1171,22 @@ async function executeGemini(
     ]
   }
 
-  const data = await postJson(
+  const data = await postJsonOrStream({
     fetchImpl,
     url,
-    {
+    headers: {
       'Content-Type': 'application/json',
       'x-goog-api-key': apiKey,
       'x-goog-api-client': 'genai-js/0.24.1'
     },
     body,
-    req.timeoutMs,
-    req.signal
-  )
+    timeoutMs: req.timeoutMs,
+    callerSignal: req.signal,
+    onTextDelta: req.onTextDelta,
+    streamBody: false,
+    assembleSse: assembleGeminiSse,
+    fallbackText: extractGeminiFallbackText
+  })
 
   if (!isRecord(data)) {
     throw new ProviderRequestError('Gemini response was not a JSON object.')
@@ -1253,13 +1267,12 @@ async function executeGroq(
       body.tool_choice = 'auto'
     }
 
-    const data = await postJson(
+    const data = await postOpenAIChatCompletion(
       fetchImpl,
       'https://api.groq.com/openai/v1/chat/completions',
       buildBearerHeaders(apiKey),
       body,
-      req.timeoutMs,
-      req.signal
+      req
     )
 
     return parseOpenAICompatibleResponse('Groq', model, data, {
@@ -1292,13 +1305,12 @@ async function executeDeepSeek(
       body.tool_choice = 'auto'
     }
 
-    const data = await postJson(
+    const data = await postOpenAIChatCompletion(
       fetchImpl,
       'https://api.deepseek.com/chat/completions',
       buildBearerHeaders(apiKey),
       body,
-      req.timeoutMs,
-      req.signal
+      req
     )
 
     return parseOpenAICompatibleResponse('DeepSeek', model, data, {
@@ -1340,7 +1352,7 @@ async function executeOpenRouter(
     body.tool_choice = 'auto'
   }
 
-  const data = await postJson(
+  const data = await postOpenAIChatCompletion(
     fetchImpl,
     'https://openrouter.ai/api/v1/chat/completions',
     {
@@ -1349,8 +1361,7 @@ async function executeOpenRouter(
       'X-Title': 'Vowen'
     },
     body,
-    req.timeoutMs,
-    req.signal
+    req
   )
 
   return parseOpenAICompatibleResponse('OpenRouter', model, data, {
@@ -1425,7 +1436,7 @@ async function executeSarvam(
       body.tool_choice = 'auto'
     }
 
-    const data = await postJson(
+    const data = await postOpenAIChatCompletion(
       fetchImpl,
       'https://api.sarvam.ai/v1/chat/completions',
       {
@@ -1433,8 +1444,7 @@ async function executeSarvam(
         'api-subscription-key': apiKey
       },
       body,
-      req.timeoutMs,
-      req.signal
+      req
     )
 
     return parseOpenAICompatibleResponse('Sarvam', model, data, {
@@ -1469,13 +1479,12 @@ async function executeMistral(
       body.tool_choice = 'auto'
     }
 
-    const data = await postJson(
+    const data = await postOpenAIChatCompletion(
       fetchImpl,
       'https://api.mistral.ai/v1/chat/completions',
       buildBearerHeaders(apiKey),
       body,
-      req.timeoutMs,
-      req.signal
+      req
     )
 
     return parseOpenAICompatibleResponse('Mistral', model, data, {
@@ -1528,13 +1537,12 @@ async function executeCustomProviderRequest(
       body.tool_choice = 'auto'
     }
 
-    const data = await postJson(
+    const data = await postOpenAIResponses(
       fetchImpl,
       `${baseUrl}/responses`,
       headers,
       body,
-      req.timeoutMs,
-      req.signal
+      req
     )
 
     return parseResponsesApiOutput('custom', model, data, {
@@ -1557,13 +1565,12 @@ async function executeCustomProviderRequest(
     body.tool_choice = 'auto'
   }
 
-  const data = await postJson(
+  const data = await postOpenAIChatCompletion(
     fetchImpl,
     `${baseUrl}/chat/completions`,
     headers,
     body,
-    req.timeoutMs,
-    req.signal
+    req
   )
 
   return parseCustomCompletionsResponse(data, {
@@ -2297,26 +2304,452 @@ function outputTruncatedError(providerName: string, model: string): ProviderRequ
   )
 }
 
-async function postJson(
-  fetchImpl: FetchLike,
-  url: string,
-  headers: Record<string, string>,
-  body: Record<string, unknown>,
-  timeoutMs: number,
+async function postJsonOrStream(options: {
+  fetchImpl: FetchLike
+  url: string
+  headers: Record<string, string>
+  body: Record<string, unknown>
+  timeoutMs: number
   callerSignal?: AbortSignal
-): Promise<unknown> {
+  onTextDelta?: (delta: string) => void
+  streamBody?: boolean
+  assembleSse: (response: Response, onTextDelta: (delta: string) => void) => Promise<unknown>
+  fallbackText?: (data: unknown) => string | null
+}): Promise<unknown> {
+  const {
+    fetchImpl,
+    url,
+    headers,
+    body,
+    timeoutMs,
+    callerSignal,
+    onTextDelta,
+    streamBody = true,
+    assembleSse,
+    fallbackText
+  } = options
+
+  const outgoingBody = onTextDelta && streamBody ? { ...body, stream: true } : body
   const response = await executeFetch(
     fetchImpl,
     url,
     {
       method: 'POST',
       headers,
-      body: JSON.stringify(body)
+      body: JSON.stringify(outgoingBody)
     },
     timeoutMs,
     callerSignal
   )
 
+  const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
+  if (onTextDelta && response.ok && contentType.includes('text/event-stream')) {
+    return assembleSse(response, onTextDelta)
+  }
+
+  const parsed = await parseCheckedJsonResponse(response)
+  if (onTextDelta && fallbackText) {
+    const text = fallbackText(parsed)
+    if (text) onTextDelta(text)
+  }
+  return parsed
+}
+
+function postOpenAIChatCompletion(
+  fetchImpl: FetchLike,
+  url: string,
+  headers: Record<string, string>,
+  body: Record<string, unknown>,
+  req: UnifiedRequestParams
+): Promise<unknown> {
+  return postJsonOrStream({
+    fetchImpl,
+    url,
+    headers,
+    body,
+    timeoutMs: req.timeoutMs,
+    callerSignal: req.signal,
+    onTextDelta: req.onTextDelta,
+    assembleSse: assembleOpenAIChatSse,
+    fallbackText: extractOpenAIChatFallbackText
+  })
+}
+
+function postOpenAIResponses(
+  fetchImpl: FetchLike,
+  url: string,
+  headers: Record<string, string>,
+  body: Record<string, unknown>,
+  req: UnifiedRequestParams
+): Promise<unknown> {
+  return postJsonOrStream({
+    fetchImpl,
+    url,
+    headers,
+    body,
+    timeoutMs: req.timeoutMs,
+    callerSignal: req.signal,
+    onTextDelta: req.onTextDelta,
+    assembleSse: assembleOpenAIResponsesSse,
+    fallbackText: extractOpenAIResponsesFallbackText
+  })
+}
+
+export async function readSseStream(
+  response: Response,
+  onEvent: (data: string, eventType: string | null) => void
+): Promise<void> {
+  let eventType: string | null = null
+  let dataLines: string[] = []
+
+  const flushEvent = (): void => {
+    if (dataLines.length === 0) {
+      eventType = null
+      return
+    }
+    const payload = dataLines.join('\n')
+    const currentType = eventType
+    eventType = null
+    dataLines = []
+    onEvent(payload, currentType)
+  }
+
+  const processLine = (rawLine: string): void => {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    if (line === '') {
+      flushEvent()
+      return
+    }
+    if (line.startsWith(':')) return
+    if (line.startsWith('event:')) {
+      eventType = line.slice(6).trim()
+      return
+    }
+    if (line.startsWith('data:')) {
+      const value = line.slice(5)
+      dataLines.push(value.startsWith(' ') ? value.slice(1) : value)
+    }
+  }
+
+  if (!response.body) {
+    const rawText = await readResponseText(response)
+    for (const line of rawText.split('\n')) {
+      processLine(line)
+    }
+    flushEvent()
+    return
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let buffer = ''
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let nl = buffer.indexOf('\n')
+      while (nl >= 0) {
+        processLine(buffer.slice(0, nl))
+        buffer = buffer.slice(nl + 1)
+        nl = buffer.indexOf('\n')
+      }
+    }
+    buffer += decoder.decode()
+    if (buffer.length > 0) {
+      for (const line of buffer.split('\n')) {
+        processLine(line)
+      }
+    }
+    flushEvent()
+  } finally {
+    try {
+      reader.releaseLock()
+    } catch {
+      // Ignore already released readers.
+    }
+  }
+}
+
+export async function assembleOpenAIChatSse(
+  response: Response,
+  onTextDelta: (delta: string) => void
+): Promise<unknown> {
+  interface StreamToolCall {
+    id?: string
+    type?: string
+    function: { name: string; arguments: string }
+  }
+
+  let content = ''
+  let reasoning = ''
+  let finishReason: string | null = null
+  const toolCalls: StreamToolCall[] = []
+
+  await readSseStream(response, (data) => {
+    if (data === '[DONE]') return
+    const parsed = safeJsonParse(data)
+    if (!isRecord(parsed)) return
+    if (parsed.error) {
+      throw new ProviderRequestError(
+        extractErrorMessage(parsed, data) || JSON.stringify(parsed.error),
+        { status: response.status, bodyText: data }
+      )
+    }
+    const choices = Array.isArray(parsed.choices) ? parsed.choices : []
+    const choice = isRecord(choices[0]) ? choices[0] : null
+    if (!choice) return
+    if (typeof choice.finish_reason === 'string') {
+      finishReason = choice.finish_reason
+    }
+    const delta = isRecord(choice.delta) ? choice.delta : null
+    if (!delta) return
+
+    const chunkText = flattenMistralContent(delta.content)
+    if (typeof chunkText === 'string' && chunkText.length > 0) {
+      content += chunkText
+      onTextDelta(chunkText)
+    }
+    const chunkReasoning = delta.reasoning_content ?? delta.reasoning
+    if (typeof chunkReasoning === 'string' && chunkReasoning.length > 0) {
+      reasoning += chunkReasoning
+    }
+    if (Array.isArray(delta.tool_calls)) {
+      for (const entry of delta.tool_calls) {
+        if (!isRecord(entry)) continue
+        const idx = typeof entry.index === 'number' && entry.index >= 0 ? entry.index : toolCalls.length
+        const existing =
+          toolCalls[idx] ?? (toolCalls[idx] = { function: { name: '', arguments: '' } })
+        if (typeof entry.id === 'string') existing.id = entry.id
+        if (typeof entry.type === 'string') existing.type = entry.type
+        if (isRecord(entry.function)) {
+          if (typeof entry.function.name === 'string') {
+            existing.function.name += entry.function.name
+          }
+          if (typeof entry.function.arguments === 'string') {
+            existing.function.arguments += entry.function.arguments
+          }
+        }
+      }
+    }
+  })
+
+  const assembledToolCalls = toolCalls.filter(Boolean)
+  return {
+    choices: [
+      {
+        message: {
+          role: 'assistant',
+          content: assembledToolCalls.length > 0 ? content || null : content,
+          ...(assembledToolCalls.length > 0 ? { tool_calls: assembledToolCalls } : {}),
+          ...(reasoning ? { reasoning_content: reasoning } : {})
+        },
+        finish_reason: finishReason
+      }
+    ]
+  }
+}
+
+async function assembleOpenAIResponsesSse(
+  response: Response,
+  onTextDelta: (delta: string) => void
+): Promise<unknown> {
+  let outputText = ''
+  let completedResponse: Record<string, unknown> | null = null
+  const items: Array<Record<string, unknown>> = []
+
+  await readSseStream(response, (data, eventType) => {
+    if (data === '[DONE]') return
+    const parsed = safeJsonParse(data)
+    if (!isRecord(parsed)) return
+    const kind = typeof parsed.type === 'string' ? parsed.type : eventType ?? ''
+    if (kind === 'error' || parsed.error) {
+      throw new ProviderRequestError(
+        extractErrorMessage(parsed, data) || 'OpenAI streaming error',
+        { status: response.status, bodyText: data }
+      )
+    }
+    if (kind === 'response.output_text.delta' && typeof parsed.delta === 'string' && parsed.delta) {
+      outputText += parsed.delta
+      onTextDelta(parsed.delta)
+      return
+    }
+    if (
+      (kind === 'response.completed' ||
+        kind === 'response.incomplete' ||
+        kind === 'response.failed') &&
+      isRecord(parsed.response)
+    ) {
+      completedResponse = parsed.response
+      return
+    }
+    if (kind === 'response.output_item.done' && isRecord(parsed.item)) {
+      items.push(parsed.item)
+    }
+  })
+
+  return completedResponse ?? { status: 'completed', output: items, output_text: outputText }
+}
+
+async function assembleAnthropicSse(
+  response: Response,
+  onTextDelta: (delta: string) => void
+): Promise<unknown> {
+  const blocks: Array<Record<string, unknown> & { _partialJson?: string }> = []
+  let stopReason = 'end_turn'
+
+  await readSseStream(response, (data, eventType) => {
+    const parsed = safeJsonParse(data)
+    if (!isRecord(parsed)) return
+    const kind = typeof parsed.type === 'string' ? parsed.type : eventType ?? ''
+    if (kind === 'error' || parsed.error) {
+      throw new ProviderRequestError(
+        extractErrorMessage(parsed, data) || 'Anthropic streaming error',
+        { status: response.status, bodyText: data }
+      )
+    }
+    if (kind === 'content_block_start' && isRecord(parsed.content_block)) {
+      const idx = typeof parsed.index === 'number' ? parsed.index : blocks.length
+      const block = { ...parsed.content_block } as Record<string, unknown> & {
+        _partialJson?: string
+      }
+      if (block.type === 'tool_use') {
+        block._partialJson = ''
+      } else if (block.type === 'text' && typeof block.text === 'string' && block.text) {
+        onTextDelta(block.text)
+      }
+      blocks[idx] = block
+      return
+    }
+    if (kind === 'content_block_delta' && isRecord(parsed.delta)) {
+      const idx = typeof parsed.index === 'number' ? parsed.index : Math.max(0, blocks.length - 1)
+      const block = blocks[idx] ?? (blocks[idx] = { type: 'text', text: '' })
+      if (parsed.delta.type === 'text_delta' && typeof parsed.delta.text === 'string') {
+        block.text = `${typeof block.text === 'string' ? block.text : ''}${parsed.delta.text}`
+        if (parsed.delta.text) onTextDelta(parsed.delta.text)
+      } else if (
+        parsed.delta.type === 'input_json_delta' &&
+        typeof parsed.delta.partial_json === 'string'
+      ) {
+        block._partialJson = `${block._partialJson ?? ''}${parsed.delta.partial_json}`
+      }
+      return
+    }
+    if (kind === 'content_block_stop') {
+      const idx = typeof parsed.index === 'number' ? parsed.index : Math.max(0, blocks.length - 1)
+      const block = blocks[idx]
+      if (block && block.type === 'tool_use' && block._partialJson) {
+        const input = safeJsonParse(block._partialJson)
+        if (isRecord(input)) block.input = input
+        delete block._partialJson
+      }
+      return
+    }
+    if (kind === 'message_delta' && isRecord(parsed.delta)) {
+      if (typeof parsed.delta.stop_reason === 'string') {
+        stopReason = parsed.delta.stop_reason
+      }
+    }
+  })
+
+  return { content: blocks.filter(Boolean), stop_reason: stopReason }
+}
+
+async function assembleGeminiSse(
+  response: Response,
+  onTextDelta: (delta: string) => void
+): Promise<unknown> {
+  const parts: Array<Record<string, unknown>> = []
+  let finishReason: string | undefined
+  let promptFeedback: Record<string, unknown> | undefined
+
+  await readSseStream(response, (data) => {
+    if (data === '[DONE]') return
+    const parsed = safeJsonParse(data)
+    if (!isRecord(parsed)) return
+    if (parsed.error) {
+      throw new ProviderRequestError(
+        extractErrorMessage(parsed, data) || JSON.stringify(parsed.error),
+        { status: response.status, bodyText: data }
+      )
+    }
+    if (isRecord(parsed.promptFeedback)) {
+      promptFeedback = parsed.promptFeedback
+    }
+    const candidates = Array.isArray(parsed.candidates) ? parsed.candidates : []
+    const first = isRecord(candidates[0]) ? candidates[0] : null
+    if (!first) return
+    if (typeof first.finishReason === 'string') {
+      finishReason = first.finishReason
+    }
+    const content = isRecord(first.content) ? first.content : null
+    const chunkParts = content && Array.isArray(content.parts) ? content.parts : []
+    for (const part of chunkParts) {
+      if (!isRecord(part)) continue
+      parts.push(part)
+      if (part.thought !== true && typeof part.text === 'string' && part.text) {
+        onTextDelta(part.text)
+      }
+    }
+  })
+
+  return {
+    candidates: [{ content: { parts }, ...(finishReason ? { finishReason } : {}) }],
+    ...(promptFeedback ? { promptFeedback } : {})
+  }
+}
+
+function extractOpenAIChatFallbackText(data: unknown): string | null {
+  if (!isRecord(data) || !Array.isArray(data.choices) || !isRecord(data.choices[0])) return null
+  const message = isRecord(data.choices[0].message) ? data.choices[0].message : null
+  if (!message) return null
+  if (Array.isArray(message.tool_calls) && message.tool_calls.length > 0) return null
+  const flat = flattenMistralContent(message.content)
+  return typeof flat === 'string' && flat.length > 0 ? flat : null
+}
+
+function extractOpenAIResponsesFallbackText(data: unknown): string | null {
+  if (!isRecord(data)) return null
+  const output = Array.isArray(data.output) ? data.output : []
+  if (output.some((item) => isRecord(item) && item.type === 'function_call')) return null
+  if (typeof data.output_text === 'string' && data.output_text.length > 0) return data.output_text
+  const texts: string[] = []
+  for (const item of output) {
+    if (!isRecord(item) || item.type !== 'message' || !Array.isArray(item.content)) continue
+    for (const block of item.content) {
+      if (isRecord(block) && block.type === 'output_text' && typeof block.text === 'string') {
+        texts.push(block.text)
+      }
+    }
+  }
+  const combined = texts.join('')
+  return combined.length > 0 ? combined : null
+}
+
+function extractAnthropicFallbackText(data: unknown): string | null {
+  if (!isRecord(data) || !Array.isArray(data.content)) return null
+  if (data.content.some((b) => isRecord(b) && b.type === 'tool_use')) return null
+  const text = data.content
+    .filter((b): b is Record<string, unknown> => isRecord(b) && b.type === 'text' && typeof b.text === 'string')
+    .map((b) => b.text as string)
+    .join('')
+  return text.length > 0 ? text : null
+}
+
+function extractGeminiFallbackText(data: unknown): string | null {
+  if (!isRecord(data) || !Array.isArray(data.candidates) || !isRecord(data.candidates[0])) return null
+  const content = isRecord(data.candidates[0].content) ? data.candidates[0].content : null
+  const parts = content && Array.isArray(content.parts) ? content.parts : []
+  if (parts.some((p) => isRecord(p) && isRecord(p.functionCall))) return null
+  const text = parts
+    .filter((p): p is Record<string, unknown> => isRecord(p) && p.thought !== true && typeof p.text === 'string')
+    .map((p) => p.text as string)
+    .join('')
+  return text.length > 0 ? text : null
+}
+
+async function parseCheckedJsonResponse(response: Response): Promise<unknown> {
   const rawText = await readResponseText(response)
   const parsed = safeJsonParse(rawText)
 
@@ -2345,6 +2778,29 @@ async function postJson(
   }
 
   return parsed
+}
+
+async function postJson(
+  fetchImpl: FetchLike,
+  url: string,
+  headers: Record<string, string>,
+  body: Record<string, unknown>,
+  timeoutMs: number,
+  callerSignal?: AbortSignal
+): Promise<unknown> {
+  const response = await executeFetch(
+    fetchImpl,
+    url,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body)
+    },
+    timeoutMs,
+    callerSignal
+  )
+
+  return parseCheckedJsonResponse(response)
 }
 
 async function executeFetch(
