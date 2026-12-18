@@ -1,5 +1,6 @@
 import {
   useState,
+  useRef,
   useEffect,
   useMemo,
   useCallback,
@@ -13,6 +14,7 @@ import type {
   NotchSlackTargetItem
 } from '../../../shared/types'
 import slackIcon from '../features/apps/assets/slack-Bj1CmN7u.webp'
+import { PortalMenu } from '../voiceos-notch/portalMenu'
 
 export interface SlackConfirmationCardProps {
   card: NotchSlackCard
@@ -249,6 +251,7 @@ export function SlackConfirmationCard({
 
   const [channelDropdownOpen, setChannelDropdownOpen] = useState(false)
   const [channelSearch, setChannelSearch] = useState('')
+  const headerRef = useRef<HTMLDivElement>(null)
 
   const [recentMessages, setRecentMessages] = useState<NotchSlackRecentMessage[]>(
     () => card.recentMessages || []
@@ -507,6 +510,7 @@ export function SlackConfirmationCard({
 
       {/* Header */}
       <div
+        ref={headerRef}
         style={{
           position: 'relative',
           background: SLACK_DARK.bgSecondary,
@@ -632,25 +636,24 @@ export function SlackConfirmationCard({
         <CardCloseButton onClick={handleDiscard} />
 
         {/* Target switcher dropdown */}
-        {channelDropdownOpen && (
-          <div
-            onMouseDown={(e) => e.stopPropagation()}
-            style={{
-              position: 'absolute',
-              top: '100%',
-              left: 0,
-              right: 0,
-              zIndex: 20,
-              background: SLACK_DARK.bgSecondary,
-              borderBottomLeftRadius: '8px',
-              borderBottomRightRadius: '8px',
-              boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
-              border: `1px solid ${SLACK_DARK.border}`,
-              borderTop: 'none',
-              maxHeight: '220px',
-              overflowY: 'auto'
-            }}
-          >
+        <PortalMenu
+          open={channelDropdownOpen}
+          anchorRef={headerRef}
+          onRequestClose={() => setChannelDropdownOpen(false)}
+          maxHeight={220}
+          gap={0}
+          ariaLabel="Select channel or person"
+          className="scrollbar-transparent-track"
+          style={{
+            background: SLACK_DARK.bgSecondary,
+            borderBottomLeftRadius: '8px',
+            borderBottomRightRadius: '8px',
+            boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
+            border: `1px solid ${SLACK_DARK.border}`,
+            borderTop: 'none',
+            fontFamily: slackFont
+          }}
+        >
             <div style={{ padding: '8px 10px' }}>
               <input
                 type="text"
@@ -825,8 +828,7 @@ export function SlackConfirmationCard({
                 )}
               </>
             )}
-          </div>
-        )}
+        </PortalMenu>
       </div>
 
       {/* Recent messages list */}
