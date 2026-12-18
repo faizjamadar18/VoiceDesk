@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, type JSX } from 'react'
 import type { NotchCalendarCard, NotchCalendarEvent } from '../../../shared/types'
 import calendarIcon from '../assets/calendar.png'
+import { PortalMenu } from '../voiceos-notch/portalMenu'
 
 export interface GoogleCalendarCardProps {
   card: NotchCalendarCard
@@ -404,9 +405,11 @@ export function GoogleCalendarScheduleCard({
   const [isActionOverlayVisible, setIsActionOverlayVisible] = useState(false)
   const [saveHovered, setSaveHovered] = useState(false)
 
-  const datePickerRef = useRef<HTMLDivElement>(null)
+  const datePickerRef = useRef<HTMLButtonElement>(null)
   const timeDropdownRef = useRef<HTMLDivElement>(null)
   const durationDropdownRef = useRef<HTMLDivElement>(null)
+  const selectedTimeRef = useRef<HTMLButtonElement>(null)
+  const selectedDurationRef = useRef<HTMLButtonElement>(null)
 
   const startParts = parseISOParts(startISO)
   const [dateYear, setDateYear] = useState(() => {
@@ -418,27 +421,21 @@ export function GoogleCalendarScheduleCard({
     return parseInt(parts.date.slice(5, 7), 10)
   })
 
-  // Close dropdowns on click outside
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Node
-      if (datePickerOpen && datePickerRef.current && !datePickerRef.current.contains(target)) {
-        setDatePickerOpen(false)
-      }
-      if (timeDropdownOpen && timeDropdownRef.current && !timeDropdownRef.current.contains(target)) {
-        setTimeDropdownOpen(false)
-      }
-      if (
-        durationDropdownOpen &&
-        durationDropdownRef.current &&
-        !durationDropdownRef.current.contains(target)
-      ) {
-        setDurationDropdownOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [datePickerOpen, timeDropdownOpen, durationDropdownOpen])
+    if (!timeDropdownOpen) return
+    const frame = requestAnimationFrame(() =>
+      selectedTimeRef.current?.scrollIntoView?.({ block: 'nearest' })
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [timeDropdownOpen])
+
+  useEffect(() => {
+    if (!durationDropdownOpen) return
+    const frame = requestAnimationFrame(() =>
+      selectedDurationRef.current?.scrollIntoView?.({ block: 'nearest' })
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [durationDropdownOpen])
 
   const handleDateChange = (newDate: string) => {
     const newStart = buildISO(newDate, startParts.hour, startParts.minute, startParts.tz)
@@ -560,11 +557,12 @@ export function GoogleCalendarScheduleCard({
           />
 
           {/* Date Picker Row */}
-          <div ref={datePickerRef} className="kestrel-calendar-field-row">
+          <div className="kestrel-calendar-field-row">
             <span className="kestrel-calendar-field-icon">
               <CalendarIcon />
             </span>
             <button
+              ref={datePickerRef}
               type="button"
               className={`kestrel-calendar-picker-btn ${datePickerOpen ? 'is-active' : ''}`}
               onClick={() => {
@@ -577,61 +575,68 @@ export function GoogleCalendarScheduleCard({
               <ChevronDownIcon open={datePickerOpen} size={8} />
             </button>
 
-            {/* Month Calendar Grid Dropdown */}
-            {datePickerOpen && (
-              <div className="kestrel-calendar-month-picker" onMouseDown={(e) => e.stopPropagation()}>
-                <div className="kestrel-calendar-month-header">
-                  <button
-                    type="button"
-                    className="kestrel-calendar-month-nav"
-                    onClick={() => handleMonthChange(-1)}
-                  >
-                    ‹
-                  </button>
-                  <span className="kestrel-calendar-month-title">
-                    {MONTH_NAMES_SHORT[dateMonth - 1]} {dateYear}
-                  </span>
-                  <button
-                    type="button"
-                    className="kestrel-calendar-month-nav"
-                    onClick={() => handleMonthChange(1)}
-                  >
-                    ›
-                  </button>
-                </div>
-
-                <div className="kestrel-calendar-weekdays">
-                  {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => (
-                    <span key={d} className="kestrel-calendar-weekday">
-                      {d}
-                    </span>
-                  ))}
-                </div>
-
-                <div className="kestrel-calendar-days-grid">
-                  {Array.from({ length: firstDayOfWeek }).map((_, i) => (
-                    <span key={`pad-${i}`} className="kestrel-calendar-day is-pad" />
-                  ))}
-                  {Array.from({ length: daysInMonth }, (_, i) => {
-                    const day = i + 1
-                    const isSelected =
-                      day === currentD && dateMonth === currentM && dateYear === currentY
-                    const padDay = String(day).padStart(2, '0')
-                    const padMonth = String(dateMonth).padStart(2, '0')
-                    return (
-                      <button
-                        key={day}
-                        type="button"
-                        className={`kestrel-calendar-day-btn ${isSelected ? 'is-selected' : ''}`}
-                        onClick={() => handleDateChange(`${dateYear}-${padMonth}-${padDay}`)}
-                      >
-                        {day}
-                      </button>
-                    )
-                  })}
-                </div>
+            {/* Month Calendar Grid Dropdown (portaled per VoiceOS so card clipping never crops it) */}
+            <PortalMenu
+              open={datePickerOpen}
+              anchorRef={datePickerRef}
+              onRequestClose={() => setDatePickerOpen(false)}
+              width={220}
+              maxHeight={260}
+              gap={4}
+              ariaLabel="Calendar date picker"
+              className="kestrel-calendar-month-picker scrollbar-transparent-track"
+            >
+              <div className="kestrel-calendar-month-header">
+                <button
+                  type="button"
+                  className="kestrel-calendar-month-nav"
+                  onClick={() => handleMonthChange(-1)}
+                >
+                  ‹
+                </button>
+                <span className="kestrel-calendar-month-title">
+                  {MONTH_NAMES_SHORT[dateMonth - 1]} {dateYear}
+                </span>
+                <button
+                  type="button"
+                  className="kestrel-calendar-month-nav"
+                  onClick={() => handleMonthChange(1)}
+                >
+                  ›
+                </button>
               </div>
-            )}
+
+              <div className="kestrel-calendar-weekdays">
+                {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => (
+                  <span key={d} className="kestrel-calendar-weekday">
+                    {d}
+                  </span>
+                ))}
+              </div>
+
+              <div className="kestrel-calendar-days-grid">
+                {Array.from({ length: firstDayOfWeek }).map((_, i) => (
+                  <span key={`pad-${i}`} className="kestrel-calendar-day is-pad" />
+                ))}
+                {Array.from({ length: daysInMonth }, (_, i) => {
+                  const day = i + 1
+                  const isSelected =
+                    day === currentD && dateMonth === currentM && dateYear === currentY
+                  const padDay = String(day).padStart(2, '0')
+                  const padMonth = String(dateMonth).padStart(2, '0')
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      className={`kestrel-calendar-day-btn ${isSelected ? 'is-selected' : ''}`}
+                      onClick={() => handleDateChange(`${dateYear}-${padMonth}-${padDay}`)}
+                    >
+                      {day}
+                    </button>
+                  )
+                })}
+              </div>
+            </PortalMenu>
           </div>
 
           {/* Time & Duration Row */}
@@ -655,27 +660,35 @@ export function GoogleCalendarScheduleCard({
                 <ChevronDownIcon open={timeDropdownOpen} size={8} />
               </button>
 
-              {timeDropdownOpen && (
-                <div
-                  className="kestrel-calendar-dropdown-menu scrollbar-transparent-track"
-                  onMouseDown={(e) => e.stopPropagation()}
-                >
-                  {TIME_OPTIONS.map((opt) => {
-                    const isSelected =
-                      opt.hour === startParts.hour && opt.minute === startParts.minute
-                    return (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        className={`kestrel-calendar-dropdown-item ${isSelected ? 'is-selected' : ''}`}
-                        onClick={() => handleTimeSelect(opt.hour, opt.minute)}
-                      >
-                        {opt.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
+              <PortalMenu
+                open={timeDropdownOpen}
+                anchorRef={timeDropdownRef}
+                onRequestClose={() => setTimeDropdownOpen(false)}
+                minWidth={104}
+                maxHeight={160}
+                gap={4}
+                role="listbox"
+                ariaLabel="Start time"
+                className="kestrel-calendar-dropdown-menu scrollbar-transparent-track"
+              >
+                {TIME_OPTIONS.map((opt) => {
+                  const isSelected =
+                    opt.hour === startParts.hour && opt.minute === startParts.minute
+                  return (
+                    <button
+                      key={opt.label}
+                      ref={isSelected ? selectedTimeRef : undefined}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      className={`kestrel-calendar-dropdown-item ${isSelected ? 'is-selected' : ''}`}
+                      onClick={() => handleTimeSelect(opt.hour, opt.minute)}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </PortalMenu>
             </div>
 
             <span className="kestrel-calendar-for-label">for</span>
@@ -695,26 +708,34 @@ export function GoogleCalendarScheduleCard({
                 <ChevronDownIcon open={durationDropdownOpen} size={8} />
               </button>
 
-              {durationDropdownOpen && (
-                <div
-                  className="kestrel-calendar-dropdown-menu scrollbar-transparent-track"
-                  onMouseDown={(e) => e.stopPropagation()}
-                >
-                  {DURATION_OPTIONS.map((opt) => {
-                    const isSelected = opt.value === duration
-                    return (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        className={`kestrel-calendar-dropdown-item ${isSelected ? 'is-selected' : ''}`}
-                        onClick={() => handleDurationSelect(opt.value)}
-                      >
-                        {opt.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
+              <PortalMenu
+                open={durationDropdownOpen}
+                anchorRef={durationDropdownRef}
+                onRequestClose={() => setDurationDropdownOpen(false)}
+                minWidth={100}
+                maxHeight={160}
+                gap={4}
+                role="listbox"
+                ariaLabel="Duration"
+                className="kestrel-calendar-dropdown-menu scrollbar-transparent-track"
+              >
+                {DURATION_OPTIONS.map((opt) => {
+                  const isSelected = opt.value === duration
+                  return (
+                    <button
+                      key={opt.label}
+                      ref={isSelected ? selectedDurationRef : undefined}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      className={`kestrel-calendar-dropdown-item ${isSelected ? 'is-selected' : ''}`}
+                      onClick={() => handleDurationSelect(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </PortalMenu>
             </div>
           </div>
         </div>

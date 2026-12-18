@@ -921,16 +921,10 @@ body {
 }
 
 .kestrel-calendar-dropdown-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: 20;
   background: #292a2d;
   border: 1px solid rgba(232, 234, 237, 0.12);
   border-radius: 6px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-  max-height: 160px;
   overflow-y: auto;
   padding: 4px 0;
 }
@@ -960,10 +954,6 @@ body {
 }
 
 .kestrel-calendar-month-picker {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 24px;
-  z-index: 20;
   background: #292a2d;
   border: 1px solid rgba(232, 234, 237, 0.12);
   border-radius: 8px;
