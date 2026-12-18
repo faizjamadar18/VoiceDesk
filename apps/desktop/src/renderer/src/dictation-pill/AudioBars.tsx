@@ -32,8 +32,8 @@ export function AudioBars({
   barWidth = DICTATION_WAVEFORM_BAR_WIDTH,
   barGap = DICTATION_WAVEFORM_BAR_GAP,
   maxBarHeight = 18,
-  marginLeft = 0,
-  marginRight = 0
+  marginLeft = 3,
+  marginRight = 3
 }: AudioBarsProps): React.JSX.Element {
   const heightsRef = useRef<number[]>(new Array(barCount).fill(MIN_BAR_HEIGHT))
   const [, setRender] = useState<number>(0)

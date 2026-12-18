@@ -32,8 +32,38 @@ const DICTATION_BAR_WIDTH = 80
 const DICTATION_BAR_NO_ICON_WIDTH = 60
 const DICTATION_HANDS_FREE_WIDTH = 102
 const DICTATION_PILL_HEIGHT = 30
+const PILL_ERROR_HEIGHT = 38
 const PROCESSING_CIRCLE_SIZE = 30
 const HANDS_FREE_CONTROL_SIZE = 18
+const BAR_UPDATE_INTERVAL = 64
+const MAX_VOLUME_HISTORY = 42
+
+const INLINE_ERROR_MIN_WIDTH = 136
+const INLINE_ERROR_MAX_WIDTH = 280
+const INLINE_ERROR_HORIZONTAL_PADDING = 44
+
+function getEstimatedInlineErrorTextWidth(message: string): number {
+  return Array.from(message).reduce((width, char) => {
+    const codePoint = char.codePointAt(0) ?? 0
+    const isWideCharacter = codePoint >= 11904
+    if (char === ' ') {
+      return width + 4
+    }
+    return width + (isWideCharacter ? 14 : 7.4)
+  }, 0)
+}
+
+export function getInlineErrorWidth(message: string): number {
+  return Math.ceil(
+    Math.min(
+      INLINE_ERROR_MAX_WIDTH,
+      Math.max(
+        INLINE_ERROR_MIN_WIDTH,
+        getEstimatedInlineErrorTextWidth(message) + INLINE_ERROR_HORIZONTAL_PADDING
+      )
+    )
+  )
+}
 
 const HANDS_FREE_HINT_DURATION = 10_000
 const SPACE_HANDS_FREE_HINT_DURATION = 6_000
@@ -48,6 +78,8 @@ const PILL_TOOLTIP_SURFACE_STYLE: React.CSSProperties = {
   background: 'linear-gradient(180deg, rgba(20,20,24,0.98) 0%, rgba(16,16,20,0.98) 100%)',
   border: '1px solid rgba(255, 255, 255, 0.09)',
   boxShadow: '0 6px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.03)',
+  backdropFilter: 'blur(14px)',
+  WebkitBackdropFilter: 'blur(14px)',
   color: 'white',
   padding: '8px 12px',
   fontSize: '13px',
@@ -85,7 +117,6 @@ function renderInlineKeyCaps(
             keyboardKey={key}
             variant="inline"
             isDarkMode={true}
-            hideModifierSide={true}
             className="px-1.5 py-0.5 text-[11px]"
             style={keyStyle}
           />
@@ -170,6 +201,7 @@ interface PillControlButtonProps {
   onClick: () => void
   ariaLabel: string
   size?: number
+  idleBackground?: string
   onHoverChange: (active: boolean) => void
   children: (hovered: boolean) => React.ReactNode
 }
@@ -178,6 +210,7 @@ function PillControlButton({
   onClick,
   ariaLabel,
   size = HANDS_FREE_CONTROL_SIZE,
+  idleBackground = 'rgba(255, 255, 255, 0.15)',
   onHoverChange,
   children
 }: PillControlButtonProps): React.JSX.Element {
@@ -202,7 +235,7 @@ function PillControlButton({
       onFocus={() => setActive(true)}
       onBlur={() => setActive(false)}
       style={{
-        background: hovered ? 'rgba(255, 255, 255, 0.3)' : 'transparent',
+        background: hovered ? 'rgba(255, 255, 255, 0.3)' : idleBackground,
         border: 'none',
         borderRadius: '50%',
         cursor: 'pointer',
@@ -236,7 +269,13 @@ function HandsFreeLockSubmitButton({
   onHoverChange: (active: boolean) => void
 }): React.JSX.Element {
   return (
-    <PillControlButton onClick={onClick} ariaLabel={ariaLabel} size={size} onHoverChange={onHoverChange}>
+    <PillControlButton
+      onClick={onClick}
+      ariaLabel={ariaLabel}
+      size={size}
+      idleBackground="transparent"
+      onHoverChange={onHoverChange}
+    >
       {(hovered) => (
         <>
           <span
@@ -300,6 +339,49 @@ interface PillPopupProps {
   children: React.ReactNode
 }
 
+function PillPopupCloseButton({ onClose }: { onClose: () => void }): React.JSX.Element {
+  const [hovered, setHovered] = useState(false)
+
+  return (
+    <button
+      type="button"
+      aria-label="Close notification"
+      onClick={(event) => {
+        event.stopPropagation()
+        onClose()
+      }}
+      onMouseDown={(event) => event.stopPropagation()}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: '18px',
+        height: '18px',
+        padding: 0,
+        marginLeft: '2px',
+        borderRadius: '999px',
+        background: hovered ? 'rgba(255, 255, 255, 0.1)' : 'transparent',
+        border: 'none',
+        cursor: 'pointer',
+        color: hovered ? 'rgba(255, 255, 255, 0.8)' : 'rgba(255, 255, 255, 0.42)',
+        transition: 'background 0.15s ease, color 0.15s ease',
+        flexShrink: 0
+      }}
+    >
+      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M6 6L18 18M6 18L18 6"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+      </svg>
+    </button>
+  )
+}
+
 function PillPopup({
   isVisible,
   timerDuration = 5_000,
@@ -339,41 +421,7 @@ function PillPopup({
         }}
       >
         {children}
-        {onClose && (
-          <button
-            type="button"
-            aria-label="Close notification"
-            onClick={(event) => {
-              event.stopPropagation()
-              onClose()
-            }}
-            onMouseDown={(event) => event.stopPropagation()}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '18px',
-              height: '18px',
-              padding: 0,
-              marginLeft: '2px',
-              borderRadius: '999px',
-              background: 'transparent',
-              border: 'none',
-              cursor: 'pointer',
-              color: 'rgba(255, 255, 255, 0.42)',
-              flexShrink: 0
-            }}
-          >
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M6 6L18 18M6 18L18 6"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-        )}
+        {onClose && <PillPopupCloseButton onClose={onClose} />}
       </div>
       {showTimerBar && (
         <div
@@ -407,7 +455,10 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   )
   const [volumeHistory, setVolumeHistory] = useState<number[]>([])
   const volumeHistoryRef = useRef<number[]>([])
-  const recordingStartTimeRef = useRef<number>(0)
+  const lastVolumeUpdateRef = useRef<number | null>(null)
+  const recordingStartTimeRef = useRef<number>(
+    initialState?.mode === 'recording' ? Date.now() : 0
+  )
   const [recordingDurationMs, setRecordingDurationMs] = useState<number>(0)
   const prevModeRef = useRef<string>(state.mode)
   const lastSoundModeRef = useRef<PillStatePayload['mode']>(state.mode)
@@ -428,6 +479,8 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   const [showBarAlways, setShowBarAlways] = useState<boolean>(false)
   const [onboardingCompleted, setOnboardingCompleted] = useState<boolean>(true)
   const [isIdleHovered, setIsIdleHovered] = useState<boolean>(false)
+  const [isPillTriggered, setIsPillTriggered] = useState<boolean>(false)
+  const isPillTriggeredRef = useRef<boolean>(false)
   const [hoveredControl, setHoveredControl] = useState<'cancel' | 'finish' | null>(null)
   const [handsFreeHint, setHandsFreeHint] = useState<HandsFreeHintPayload | null>(null)
   const [spaceHandsFreeHint, setSpaceHandsFreeHint] =
@@ -487,32 +540,47 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   }
 
   const pushVolume = (vol: number): void => {
+    const now = Date.now()
+    if (
+      lastVolumeUpdateRef.current !== null &&
+      now - lastVolumeUpdateRef.current < BAR_UPDATE_INTERVAL
+    ) {
+      return
+    }
     const next = [...volumeHistoryRef.current, vol]
-    while (next.length > 16) {
+    while (next.length > MAX_VOLUME_HISTORY) {
       next.shift()
     }
     volumeHistoryRef.current = next
     setVolumeHistory(next)
+    lastVolumeUpdateRef.current = now
   }
 
   useEffect(() => {
     if (prevModeRef.current === 'recording' && state.mode !== 'recording') {
-      const duration = Date.now() - recordingStartTimeRef.current
-      setRecordingDurationMs(Math.max(0, duration))
+      if (recordingStartTimeRef.current > 0) {
+        const duration = Date.now() - recordingStartTimeRef.current
+        setRecordingDurationMs(Math.max(0, duration))
+        recordingStartTimeRef.current = 0
+      } else {
+        setRecordingDurationMs(0)
+      }
     }
     prevModeRef.current = state.mode
   }, [state.mode])
 
   useEffect(() => {
     if (state.mode !== 'recording') {
-      setHoveredControl(null)
+      if (!isPillTriggered) {
+        setHoveredControl(null)
+      }
       clearHandsFreeHint()
       clearSpaceHint()
       clearTimeLimitWarning()
     } else if (state.handsFree) {
       clearHandsFreeHint()
     }
-  }, [state.mode, state.handsFree])
+  }, [state.mode, state.handsFree, isPillTriggered])
 
   useEffect(() => {
     void preloadSounds()
@@ -564,6 +632,9 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       lastSoundModeRef.current = nextState.mode
 
       if (!wasRecording && isRecordingNext) {
+        recordingStartTimeRef.current = Date.now()
+        setRecordingDurationMs(0)
+        lastVolumeUpdateRef.current = null
         micAudioSentRef.current = false
         soundGateRef.current = reduceSoundGate(soundGateRef.current, {
           type: 'recording-state',
@@ -573,6 +644,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
           soundEligible: toggleSoundsRef.current
         }).state
       } else if (wasRecording && !isRecordingNext) {
+        lastVolumeUpdateRef.current = null
         micAudioSentRef.current = false
         const gate = reduceSoundGate(soundGateRef.current, {
           type: 'recording-state',
@@ -585,6 +657,11 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
         if (gate.play === 'toggleOff') {
           playSound('toggleOff')
         }
+      }
+
+      if (nextState.mode !== 'recording') {
+        isPillTriggeredRef.current = false
+        setIsPillTriggered(false)
       }
 
       if (nextState.mode === 'error' && toggleSoundsRef.current) {
@@ -720,15 +797,19 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       }
 
       volumeHistoryRef.current = []
+      lastVolumeUpdateRef.current = null
       setVolumeHistory([])
 
       window.kestrel?.sendNotchAudioEnd?.()
       return
     }
 
-    recordingStartTimeRef.current = Date.now()
+    if (recordingStartTimeRef.current === 0) {
+      recordingStartTimeRef.current = Date.now()
+    }
     agcRef.current.reset(recordingStartTimeRef.current)
     volumeHistoryRef.current = []
+    lastVolumeUpdateRef.current = null
     setVolumeHistory([])
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -852,7 +933,8 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     }
   }, [])
 
-  const isIdlePillEnabled = state.mode === 'idle' && showBarAlways && onboardingCompleted
+  const isIdlePillEnabled =
+    state.mode === 'idle' && !isPillTriggered && showBarAlways && onboardingCompleted
   isIdlePillEnabledRef.current = isIdlePillEnabled
 
   useEffect(() => {
@@ -861,8 +943,9 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     }
   }, [isIdlePillEnabled])
 
-  const isVisible = state.mode !== 'idle' || isIdlePillEnabled
+  const isVisible = state.mode !== 'idle' || isPillTriggered || isIdlePillEnabled
   const isHandsFree = state.mode === 'recording' && Boolean(state.handsFree)
+  const isInteractiveRecording = isHandsFree || (isPillTriggered && (state.mode === 'idle' || state.mode === 'recording'))
   const hasAppIcon = Boolean(state.targetApp?.icon)
   const finishHotkeyTokens = acceleratorToDisplayKeys(primaryHotkey)
   const showIdleHintPopup = isIdlePillEnabled && isIdleHovered && finishHotkeyTokens.length > 0
@@ -886,7 +969,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     }
 
     const syncRegion = (): void => {
-      if (!isHandsFree && !isIdlePillEnabled) {
+      if (!isInteractiveRecording && !isIdlePillEnabled) {
         if (lastReportedRegionRef.current !== null) {
           lastReportedRegionRef.current = null
           kestrel.setPillRegion?.(null)
@@ -895,14 +978,21 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       }
 
       const measured = measureInteractiveRegion(
-        isHandsFree
+        isInteractiveRecording
           ? [pillBoxRef.current, hasVisiblePopup ? popupStackRef.current : null]
           : [pillBoxRef.current]
       )
-      const nextRegion =
-        measured && isIdlePillEnabled && isIdleHovered
-          ? expandCenteredBottomRegion(measured, HOVERED_PILL_WIDTH, DICTATION_PILL_HEIGHT)
-          : measured
+      const nextRegion = measured
+        ? isInteractiveRecording
+          ? expandCenteredBottomRegion(
+              measured,
+              DICTATION_HANDS_FREE_WIDTH,
+              DICTATION_PILL_HEIGHT
+            )
+          : isIdleHovered
+            ? expandCenteredBottomRegion(measured, HOVERED_PILL_WIDTH, DICTATION_PILL_HEIGHT)
+            : measured
+        : null
       const key = nextRegion
         ? `${nextRegion.left},${nextRegion.top},${nextRegion.width},${nextRegion.height}`
         : null
@@ -921,14 +1011,21 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       syncRegion()
     })
     if (pillBoxRef.current) observer.observe(pillBoxRef.current)
-    if (isHandsFree && hasVisiblePopup && popupStackRef.current) {
+    if (isInteractiveRecording && hasVisiblePopup && popupStackRef.current) {
       observer.observe(popupStackRef.current)
     }
 
     return () => {
       observer.disconnect()
     }
-  }, [state.mode, isHandsFree, isIdlePillEnabled, isIdleHovered, hasVisiblePopup, hoveredControl])
+  }, [
+    state.mode,
+    isInteractiveRecording,
+    isIdlePillEnabled,
+    isIdleHovered,
+    hasVisiblePopup,
+    hoveredControl
+  ])
 
   useEffect(() => {
     return () => {
@@ -939,11 +1036,12 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     }
   }, [])
 
+  const isErrorMode = state.mode === 'error'
   let width: number
   let height: number = DICTATION_PILL_HEIGHT
 
-  if (state.mode === 'recording') {
-    width = isHandsFree
+  if (state.mode === 'recording' || (isPillTriggered && state.mode === 'idle')) {
+    width = isInteractiveRecording
       ? DICTATION_HANDS_FREE_WIDTH
       : hasAppIcon
         ? DICTATION_BAR_WIDTH
@@ -952,10 +1050,10 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   } else if (state.mode === 'transcribing' || state.mode === 'success') {
     width = PROCESSING_CIRCLE_SIZE
     height = PROCESSING_CIRCLE_SIZE
-  } else if (state.mode === 'error') {
+  } else if (isErrorMode) {
     const errorText = state.error || 'Failed'
-    width = Math.min(280, Math.max(136, 44 + errorText.length * 8))
-    height = DICTATION_PILL_HEIGHT
+    width = getInlineErrorWidth(errorText)
+    height = PILL_ERROR_HEIGHT
   } else if (isIdlePillEnabled && isIdleHovered) {
     width = HOVERED_PILL_WIDTH
     height = DICTATION_PILL_HEIGHT
@@ -979,22 +1077,28 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     overflow: 'hidden',
     width: `${width}px`,
     height: `${height}px`,
+    maxHeight: `${height}px`,
     background: PILL_GLASS_BACKGROUND,
     backdropFilter: 'blur(14px)',
     WebkitBackdropFilter: 'blur(14px)',
+    border: isErrorMode ? '1px solid rgba(255, 255, 255, 0.18)' : 'none',
     borderRadius: '24px',
     boxSizing: 'border-box',
     pointerEvents: isVisible ? 'auto' : 'none',
     cursor: isIdlePillEnabled && isIdleHovered ? 'pointer' : 'default',
     transition:
-      'width 0.15s ease, height 0.15s ease, background-color 0.15s ease, border-radius 0.15s ease, box-shadow 0.15s ease'
+      'width 0.15s ease, height 0.15s ease, max-height 0.15s ease, background-color 0.15s ease, border-radius 0.15s ease, box-shadow 0.15s ease'
   }
 
   const handleHandsFreeCancel = (): void => {
+    isPillTriggeredRef.current = false
+    setIsPillTriggered(false)
     window.kestrel?.cancelPillHandsFree?.()
   }
 
   const handleHandsFreeStop = (): void => {
+    isPillTriggeredRef.current = false
+    setIsPillTriggered(false)
     window.kestrel?.stopPillHandsFree?.()
   }
 
@@ -1009,41 +1113,61 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
 
   const handlePillClick = (): void => {
     if (!isIdlePillEnabled) return
+    isPillTriggeredRef.current = true
+    setIsPillTriggered(true)
+    recordingStartTimeRef.current = Date.now()
     window.kestrel?.startDictationFromPill?.()
   }
 
   const renderTooltip = (): React.JSX.Element | null => {
-    if (!isHandsFree || hoveredControl === null) return null
+    if (!isInteractiveRecording || hoveredControl === null) return null
 
     const alignStyle: React.CSSProperties =
       hoveredControl === 'cancel'
-        ? { position: 'absolute', bottom: 'calc(100% + 14px)', left: 0 }
-        : { position: 'absolute', bottom: 'calc(100% + 14px)', right: 0 }
+        ? {
+            position: 'absolute',
+            bottom: 'calc(100% + 14px)',
+            left: 15,
+            transform: 'translateX(-50%)'
+          }
+        : {
+            position: 'absolute',
+            bottom: 'calc(100% + 14px)',
+            right: 15,
+            transform: 'translateX(50%)'
+          }
 
     return (
       <div role="tooltip" style={{ ...PILL_TOOLTIP_SURFACE_STYLE, ...alignStyle }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', lineHeight: 1 }}>
-          <span>{hoveredControl === 'cancel' ? 'Cancel' : 'Finish & paste'}</span>
-          {hoveredControl === 'cancel'
-            ? renderInlineKeyCaps(['esc'], 'pill-cancel-tooltip')
-            : finishHotkeyTokens.length > 0 &&
-              renderInlineKeyCaps(finishHotkeyTokens, 'pill-finish-tooltip', { joinWithPlus: true })}
+          {hoveredControl === 'cancel' ? (
+            <>
+              <span>Cancel ·</span>
+              {renderInlineKeyCaps(['esc'], 'pill-cancel-tooltip')}
+            </>
+          ) : finishHotkeyTokens.length > 0 ? (
+            <>
+              <span>Finish ·</span>
+              {renderInlineKeyCaps(finishHotkeyTokens, 'pill-finish-tooltip', { joinWithPlus: true })}
+            </>
+          ) : (
+            <span>Finish</span>
+          )}
         </div>
       </div>
     )
   }
 
   const renderContent = (): React.JSX.Element | null => {
-    if (state.mode === 'recording' && isHandsFree) {
+    if (isInteractiveRecording) {
       return (
-        <PillContentBlurSwap swapKey="recording-hands-free" animate={false}>
+        <PillContentBlurSwap swapKey="recording" animate={false}>
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               width: '100%',
-              height: '100%',
               gap: '4px',
               padding: '0 6px'
             }}
@@ -1072,18 +1196,40 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
               barCount={7}
               direction="right-to-left"
               maxBarHeight={18}
-              barWidth={2.5}
-              barGap={1.5}
-              marginLeft={0}
-              marginRight={0}
             />
-            <HandsFreeLockSubmitButton
-              ariaLabel="Finish & paste"
-              onClick={handleHandsFreeStop}
-              onHoverChange={(active) =>
-                setHoveredControl((current) => (active ? 'finish' : current === 'finish' ? null : current))
-              }
-            />
+            {isHandsFree ? (
+              <HandsFreeLockSubmitButton
+                ariaLabel="Finish"
+                onClick={handleHandsFreeStop}
+                onHoverChange={(active) =>
+                  setHoveredControl((current) =>
+                    active ? 'finish' : current === 'finish' ? null : current
+                  )
+                }
+              />
+            ) : (
+              <PillControlButton
+                ariaLabel="Finish"
+                onClick={handleHandsFreeStop}
+                onHoverChange={(active) =>
+                  setHoveredControl((current) =>
+                    active ? 'finish' : current === 'finish' ? null : current
+                  )
+                }
+              >
+                {() => (
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path
+                      d="M12 19V5M12 5L6 11M12 5L18 11"
+                      stroke="white"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                )}
+              </PillControlButton>
+            )}
           </div>
         </PillContentBlurSwap>
       )
@@ -1099,7 +1245,6 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
               justifyContent: 'center',
               gap: '4.5px',
               padding: hasAppIcon ? '0 10.5px 0 6px' : '0 10.5px',
-              height: '100%',
               opacity: 0,
               animation: 'pillContentFadeIn 100ms ease-out 100ms forwards'
             }}
@@ -1125,11 +1270,9 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
             <AudioBars
               volumeHistory={volumeHistory}
               barColor="#ffffff"
-              barCount={5}
+              barCount={7}
               direction="right-to-left"
               maxBarHeight={18}
-              barWidth={2.5}
-              barGap={1.5}
               marginLeft={0}
               marginRight={0}
             />
@@ -1146,15 +1289,14 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: '100%',
-              height: '100%'
+              padding: '0 4px'
             }}
           >
             <DictationProgressRing
               size={16}
               strokeWidth={2.5}
               complete={state.mode === 'success'}
-              insertionSucceeded={state.mode === 'success'}
+              insertionSucceeded={false}
               recordingDurationMs={recordingDurationMs}
             />
           </div>
@@ -1162,33 +1304,35 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       )
     }
 
-    if (state.mode === 'error') {
+    if (isErrorMode) {
       return (
-        <PillContentBlurSwap swapKey="error" animate={true}>
-          <div
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '100%',
+            minWidth: 0,
+            padding: '0 8px'
+          }}
+        >
+          <span
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              color: 'white',
+              fontSize: '14px',
+              fontWeight: 600,
+              letterSpacing: '0.01em',
+              display: 'block',
               width: '100%',
-              height: '100%',
-              padding: '0 12px'
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              textAlign: 'center'
             }}
           >
-            <span
-              style={{
-                fontSize: '12px',
-                fontWeight: 500,
-                color: '#fca5a5',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis'
-              }}
-            >
-              {state.error || 'Failed'}
-            </span>
-          </div>
-        </PillContentBlurSwap>
+            {state.error || 'Failed'}
+          </span>
+        </div>
       )
     }
 
@@ -1214,7 +1358,10 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   }
 
   return (
-    <div className="w-full h-full flex flex-col items-center justify-end pb-3 pointer-events-none select-none">
+    <div
+      className="w-full h-full flex flex-col items-center justify-end pointer-events-none select-none"
+      style={{ paddingBottom: '6px' }}
+    >
       {hasVisiblePopup && (
         <div
           ref={popupStackRef}
@@ -1345,7 +1492,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       <div ref={pillBoxRef} style={wrapperStyle}>
         {renderTooltip()}
         <div
-          className="pill-gradient-border"
+          className={`pill-with-border${isErrorMode ? '' : ' pill-gradient-border'}`}
           style={pillOuterStyle}
           onMouseEnter={handlePillMouseEnter}
           onMouseLeave={handlePillMouseLeave}

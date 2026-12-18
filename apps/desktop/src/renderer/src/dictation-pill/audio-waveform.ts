@@ -1,5 +1,5 @@
 export const MIN_BAR_HEIGHT = 2
-export const MAX_BAR_HEIGHT = 18
+export const MAX_BAR_HEIGHT = 17
 export const TICK_MS = 58
 export const DICTATION_WAVEFORM_BAR_WIDTH = 2.5
 export const DICTATION_WAVEFORM_BAR_GAP = 1.5
