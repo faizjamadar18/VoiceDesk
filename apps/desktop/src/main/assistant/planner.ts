@@ -10,7 +10,7 @@
 
 import { DEFAULT_NATIVE_ACTION_TOGGLES } from '../../shared/types'
 import { planAction } from './actions'
-import { AGENT_REPLY_INSTRUCTION } from './agent-reply'
+import { AGENT_REPLY_INSTRUCTION, createSpeechReadyDeltaHandler } from './agent-reply'
 import { chooseCategories, PANEL_FOCUS_NOTE } from './category-router'
 import { GroqRequestTooLargeError } from './groq'
 import { ToolRegistry } from './registry'
@@ -272,6 +272,19 @@ export class GroqPlanner implements Planner {
       !routedCategories.includes('slack')
     const workerSpecs = chosenSpecs.map(withReplyFields)
     const replyTools = new Set(workerSpecs.filter((spec, i) => spec !== chosenSpecs[i]).map(spec => spec.name))
+    const mayAnswerDirectly = !forceTool && Boolean(context?.onStage)
+    const speechStream = mayAnswerDirectly
+      ? createSpeechReadyDeltaHandler(transcript, (text) => {
+          if (
+            routedCategories !== null &&
+            !routedCategories.includes('chat') &&
+            claimsCompletedAction(text)
+          ) {
+            return
+          }
+          context?.onStage?.({ kind: 'speech_ready', text })
+        })
+      : null
     const reply = await this.chooseWithRetry(
       transcript,
       workerSpecs,
@@ -281,7 +294,9 @@ export class GroqPlanner implements Planner {
         replyTools.size > 0 && TOOL_REPLY_INSTRUCTION]
         .filter(Boolean).join('\n') || undefined,
       images,
-      forceTool
+      forceTool,
+      speechStream?.onDelta,
+      speechStream?.reset
     )
 
     const offered = new Set(chosenSpecs.map((spec) => spec.name))
@@ -339,7 +354,9 @@ export class GroqPlanner implements Planner {
     selectedText: string | null | undefined,
     activeNotification: string | null | undefined,
     images: readonly AssistantTurnImage[] | undefined,
-    requireTool: boolean
+    requireTool: boolean,
+    onTextDelta?: (delta: string) => void,
+    onRetryReset?: () => void
   ): Promise<LlmReply> {
     const ask = (
       turns: ChatTurn[],
@@ -352,7 +369,8 @@ export class GroqPlanner implements Planner {
         selectedText,
         activeNotification ?? null,
         attachments,
-        requireTool
+        requireTool,
+        onTextDelta
       )
 
     try {
@@ -362,6 +380,7 @@ export class GroqPlanner implements Planner {
         error instanceof GroqRequestTooLargeError &&
         (history.length > 0 || images !== undefined)
       ) {
+        onRetryReset?.()
         return await ask([], undefined)
       }
       throw error

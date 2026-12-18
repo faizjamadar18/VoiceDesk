@@ -42,7 +42,11 @@ import type { ComposioIntegration } from './composio/integration'
 import { DirectFileSearch, FileOps } from './files'
 import { permissionDeniedMessage } from './friendly-error'
 import { recoverIntent, UNKNOWN_ACTION_MESSAGE } from './intent-recovery'
-import { splitAgentReply, AGENT_REPLY_INSTRUCTION } from './agent-reply'
+import {
+  splitAgentReply,
+  AGENT_REPLY_INSTRUCTION,
+  createSpeechReadyDeltaHandler
+} from './agent-reply'
 import { DEFAULT_GROQ_MODEL, resilientForConfig, resilientFromEnv, type FetchLike } from './groq'
 import { loadServerConfigs } from './mcp/config'
 import {
@@ -1090,7 +1094,14 @@ export class AssistantService {
         question: input.question,
         imageBase64: input.imageBase64,
         mimeType,
-        marked: input.marked
+        marked: input.marked,
+        ...(this.options.onTurnStage
+          ? {
+              onTextDelta: createSpeechReadyDeltaHandler(input.question, (text) =>
+                this.emitStage({ kind: 'speech_ready', text })
+              ).onDelta
+            }
+          : {})
       })
     } catch (error) {
       if (
@@ -1544,7 +1555,20 @@ export class AssistantService {
 
     if (client) {
       try {
-        const reply = await client.choose(prompt, [])
+        const reply = this.options.onTurnStage
+          ? await client.choose(
+              prompt,
+              [],
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              false,
+              createSpeechReadyDeltaHandler(transcript, (text) =>
+                this.emitStage({ kind: 'speech_ready', text })
+              ).onDelta
+            )
+          : await client.choose(prompt, [])
         const content = reply.content?.trim()
         if (content) return content
       } catch {
@@ -1552,7 +1576,9 @@ export class AssistantService {
       }
     } else if (!this.dynamicMode && this.planner) {
       try {
-        const directive = await this.planner.plan(prompt)
+        const directive = await this.planner.plan(prompt, {
+          onStage: (stage) => this.emitStage(stage)
+        })
         if (directive.kind === 'answer' && directive.message.trim()) {
           return directive.message.trim()
         }

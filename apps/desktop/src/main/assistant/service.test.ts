@@ -58,7 +58,8 @@ import type {
   LlmReply,
   Planner,
   Tool,
-  ToolSpec
+  ToolSpec,
+  TurnStage
 } from './types'
 import type { VisionClient } from './vision'
 
@@ -2960,5 +2961,124 @@ describe('Phase 2B: Toggle gating, PromptInsert integration, OpenApp parity, and
     expect(openAiFetch).toHaveBeenCalledTimes(3)
     const serializedOff = JSON.stringify(workerBodies[1])
     expect(serializedOff).not.toContain(PNG_BASE64)
+  })
+
+  it('emits speech_ready stage as soon as ⟦VOICE⟧ finishes streaming in direct answers, read synthesis, and askScreen', async () => {
+    const registry = new ToolRegistry()
+    registry.register({
+      spec: {
+        name: 'inbox_lookup',
+        description: 'Read inbox items',
+        parameters: { type: 'object', properties: {}, required: [] },
+        risk: 'read',
+        requiresConfirmation: false,
+        category: 'gmail'
+      },
+      run: () => ({
+        status: 'ok',
+        action: 'inbox_lookup',
+        message: 'Raw payload with long body and technical URLs https://example.com/thread/999',
+        text: 'Raw payload with long body and technical URLs https://example.com/thread/999'
+      })
+    })
+
+    const stages: TurnStage[] = []
+    let sawSpeechBeforeFinish = false
+    const client: LlmClient = {
+      async complete() {
+        return '{"categories":["chat"]}'
+      },
+      async choose(_transcript, _specs, _h, _sel, _notif, _img, _req, onTextDelta) {
+        onTextDelta?.('⟦VOICE⟧ Here is your short spoken update.\n')
+        sawSpeechBeforeFinish = stages.some(
+          (stage) =>
+            stage.kind === 'speech_ready' && stage.text === 'Here is your short spoken update.'
+        )
+        onTextDelta?.('LIVE_RESPONSE: Detailed written notes with technical details.')
+        return {
+          calls: [],
+          content:
+            '⟦VOICE⟧ Here is your short spoken update.\nLIVE_RESPONSE: Detailed written notes with technical details.'
+        }
+      }
+    }
+
+    let sawVisionSpeechBeforeFinish = false
+    const visionClient: VisionClient = {
+      async answer(req) {
+        req.onTextDelta?.('⟦VOICE⟧ Your screen shows the settings tab.\n')
+        sawVisionSpeechBeforeFinish = stages.some(
+          (stage) =>
+            stage.kind === 'speech_ready' &&
+            stage.text === 'Your screen shows the settings tab.'
+        )
+        req.onTextDelta?.('LIVE_RESPONSE: Settings > General is visible on screen.')
+        return '⟦VOICE⟧ Your screen shows the settings tab.\nLIVE_RESPONSE: Settings > General is visible on screen.'
+      }
+    }
+
+    const service = new AssistantService({
+      registry,
+      planner: new GroqPlanner(registry, client),
+      client,
+      visionClient,
+      onTurnStage: (stage) => stages.push(stage)
+    })
+
+    // 1. Direct answer turn emits speech_ready before choose returns
+    const directRes = await service.act('what is new?')
+    expect(directRes.spokenResponse).toBe('Here is your short spoken update.')
+    expect(sawSpeechBeforeFinish).toBe(true)
+
+    // 2. Verbatim request suppresses early speech_ready
+    stages.length = 0
+    sawSpeechBeforeFinish = false
+    const verbatimRes = await service.act('read this verbatim')
+    expect(verbatimRes.spokenResponse).toBe('Detailed written notes with technical details.')
+    expect(stages.some((stage) => stage.kind === 'speech_ready')).toBe(false)
+
+    // 3. Read-tool synthesis via synthesizeReadResult emits speech_ready early
+    stages.length = 0
+    sawSpeechBeforeFinish = false
+    const readClient: LlmClient = {
+      async complete() {
+        return '{"categories":["gmail"]}'
+      },
+      async choose(_transcript, specs, _h, _sel, _notif, _img, _req, onTextDelta) {
+        if (specs.length > 0) {
+          return { calls: [{ name: 'inbox_lookup', arguments: {} }], content: null }
+        }
+        onTextDelta?.('⟦VOICE⟧ You have one unread thread.\n')
+        sawSpeechBeforeFinish = stages.some(
+          (stage) =>
+            stage.kind === 'speech_ready' && stage.text === 'You have one unread thread.'
+        )
+        onTextDelta?.('LIVE_RESPONSE: Check https://example.com/thread/999 for details.')
+        return {
+          calls: [],
+          content:
+            '⟦VOICE⟧ You have one unread thread.\nLIVE_RESPONSE: Check https://example.com/thread/999 for details.'
+        }
+      }
+    }
+    const readService = new AssistantService({
+      registry,
+      planner: new GroqPlanner(registry, readClient),
+      client: readClient,
+      onTurnStage: (stage) => stages.push(stage)
+    })
+    const readRes = await readService.act('summarize my inbox')
+    expect(readRes.spokenResponse).toBe('You have one unread thread.')
+    expect(sawSpeechBeforeFinish).toBe(true)
+
+    // 4. Screen Q&A (askScreen) emits speech_ready before visionClient resolves
+    stages.length = 0
+    const screenRes = await service.askScreen({
+      question: 'what is open?',
+      imageBase64: PNG_BASE64,
+      marked: false
+    })
+    expect(screenRes.spokenResponse).toBe('Your screen shows the settings tab.')
+    expect(sawVisionSpeechBeforeFinish).toBe(true)
   })
 })
