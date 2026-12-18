@@ -1617,6 +1617,8 @@ export interface NotchStatePayload {
   transcript: string | null
   message: string | null
   spoken?: string | null
+  /** Active main-initiated speech stream ID when main started TTS early for this turn. */
+  speechStreamId?: string | null
   card?: NotchCard | null
   /** Live progress tags for this turn, oldest first. */
   steps?: NotchActivityStep[] | null
@@ -1647,6 +1649,8 @@ export interface NotchActivity {
   transcript: string | null
   message: string | null
   spoken?: string | null
+  /** Active main-initiated speech stream ID when main started TTS early for this turn. */
+  speechStreamId?: string | null
   card?: NotchCard | null
   results?: NotchFileResult[] | null
   resultsLabel?: string | null

@@ -118,6 +118,10 @@ export interface NotchControllerOptions {
   onClearStagedPrompt?: () => void
   onClearStagedDraft?: () => void
   mediaDuck?: AgentMediaDuck
+  /** Start a main-side TTS chunk stream early once spoken reply text is ready. */
+  startSpeechStream?: (requestId: string, text: string) => boolean | void
+  /** Cancel an in-flight main-side TTS chunk stream on abort or mismatch. */
+  cancelSpeechStream?: (requestId: string) => void
   restingEnabled?: boolean
   onActivity?: (activity: NotchActivity) => void
 
@@ -139,6 +143,7 @@ interface FileCandidate {
 
 interface StateExtras {
   spoken?: string | null
+  speechStreamId?: string | null
   card?: NotchCard | null
   results?: NotchFileResult[] | null
   resultsLabel?: string | null
@@ -334,6 +339,10 @@ export class NotchController {
   private nextTurnStepId = 1
   /** Latest status message from turn stages when no tool pill is running. */
   private turnStageMessage: string | null = null
+  /** Monotonic id counter for main-initiated speech streams. */
+  private nextSpeechStreamSeq = 1
+  /** Active early speech stream started from a `speech_ready` turn stage. */
+  private activeEarlySpeech: { requestId: string; text: string } | null = null
 
   constructor(options: NotchControllerOptions) {
     this.options = options
@@ -430,8 +439,51 @@ export class NotchController {
     const message =
       newestRunning?.label ?? this.turnStageMessage ?? this.lastState?.message ?? null
     this.emit('acting', transcript, message, undefined, {
-      steps: this.turnSteps.map((step) => ({ ...step }))
+      steps: this.turnSteps.map((step) => ({ ...step })),
+      ...(this.activeEarlySpeech ? { speechStreamId: this.activeEarlySpeech.requestId } : {})
     })
+  }
+
+  private startMainSpeechStream(text: string): string | null {
+    const trimmed = text.trim()
+    if (!trimmed || !this.options.startSpeechStream) return null
+    const requestId = `main-speech-${this.nextSpeechStreamSeq++}`
+    const started = this.options.startSpeechStream(requestId, trimmed)
+    if (started === false) return null
+    this.activeEarlySpeech = { requestId, text: trimmed }
+    return requestId
+  }
+
+  private cancelEarlySpeech(): void {
+    const active = this.activeEarlySpeech
+    this.activeEarlySpeech = null
+    if (active) {
+      this.options.cancelSpeechStream?.(active.requestId)
+    }
+  }
+
+  private settleTurnSpeechStreamId(spoken: string | null): string | null {
+    const trimmed = typeof spoken === 'string' ? spoken.trim() : ''
+    const active = this.activeEarlySpeech
+    this.activeEarlySpeech = null
+
+    if (!trimmed) {
+      if (active) {
+        this.options.cancelSpeechStream?.(active.requestId)
+      }
+      return null
+    }
+
+    if (active && active.text === trimmed) {
+      return active.requestId
+    }
+
+    if (active) {
+      this.options.cancelSpeechStream?.(active.requestId)
+    }
+    const freshId = this.startMainSpeechStream(trimmed)
+    this.activeEarlySpeech = null
+    return freshId
   }
 
   private resetTurnSteps(): void {
@@ -507,6 +559,11 @@ export class NotchController {
       case 'answering':
         this.markRunningStepsDone()
         this.turnStageMessage = 'Writing the reply…'
+        break
+      case 'speech_ready':
+        if (!this.activeEarlySpeech) {
+          this.startMainSpeechStream(stage.text)
+        }
         break
     }
   }
@@ -989,6 +1046,7 @@ export class NotchController {
     this.lastTranscript = trimmed
     this.acting = true
     this.resetTurnSteps()
+    this.cancelEarlySpeech()
     this.emit('acting', trimmed, 'Working on it…')
 
     const ctx: ActionTurnContext = {
@@ -1007,7 +1065,11 @@ export class NotchController {
         this.revertUpdatingStagedDraft()
         const spokenOut = spoken || message
         this.resetTurnSteps()
-        this.emit('error', trimmed, message, 'error', { spoken: spokenOut })
+        const speechStreamId = this.settleTurnSpeechStreamId(spokenOut)
+        this.emit('error', trimmed, message, 'error', {
+          spoken: spokenOut,
+          ...(speechStreamId ? { speechStreamId } : {})
+        })
         console.log(`[notch] error phase=error chars=${message.length}`)
         this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
         this.options.onTurnComplete?.()
@@ -1154,15 +1216,22 @@ export class NotchController {
       if (this.decision !== decision) return
       this.decision = null
       if (response.status === 'error') {
+        const spokenOut = response.spokenResponse || response.message
+        const speechStreamId = this.settleTurnSpeechStreamId(spokenOut)
         this.emit('error', this.lastTranscript || null, response.message, 'error', {
-          spoken: response.spokenResponse || response.message
+          spoken: spokenOut,
+          ...(speechStreamId ? { speechStreamId } : {})
         })
         this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
         return
       }
       // Explicit null keeps staged content silent. Older replies omit speech.
+      const spokenOut =
+        response.spokenResponse === null ? null : response.spokenResponse || response.message
+      const speechStreamId = this.settleTurnSpeechStreamId(spokenOut)
       this.emit('result', this.lastTranscript || null, response.message, response.status, {
-        spoken: response.spokenResponse === null ? null : response.spokenResponse || response.message
+        spoken: spokenOut,
+        ...(speechStreamId ? { speechStreamId } : {})
       })
       this.scheduleHide(this.options.resultVisibleMs ?? 2_000)
     } catch (error) {
@@ -1171,8 +1240,10 @@ export class NotchController {
       const errorMsg = action === 'undo'
         ? toFriendlyError(errorMessage(error))
         : confirmationError(action === 'confirm', errorMessage(error))
+      const speechStreamId = this.settleTurnSpeechStreamId(errorMsg)
       this.emit('error', this.lastTranscript || null, errorMsg, 'error', {
-        spoken: errorMsg
+        spoken: errorMsg,
+        ...(speechStreamId ? { speechStreamId } : {})
       })
       this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
     }
@@ -1415,6 +1486,7 @@ export class NotchController {
 
     this.acting = true
     this.resetTurnSteps()
+    this.cancelEarlySpeech()
     this.emit('acting', displayTranscript, 'Working on it…')
     const targetEditable = this.resolveTurnTargetEditable(session)
 
@@ -1517,6 +1589,7 @@ export class NotchController {
       }
       ctx.completeSession()
       this.decision = null
+      this.cancelEarlySpeech()
       this.emit('result', ctx.displayTranscript, null, response.status, {
         spoken: null,
         skipSound: true
@@ -1536,6 +1609,7 @@ export class NotchController {
       }
       ctx.completeSession()
       this.decision = null
+      this.cancelEarlySpeech()
       this.emit('result', ctx.displayTranscript, null, response.status, {
         spoken: null,
         skipSound: true
@@ -1560,8 +1634,10 @@ export class NotchController {
     this.decision = decision
     const spoken =
       response.spokenResponse === null ? null : response.spokenResponse || response.message
+    const speechStreamId = this.settleTurnSpeechStreamId(spoken)
     this.emit('result', ctx.displayTranscript, pastedEdit ? null : response.message, response.status, {
       spoken,
+      ...(speechStreamId ? { speechStreamId } : {}),
       card: response.card ?? null,
       results: fileResults?.results ?? null,
       resultsLabel: fileResults?.label ?? null,
@@ -1681,6 +1757,7 @@ export class NotchController {
     const promptForDisplay = ctx.displayTranscript.trim() || DEFAULT_SCREEN_QUESTION
     this.acting = true
     this.resetTurnSteps()
+    this.cancelEarlySpeech()
     this.emit('acting', promptForDisplay, 'Reading your screen…')
 
     try {
@@ -1697,8 +1774,11 @@ export class NotchController {
       ctx.completeSession()
       this.lastTranscript = promptForDisplay
       this.decision = null
+      const spoken = response.spokenResponse === undefined ? answer : response.spokenResponse
+      const speechStreamId = this.settleTurnSpeechStreamId(spoken)
       this.emit('result', promptForDisplay, answer, 'ok', {
-        spoken: response.spokenResponse === undefined ? answer : response.spokenResponse
+        spoken,
+        ...(speechStreamId ? { speechStreamId } : {})
       })
       this.showingAnswer = true
       console.log(`[notch] result phase=result screen=true chars=${answer.length}`)
@@ -1806,7 +1886,12 @@ export class NotchController {
     this.revertUpdatingStagedDraft()
     // Errors are spoken too, so a failure is never silent. The caller may pass
     // a friendlier spoken line; otherwise the message itself is read aloud.
-    this.emit('error', transcript, message, 'error', { spoken: spoken || message })
+    const spokenOut = spoken || message
+    const speechStreamId = this.settleTurnSpeechStreamId(spokenOut)
+    this.emit('error', transcript, message, 'error', {
+      spoken: spokenOut,
+      ...(speechStreamId ? { speechStreamId } : {})
+    })
     console.log(`[notch] error phase=error chars=${message.length}`)
     this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
     this.options.onTurnComplete?.()
@@ -1828,6 +1913,7 @@ export class NotchController {
       transcript,
       message,
       spoken: extras?.spoken === undefined ? null : extras.spoken,
+      ...(extras?.speechStreamId !== undefined ? { speechStreamId: extras.speechStreamId } : {}),
       card: extras?.card ?? null,
       results: extras?.results ?? null,
       resultsLabel: extras?.resultsLabel ?? null,
@@ -1911,6 +1997,7 @@ export class NotchController {
     this.submissionGeneration += 1
     this.acting = false
     this.resetTurnSteps()
+    this.cancelEarlySpeech()
     const session = this.session
     this.session = null
     this.clearHideTimer()

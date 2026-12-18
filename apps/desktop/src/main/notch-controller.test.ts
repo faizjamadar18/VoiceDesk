@@ -3554,4 +3554,118 @@ describe('NotchController Phase 3A-2 staged cards, gestures, toggles, and target
     expect(context.controller.hasStagedCard()).toBe(false)
     expect(onClearStagedPrompt).toHaveBeenCalledTimes(2)
   })
+
+  it('starts main speech stream early on speech_ready stage, preserves matching streamId on result, and cancels on mismatch or cancel', async () => {
+    const presenter = new FakePresenter()
+    const startedStreams: Array<{ requestId: string; text: string }> = []
+    const cancelledStreams: string[] = []
+    let allowSpeech = true
+    let resolveAct!: (res: ActionResponse) => void
+    const deferredAct = () =>
+      new Promise<ActionResponse>((resolve) => {
+        resolveAct = resolve
+      })
+
+    const actionClient: ActionClient = {
+      act: vi.fn(() => deferredAct()),
+      confirm: vi.fn(async () => ({
+        status: 'ok' as const,
+        action: 'confirm',
+        message: 'ok',
+        dryRun: false
+      })),
+      undo: vi.fn(async () => ({
+        status: 'ok' as const,
+        action: 'undo',
+        message: 'ok',
+        dryRun: false
+      })),
+      askScreen: vi.fn(async () => ({ answer: 'Screen ok' }))
+    }
+
+    const controller = new NotchController({
+      presenter,
+      getTranscriber: () => new FakeTranscriber(),
+      actionClient,
+      paste: new FakePaste(),
+      fileService: new FakeFileService(),
+      restingEnabled: true,
+      startSpeechStream: (requestId, text) => {
+        if (!allowSpeech) return false
+        startedStreams.push({ requestId, text })
+        return true
+      },
+      cancelSpeechStream: (requestId) => {
+        cancelledStreams.push(requestId)
+      }
+    })
+
+    // 1. Matching early speech_ready -> reuses exact same speechStreamId on result
+    const turnPromise = controller.submitText('hello there')
+    controller.applyTurnStage({ kind: 'answering' })
+    controller.applyTurnStage({ kind: 'speech_ready', text: 'Here is a short update.' })
+
+    expect(startedStreams).toEqual([
+      { requestId: 'main-speech-1', text: 'Here is a short update.' }
+    ])
+    expect(presenter.payloads.at(-1)?.phase).toBe('acting')
+    expect(presenter.payloads.at(-1)?.speechStreamId).toBe('main-speech-1')
+
+    controller.applyTurnStage({ kind: 'answering' })
+    expect(presenter.payloads.at(-1)?.speechStreamId).toBe('main-speech-1')
+
+    resolveAct({
+      status: 'ok',
+      action: 'answer',
+      message: 'Detailed written answer.',
+      spokenResponse: 'Here is a short update.',
+      dryRun: true
+    })
+    await turnPromise
+
+    const resultPayload = presenter.payloads.at(-1)
+    expect(resultPayload?.phase).toBe('result')
+    expect(resultPayload?.speechStreamId).toBe('main-speech-1')
+    expect(startedStreams).toHaveLength(1)
+    expect(cancelledStreams).toEqual([])
+
+    // 2. Mismatched spokenResponse cancels early stream and starts final stream
+    const mismatchTurn = controller.submitText('read verbatim')
+    controller.applyTurnStage({ kind: 'speech_ready', text: 'Short line' })
+    expect(startedStreams).toHaveLength(2)
+    resolveAct({
+      status: 'ok',
+      action: 'answer',
+      message: 'Exact full text.',
+      spokenResponse: 'Exact full text.',
+      dryRun: true
+    })
+    await mismatchTurn
+
+    expect(cancelledStreams).toEqual(['main-speech-2'])
+    expect(startedStreams.at(-1)).toEqual({
+      requestId: 'main-speech-3',
+      text: 'Exact full text.'
+    })
+    expect(presenter.payloads.at(-1)?.speechStreamId).toBe('main-speech-3')
+
+    // 3. Cancel during acting cancels active early stream
+    const cancelledTurn = controller.submitText('abort me')
+    controller.applyTurnStage({ kind: 'speech_ready', text: 'Will be aborted' })
+    controller.cancel()
+    expect(cancelledStreams).toContain('main-speech-4')
+    resolveAct({ status: 'ok', action: 'answer', message: 'Late', spokenResponse: 'Late', dryRun: true })
+    await cancelledTurn
+
+    // 4. Disabled agent voice omits speechStreamId
+    allowSpeech = false
+    const mutedTurn = controller.submitText('muted')
+    controller.applyTurnStage({ kind: 'speech_ready', text: 'Should not play' })
+    expect(presenter.payloads.at(-1)?.speechStreamId ?? null).toBeNull()
+    resolveAct({ status: 'ok', action: 'answer', message: 'Muted ok', spokenResponse: 'Muted ok', dryRun: true })
+    await mutedTurn
+    expect(presenter.payloads.at(-1)?.speechStreamId ?? null).toBeNull()
+
+    controller.dispose()
+  })
 })
