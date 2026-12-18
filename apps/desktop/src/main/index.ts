@@ -2618,6 +2618,22 @@ function createNotch(): void {
     polishLlm: transcriptPolisher,
     getDictationSettings: () => settings.dictation,
     mediaDuck,
+    startSpeechStream: (requestId, text) => {
+      if (settings.agentVoiceEnabled === false) return false
+      if (!speechSynthesizer || !speechStreamBridge) return false
+      const synthOptions = resolveSpeechSynthesisOptions(
+        {
+          voice: settings.agentVoiceId,
+          speed: settings.agentVoiceSpeed
+        },
+        settings
+      )
+      speechStreamBridge.start(requestId, text, synthOptions)
+      return true
+    },
+    cancelSpeechStream: (requestId) => {
+      speechStreamBridge?.cancel(requestId)
+    },
     restingEnabled: Boolean(settings.onboardingCompleted),
     getActionToggles: () => currentNativeActionToggles(),
     getTargetEditable: () => latestTargetEditable,
