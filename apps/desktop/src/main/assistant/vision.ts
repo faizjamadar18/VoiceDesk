@@ -12,6 +12,7 @@ import {
   type LanguageModelProviderId
 } from '../../shared/types'
 import {
+  assembleOpenAIChatSse,
   completeProviderVision,
   formatProviderConnectionError,
   ProviderQuotaError,
@@ -95,6 +96,7 @@ export interface VisionClient {
     imageBase64: string
     mimeType: string
     marked: boolean
+    onTextDelta?: (delta: string) => void
   }): Promise<string>
 }
 
@@ -121,7 +123,7 @@ interface VisionBody {
   top_p: number
   reasoning_effort: 'none'
   max_completion_tokens: number
-  stream: false
+  stream: boolean
 }
 
 export class GroqVisionClient implements VisionClient {
@@ -165,8 +167,9 @@ export class GroqVisionClient implements VisionClient {
     imageBase64: string
     mimeType: string
     marked: boolean
+    onTextDelta?: (delta: string) => void
   }): Promise<string> {
-    const { question, imageBase64, mimeType, marked } = request
+    const { question, imageBase64, mimeType, marked, onTextDelta } = request
     const systemPrompt = buildVisionSystemPrompt(
       readMemoryContextSafely(this.getMemoryContext)
     )
@@ -191,7 +194,7 @@ export class GroqVisionClient implements VisionClient {
       top_p: 0.8,
       reasoning_effort: 'none',
       max_completion_tokens: VISION_MAX_COMPLETION_TOKENS,
-      stream: false
+      stream: Boolean(onTextDelta)
     }
     const headers = {
       Authorization: `Bearer ${this.apiKey}`,
@@ -228,13 +231,27 @@ export class GroqVisionClient implements VisionClient {
     }
 
     let payload: unknown
+    const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
+    if (onTextDelta && contentType.includes('text/event-stream')) {
+      try {
+        payload = await assembleOpenAIChatSse(response, onTextDelta)
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Vision stream failed.'
+        throw new VisionProviderError(message, { status: response.status })
+      }
+      return answerFromPayload(payload)
+    }
+
     try {
       payload = await response.json()
     } catch {
       throw new VisionProviderError('Vision provider returned invalid JSON.')
     }
 
-    return answerFromPayload(payload)
+    const answer = answerFromPayload(payload)
+    if (onTextDelta) onTextDelta(answer)
+    return answer
   }
 }
 
@@ -277,6 +294,7 @@ export class ProviderVisionClient implements VisionClient {
     imageBase64: string
     mimeType: string
     marked: boolean
+    onTextDelta?: (delta: string) => void
   }): Promise<string> {
     const timeoutMs = Number.isFinite(this.timeout)
       ? Math.max(0, Math.round(this.timeout * 1000))
@@ -297,7 +315,8 @@ export class ProviderVisionClient implements VisionClient {
           temperature: 0.2,
           topP: 0.8,
           timeoutMs,
-          onLearnedTextOnly: this.onLearnedTextOnly
+          onLearnedTextOnly: this.onLearnedTextOnly,
+          onTextDelta: request.onTextDelta
         },
         this.fetchImpl
       )
