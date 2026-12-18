@@ -55,7 +55,6 @@ import { openMicrophoneStream } from './features/profile/microphone'
 import { ScheduleCard } from './voiceos-notch/ScheduleCard'
 import { StagedDraftCard, StagedPromptCard } from './voiceos-notch/StagedCards'
 import VoiceOsNotch from './voiceos-notch/VoiceOsNotch'
-import { closeOpenPortalMenus, hasOpenPortalMenus } from './voiceos-notch/portalMenu'
 import { AgentActivityFooter } from './voiceos-notch/AgentActivitySteps'
 import {
   VoiceOsAnswer,
@@ -1773,12 +1772,6 @@ export default function Notch(): JSX.Element {
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.repeat) return
-      if (hasOpenPortalMenus()) {
-        event.preventDefault()
-        event.stopPropagation()
-        closeOpenPortalMenus()
-        return
-      }
       if (composerIntentRef.current === 'edit' || isEditingTopTextRef.current) {
         event.preventDefault()
         event.stopPropagation()
