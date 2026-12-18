@@ -16,6 +16,8 @@ export interface NotchCancelVisibilityInput {
 
 export interface NotchPresentationInput extends NotchCancelVisibilityInput {
   hasExpandedContent: boolean
+  /** True when the turn already shows an answer bubble, card, results, or decision. */
+  hasVisibleResult?: boolean
   handsFree?: boolean
 }
 
@@ -47,6 +49,7 @@ export function deriveNotchPresentation({
   isSynthesizing,
   isSpeaking,
   hasExpandedContent,
+  hasVisibleResult = false,
   isDismissing = false,
   handsFree = false
 }: NotchPresentationInput): NotchPresentation {
@@ -59,7 +62,11 @@ export function deriveNotchPresentation({
     }
   }
 
-  const isWorking = phase === 'processing' || phase === 'acting' || isSynthesizing
+  // Matches VoiceOS deriveAgentNotchActivity: never keep showing the thinking
+  // spinner once visible response content has arrived or audible speech starts.
+  const isWorking =
+    !isSpeaking &&
+    (phase === 'processing' || phase === 'acting' || (isSynthesizing && !hasVisibleResult))
   const mode: VoiceOsNotchMode =
     phase === 'listening'
       ? 'listening'

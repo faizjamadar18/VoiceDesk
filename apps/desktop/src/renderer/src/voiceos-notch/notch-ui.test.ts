@@ -19,4 +19,37 @@ describe('deriveNotchPresentation', () => {
       showHandsFreeLock: false
     })
   })
+
+  it('matches VoiceOS deriveAgentNotchActivity: never shows thinking mode once response content is visible even while TTS synthesizes', () => {
+    expect(
+      deriveNotchPresentation({
+        phase: 'result',
+        isSynthesizing: true,
+        isSpeaking: false,
+        hasExpandedContent: true,
+        hasVisibleResult: true
+      })
+    ).toEqual({
+      mode: 'responding',
+      expanded: true,
+      showCancel: true,
+      showHandsFreeLock: false
+    })
+
+    // While response content has not appeared yet (e.g. spoken-only step progress), thinking stays active
+    expect(
+      deriveNotchPresentation({
+        phase: 'result',
+        isSynthesizing: true,
+        isSpeaking: false,
+        hasExpandedContent: true,
+        hasVisibleResult: false
+      })
+    ).toEqual({
+      mode: 'thinking',
+      expanded: true,
+      showCancel: true,
+      showHandsFreeLock: false
+    })
+  })
 })
