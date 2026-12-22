@@ -375,7 +375,7 @@ export default function HalftoneWordmark() {
         src="/voicedesk-lockup-black.svg"
         alt=""
         aria-hidden="true"
-        width={547}
+        width={594}
         height={120}
         decoding="async"
         className="vd-halftone__img vd-halftone__img--desktop"
