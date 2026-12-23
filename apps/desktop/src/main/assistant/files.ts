@@ -11,6 +11,7 @@
  * to the Windows Recycle Bin -- never a permanent unlink.
  */
 
+import type { Stats } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { mkdir, open, readdir, stat } from 'node:fs/promises'
 import os from 'node:os'
@@ -18,6 +19,8 @@ import path from 'node:path'
 
 export const MAX_DEPTH = 4
 export const DEFAULT_LIMIT = 20
+export const DEFAULT_LIST_LIMIT = 100
+export const MAX_LIST_LIMIT = 500
 
 // Directories that are large, hidden, or system-owned. Never descended into.
 export const SKIP_DIR_NAMES: ReadonlySet<string> = new Set([
@@ -35,16 +38,19 @@ export const SKIP_DIR_NAMES: ReadonlySet<string> = new Set([
 
 // Spoken folder names mapped to the user's real shell folders.
 export const KNOWN_FOLDER_ALIASES: Record<string, string> = {
+  home: 'home',
   desktop: 'desktop',
   documents: 'documents',
   document: 'documents',
+  docs: 'documents',
   downloads: 'downloads',
   download: 'downloads',
   pictures: 'pictures',
   photos: 'pictures',
   music: 'music',
   videos: 'videos',
-  video: 'videos'
+  video: 'videos',
+  movies: 'videos'
 }
 
 // Any path component matching one of these is refused for writes. The OS itself
@@ -126,8 +132,22 @@ export type KnownFolders = Record<string, string>
 export type FileSearchResult = {
   name: string
   path: string
-  sizeBytes: number
+  kind: 'file' | 'folder'
+  extension: string | null
+  sizeBytes: number | null
   modified: string
+}
+
+export interface ListFolderOptions {
+  includeHidden?: boolean
+  limit?: number
+  roots?: readonly string[]
+}
+
+export interface ListFolderResult {
+  path: string
+  totalCount: number
+  entries: FileSearchResult[]
 }
 
 export async function defaultKnownFolders(home?: string): Promise<KnownFolders> {
@@ -344,6 +364,9 @@ export class FileOps {
   }
 
   private async knownDir(name: string): Promise<string> {
+    if (name === 'home') {
+      return this.home
+    }
     const known = await this.known()
     const folder = known[name] ?? path.join(this.home, SHELL_FOLDER_DEFAULTS[name])
     return path.isAbsolute(folder)
@@ -436,41 +459,293 @@ export class FileOps {
       return
     }
 
+    const childDirs: string[] = []
     for (const entry of entries) {
       const target = path.join(root, entry.name)
-      let file = entry.isFile()
-      if (!file && entry.isSymbolicLink()) {
-        file = await isFile(target)
+      const isSymlink = entry.isSymbolicLink()
+      let isDir = entry.isDirectory()
+      let isRegular = entry.isFile()
+      let details: Awaited<ReturnType<typeof stat>> | null = null
+
+      if (isSymlink) {
+        try {
+          details = await stat(target)
+          isDir = details.isDirectory()
+          isRegular = details.isFile()
+        } catch {
+          continue
+        }
       }
-      if (!file) {
+
+      if (isDir) {
+        if (!usableDirectory(entry.name) || isBlocked(this.home, target)) {
+          continue
+        }
+        childDirs.push(target)
+      } else if (!isRegular) {
         continue
       }
+
       if (!tokens.every((token) => entry.name.toLowerCase().includes(token))) {
         continue
       }
-      let details
-      try {
-        details = await stat(target)
-      } catch {
-        continue
+      if (details === null) {
+        try {
+          details = await stat(target)
+        } catch {
+          continue
+        }
       }
-      matches.push({
-        name: entry.name,
-        path: target,
-        sizeBytes: details.size,
-        modified: isoUtc(details.mtime)
-      })
+      matches.push(buildFileSearchResult(entry.name, target, details))
     }
 
     if (depth >= MAX_DEPTH) {
       return
     }
-    for (const entry of entries) {
-      if (!entry.isDirectory() || !usableDirectory(entry.name)) {
-        continue
-      }
-      await this.walk(path.join(root, entry.name), tokens, matches, depth + 1)
+    for (const childDir of childDirs) {
+      await this.walk(childDir, tokens, matches, depth + 1)
     }
+  }
+
+  async listFolder(
+    target: string,
+    options: ListFolderOptions = {}
+  ): Promise<ListFolderResult> {
+    const folder = await this.resolveFolderTarget(target, options.roots)
+    const includeHidden = options.includeHidden === true
+    const effectiveLimit = clampListLimit(options.limit)
+
+    let dirents
+    try {
+      dirents = await readdir(folder, { withFileTypes: true })
+    } catch (error) {
+      if (isAccessError(error)) {
+        throw new UnsafeLocation(`VoiceDesk cannot access ${folder}.`)
+      }
+      throw new LocationNotFound(`I couldn't find the folder "${target}".`)
+    }
+
+    const visible = includeHidden
+      ? dirents
+      : dirents.filter((entry) => !entry.name.startsWith('.'))
+
+    const inspected = await mapWithConcurrency(visible, 16, async (entry) => {
+      const entryPath = path.join(folder, entry.name)
+      try {
+        const details = await stat(entryPath)
+        if (!details.isFile() && !details.isDirectory()) {
+          return null
+        }
+        return buildFileSearchResult(entry.name, entryPath, details)
+      } catch {
+        return null
+      }
+    })
+
+    const valid = inspected.filter(
+      (entry): entry is FileSearchResult => entry !== null
+    )
+    valid.sort(compareFolderEntries)
+    const totalCount = valid.length
+    return {
+      path: folder,
+      totalCount,
+      entries: valid.slice(0, effectiveLimit)
+    }
+  }
+
+  private async resolveFolderTarget(
+    target: string,
+    roots?: readonly string[]
+  ): Promise<string> {
+    const raw = (target ?? '')
+      .trim()
+      .replace(/^["']+/, '')
+      .replace(/["']+$/, '')
+      .trim()
+    if (!raw) {
+      throw new LocationNotFound('A folder name or path is required.')
+    }
+
+    if (raw === '~' || raw.startsWith('~/') || raw.startsWith('~\\')) {
+      const expanded = expandVars(expandUser(raw, this.home))
+      const resolved = path.resolve(this.home, expanded)
+      if (isBlocked(this.home, resolved)) {
+        throw new UnsafeLocation(`VoiceDesk won't access ${resolved}.`)
+      }
+      if (await isDirectory(resolved)) {
+        return resolved
+      }
+      const restParts = raw
+        .slice(2)
+        .split(/[/\\]+/)
+        .filter(Boolean)
+      if (restParts.length > 0) {
+        const alias = KNOWN_FOLDER_ALIASES[restParts[0].toLowerCase()]
+        if (alias !== undefined) {
+          const redirected = path.resolve(
+            await this.knownDir(alias),
+            ...restParts.slice(1)
+          )
+          return this.requireReadableDir(redirected)
+        }
+      }
+      throw new LocationNotFound(`I couldn't find the folder "${target}".`)
+    }
+
+    const envExpanded = expandVars(raw)
+    if (path.isAbsolute(envExpanded) || envExpanded !== raw) {
+      return this.requireReadableDir(path.resolve(this.home, envExpanded))
+    }
+
+    if (raw.includes('/') || raw.includes('\\')) {
+      const parts = raw.split(/[/\\]+/).filter(Boolean)
+      if (parts.length > 0) {
+        const head = stripLeadingArticles(parts[0]).toLowerCase()
+        const alias = KNOWN_FOLDER_ALIASES[head]
+        if (alias !== undefined) {
+          const base = await this.knownDir(alias)
+          return this.requireReadableDir(path.resolve(base, ...parts.slice(1)))
+        }
+      }
+      return this.requireReadableDir(path.resolve(this.home, raw))
+    }
+
+    const stripped = stripFolderAffixes(raw)
+    for (const candidate of [raw.toLowerCase(), stripped.toLowerCase()]) {
+      const known = KNOWN_FOLDER_ALIASES[candidate]
+      if (known !== undefined) {
+        return this.requireReadableDir(await this.knownDir(known))
+      }
+    }
+
+    for (const candidate of [raw, stripped]) {
+      if (!candidate) continue
+      const direct = path.resolve(this.home, candidate)
+      if (isBlocked(this.home, direct)) {
+        throw new UnsafeLocation(`VoiceDesk won't access ${direct}.`)
+      }
+    }
+
+    for (const candidate of [raw, stripped]) {
+      if (!candidate) continue
+      const direct = path.resolve(this.home, candidate)
+      if (await isDirectory(direct)) {
+        return direct
+      }
+    }
+
+    const searchBases = await this.folderSearchBases(roots)
+    const found = await this.findFolderByName(searchBases, raw, stripped)
+    if (found !== null) {
+      return found
+    }
+
+    throw new LocationNotFound(`I couldn't find the folder "${target}".`)
+  }
+
+  private async requireReadableDir(target: string): Promise<string> {
+    if (isBlocked(this.home, target)) {
+      throw new UnsafeLocation(`VoiceDesk won't access ${target}.`)
+    }
+    if (!(await isDirectory(target))) {
+      throw new LocationNotFound(`I couldn't find the folder "${target}".`)
+    }
+    return target
+  }
+
+  private async folderSearchBases(
+    roots?: readonly string[]
+  ): Promise<string[]> {
+    const candidates: string[] = []
+    const seen = new Set<string>()
+    const addBase = async (dir: string | undefined): Promise<void> => {
+      if (!dir) return
+      const resolved = path.resolve(dir)
+      const key = pathKey(resolved)
+      if (seen.has(key) || isBlocked(this.home, resolved)) return
+      if (!(await isDirectory(resolved))) return
+      seen.add(key)
+      candidates.push(resolved)
+    }
+
+    if (roots) {
+      for (const root of roots) {
+        await addBase(root)
+      }
+    }
+    for (const alias of [
+      'desktop',
+      'documents',
+      'downloads',
+      'pictures',
+      'music',
+      'videos',
+      'home'
+    ]) {
+      await addBase(await this.knownDir(alias))
+    }
+    return candidates
+  }
+
+  private async findFolderByName(
+    bases: readonly string[],
+    raw: string,
+    stripped: string
+  ): Promise<string | null> {
+    const exactNeedles = new Set(
+      [raw, stripped]
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean)
+    )
+    const tokens = (stripped || raw)
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean)
+
+    let queue = bases.map((dir) => ({ dir, depth: 0 }))
+    let tokenMatch: string | null = null
+
+    while (queue.length > 0) {
+      const nextQueue: Array<{ dir: string; depth: number }> = []
+      for (const { dir, depth } of queue) {
+        if (depth >= MAX_DEPTH) continue
+        let entries
+        try {
+          entries = await readdir(dir, { withFileTypes: true })
+        } catch {
+          continue
+        }
+        for (const entry of entries) {
+          if (!usableDirectory(entry.name)) continue
+          const childPath = path.join(dir, entry.name)
+          if (isBlocked(this.home, childPath)) continue
+          let isDir = entry.isDirectory()
+          if (!isDir && entry.isSymbolicLink()) {
+            isDir = await isDirectory(childPath)
+          }
+          if (!isDir) continue
+
+          const lowered = entry.name.toLowerCase()
+          if (exactNeedles.has(lowered)) {
+            return childPath
+          }
+          if (
+            tokenMatch === null &&
+            tokens.length > 0 &&
+            tokens.every((token) => lowered.includes(token))
+          ) {
+            tokenMatch = childPath
+          }
+          if (depth + 1 < MAX_DEPTH) {
+            nextQueue.push({ dir: childPath, depth: depth + 1 })
+          }
+        }
+      }
+      queue = nextQueue
+    }
+
+    return tokenMatch
   }
 
   async resolveLocation(location?: string | null): Promise<string> {
@@ -565,6 +840,82 @@ export class FileOps {
 
 function usableDirectory(name: string): boolean {
   return !name.startsWith('.') && !SKIP_DIR_NAMES.has(name.toLowerCase())
+}
+
+function buildFileSearchResult(
+  name: string,
+  target: string,
+  details: Stats
+): FileSearchResult {
+  const isDir = details.isDirectory()
+  return {
+    name,
+    path: target,
+    kind: isDir ? 'folder' : 'file',
+    extension: isDir ? null : path.extname(name).toLowerCase() || null,
+    sizeBytes: isDir ? null : details.size,
+    modified: isoUtc(details.mtime)
+  }
+}
+
+function compareFolderEntries(
+  left: FileSearchResult,
+  right: FileSearchResult
+): number {
+  if (left.kind !== right.kind) {
+    return left.kind === 'folder' ? -1 : 1
+  }
+  return left.name.localeCompare(right.name, undefined, {
+    numeric: true,
+    sensitivity: 'base'
+  })
+}
+
+function clampListLimit(limit: number | undefined): number {
+  if (typeof limit !== 'number' || !Number.isFinite(limit)) {
+    return DEFAULT_LIST_LIMIT
+  }
+  return Math.max(1, Math.min(Math.floor(limit), MAX_LIST_LIMIT))
+}
+
+function stripLeadingArticles(value: string): string {
+  const lower = value.toLowerCase()
+  for (const article of ['the ', 'my ', 'our ']) {
+    if (lower.startsWith(article)) {
+      return value.slice(article.length).trim()
+    }
+  }
+  return value.trim()
+}
+
+function stripFolderAffixes(value: string): string {
+  let stripped = stripLeadingArticles(value)
+  stripped = stripped.replace(/\s+(?:folder|directory)$/i, '').trim()
+  return stripped
+}
+
+function isAccessError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === 'EACCES' || code === 'EPERM'
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let nextIndex = 0
+  const workerCount = Math.min(Math.max(1, concurrency), items.length)
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const current = nextIndex++
+        results[current] = await fn(items[current])
+      }
+    })
+  )
+  return results
 }
 
 export class DirectFileSearch {
