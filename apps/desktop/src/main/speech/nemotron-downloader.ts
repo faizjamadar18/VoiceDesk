@@ -21,6 +21,7 @@ import {
   finalizeExtractedDirectory,
   formatMB,
   resolveHuggingFaceSpeechUrl,
+  resolveSpeechModelSha256,
   verifyFileSha256,
   type ActiveDownloadState,
   type HttpGetLike
@@ -31,11 +32,12 @@ export const NEMOTRON_MODEL_FILE = NEMO_MODEL_FILE
 export const NEMOTRON_MODEL_URL = ''
 export const NEMOTRON_MODEL_SIZE = 699_872_960
 export const NEMOTRON_MODEL_SIZE_MB = Math.round(NEMOTRON_MODEL_SIZE / 1024 / 1024)
-export const NEMOTRON_MODEL_SHA256 = ''
+export const NEMOTRON_MODEL_SHA256 = 'd9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d'
 
 export const NEMO_ENGINE_URL =
   'https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v0.3.0/nemo-speech-0.3.0-windows-x86_64-cpu.zip'
 export const NEMO_ENGINE_SIZE = 8_694_509
+const NEMO_ENGINE_EXTRACTED_BYTES = 33_072_106
 export const NEMO_ENGINE_SHA256 =
   '4ed9740e361e4653f56c3dce7d1e81883a1c8b831c1bd7d01567fff1130b5b05'
 
@@ -63,9 +65,9 @@ export function resolveNemotronDownloadConfig(
     directEnvVar: 'KESTREL_NEMOTRON_MODEL_URL',
     fallbackUrl: NEMOTRON_MODEL_URL
   })
-  const modelExpectedSha256 = (
-    env.KESTREL_NEMOTRON_MODEL_SHA256?.trim() || NEMOTRON_MODEL_SHA256
-  ).toLowerCase()
+  const modelExpectedSha256 = resolveSpeechModelSha256(
+    modelUrl, NEMOTRON_MODEL_FILE, NEMOTRON_MODEL_SHA256, env.KESTREL_NEMOTRON_MODEL_SHA256
+  )
   const modelExpectedSize = parsePositiveInt(env.KESTREL_NEMOTRON_MODEL_SIZE, NEMOTRON_MODEL_SIZE)
 
   const customEngineUrl = env.KESTREL_NEMO_ENGINE_URL?.trim()
@@ -378,6 +380,8 @@ export class NemotronDownloader {
             url: this.engineUrl,
             partPath: enginePartPath,
             expectedSize: this.engineExpectedSize,
+            extractionBytes:
+              this.engineExpectedSha256 === NEMO_ENGINE_SHA256 ? NEMO_ENGINE_EXTRACTED_BYTES : 0,
             label: 'Nemotron speech runtime',
             authToken: this.authToken,
             maxRedirects: this.maxRedirects,
