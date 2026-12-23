@@ -4,7 +4,9 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
+  NotchBrowseFolderResult,
   NotchCancelPayload,
+  NotchOpenResult,
   NotchPointerPayload,
   NotchStartPayload,
   NotchStatePayload,
@@ -451,7 +453,12 @@ function installFakeKestrelApi() {
     sendNotchAudioError: vi.fn(),
     notifyNotchSpeech: vi.fn(),
     notifyNotchReady: vi.fn(),
-    openNotchResult: vi.fn(async () => ({ ok: true })),
+    openNotchResult: vi.fn(async (): Promise<NotchOpenResult> => ({ ok: true })),
+    browseNotchFolder: vi.fn(
+      async (): Promise<NotchBrowseFolderResult> => ({ ok: false, message: 'Not mocked' })
+    ),
+    openNotchFolder: vi.fn(async (): Promise<NotchOpenResult> => ({ ok: true })),
+    showNotchResultContextMenu: vi.fn(),
     dismissNotchResult: vi.fn(),
     cancelNotchActive: vi.fn(),
     decideNotch: vi.fn(),
@@ -1385,6 +1392,125 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
     expect(getAttr(previewImg!, 'src')).toBe('data:image/png;base64,AAA')
   })
 
+  it('keeps gestureShotThumbs interactive after result/error, expands notch region windowHeight without resizing card height, and closes pinned preview on first Escape before dismissing', async () => {
+    const { api, callbacks } = installFakeKestrelApi()
+    const thumb = 'data:image/png;base64,LIVE'
+    const docBody = (globalThis.document as unknown as { body: MockDomNode }).body
+
+    await act(async () => {
+      root.render(createElement(Notch))
+      await flushMicrotasks()
+    })
+
+    // Emit acting -> result with gestureShotThumbs
+    await act(async () => {
+      callbacks.onState?.({
+        phase: 'acting',
+        transcript: 'Inspect [img 1] card.',
+        selectedText: [],
+        message: 'Checking...',
+        gestureShotThumbs: { 1: thumb },
+        spoken: null,
+        at: 100
+      })
+    })
+    await act(async () => {
+      callbacks.onState?.({
+        phase: 'result',
+        transcript: 'Inspect [img 1] card.',
+        selectedText: [],
+        message: 'Looks aligned.',
+        gestureShotThumbs: { 1: thumb },
+        spoken: null,
+        at: 200
+      })
+    })
+
+    const initialRegion = api.setNotchRegion.mock.calls.at(-1)?.[0] as {
+      left: number
+      top: number
+      width: number
+      height: number
+      windowHeight?: number
+    }
+    expect(initialRegion.windowHeight).toBeUndefined()
+
+    const geometryBefore = getAttr(
+      findNode(container, (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined)!,
+      'data-agent-notch-geometry-key'
+    )
+
+    const chip = findNode(container, (n) => hasClass(n, 'agent-notch-prompt-image-ref'))!
+    expect(chip).not.toBeNull()
+
+    // Click to pin preview -> expands windowHeight + extraRects, keeps card height & geometry untouched
+    await act(async () => {
+      ;(getProps(chip)?.onMouseDown as ((e: Record<string, unknown>) => void) | undefined)?.({
+        stopPropagation: vi.fn(),
+        preventDefault: vi.fn()
+      })
+      ;(getProps(chip)?.onClick as ((e: Record<string, unknown>) => void) | undefined)?.({
+        stopPropagation: vi.fn()
+      })
+    })
+
+    const expandedRegion = api.setNotchRegion.mock.calls.at(-1)?.[0] as {
+      left: number
+      top: number
+      width: number
+      height: number
+      windowHeight?: number
+      extraRects?: Array<{ left: number; top: number; width: number; height: number }>
+    }
+    expect(expandedRegion.height).toBe(initialRegion.height)
+    expect(expandedRegion.windowHeight).toBeGreaterThan(initialRegion.height)
+    expect(expandedRegion.extraRects).toHaveLength(1)
+    expect(
+      getAttr(
+        findNode(container, (n) => getAttr(n, 'data-agent-notch-geometry-key') !== undefined)!,
+        'data-agent-notch-geometry-key'
+      )
+    ).toBe(geometryBefore)
+
+    const previewImg = () =>
+      findNode(docBody, (n) => (n.tagName || n.nodeName || '').toLowerCase() === 'img' && getAttr(n, 'src') === thumb)
+    expect(previewImg()).not.toBeNull()
+
+    // First Escape closes pinned preview WITHOUT dismissing the notch
+    await act(async () => {
+      for (const fn of [...(windowListeners.get('keydown') ?? [])]) {
+        fn({
+          key: 'Escape',
+          repeat: false,
+          target: container,
+          preventDefault: () => {},
+          stopPropagation: () => {}
+        })
+      }
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(previewImg()).toBeNull()
+    expect(api.dismissNotchResult).not.toHaveBeenCalled()
+    expect(api.setNotchRegion.mock.calls.at(-1)?.[0]).toEqual(initialRegion)
+
+    // Second Escape dismisses the notch
+    await act(async () => {
+      for (const fn of [...(windowListeners.get('keydown') ?? [])]) {
+        fn({
+          key: 'Escape',
+          repeat: false,
+          target: container,
+          preventDefault: () => {},
+          stopPropagation: () => {}
+        })
+      }
+      vi.advanceTimersByTime(250)
+    })
+    expect(api.dismissNotchResult).toHaveBeenCalled()
+  })
+
   it('renders StagedPromptCard, wires copy/focus, suppresses manusComplete, handles Escape inside vs outside edit, and clears on idle', async () => {
     const { api, callbacks } = installFakeKestrelApi()
 
@@ -2274,6 +2400,256 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
           hasPreviewModel: false
         })
       ).toBe(false)
+    })
+  })
+
+  describe('VoiceOS Finder-style FilesResultsGallery integration', () => {
+    function flattenNodes(node: MockDomNode, out: MockDomNode[] = []): MockDomNode[] {
+      out.push(node)
+      for (const child of node.childNodes ?? []) flattenNodes(child, out)
+      return out
+    }
+
+    it('renders FilesResultsGallery ABOVE VoiceOsAnswer with Finder-style table, handles × dismiss locally, preserves dismiss/navStack on progressive thumbnail updates, and resets on new root payload', async () => {
+      const { api, callbacks } = installFakeKestrelApi()
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      const rootResults = [
+        {
+          id: 1,
+          name: 'Subfolder',
+          kind: 'folder' as const,
+          extension: null,
+          sizeBytes: null,
+          modified: '2026-06-14T12:00:00.000Z',
+          thumbnail: null
+        },
+        {
+          id: 2,
+          name: '2025-Annual-Tax-Summary-Statement-Final.pdf',
+          kind: 'file' as const,
+          extension: '.pdf',
+          sizeBytes: 4096,
+          modified: '2026-06-15T10:00:00.000Z',
+          thumbnail: null
+        }
+      ]
+      const rootMeta = { folderName: 'Voice Desk v2', folderId: 10, totalCount: 10 }
+
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'result',
+          transcript: 'show files in Voice Desk v2',
+          selectedText: [],
+          message: 'Here are the 10 items in Voice Desk v2.',
+          results: rootResults,
+          resultsLabel: 'Voice Desk v2 — 10 items',
+          resultsMeta: rootMeta,
+          spoken: null,
+          at: 100
+        })
+      })
+
+      const promptReveal = findNode(container, (n) => hasClass(n, 'vos-prompt-reveal'))!
+      const galleryScroll = findNode(container, (n) => hasClass(n, 'voiceos-files-gallery-scroll'))!
+      const answerScroll = findNode(container, (n) => hasClass(n, 'agent-notch-response-scroll'))!
+      expect(promptReveal).not.toBeNull()
+      expect(galleryScroll).not.toBeNull()
+      expect(answerScroll).not.toBeNull()
+
+      // Wrapper attributes + order: Prompt -> FilesResultsGallery -> VoiceOsAnswer
+      const galleryWrapper = findNode(
+        container,
+        (n) =>
+          hasClass(n, 'agent-notch-card-present') &&
+          getAttr(n, 'data-agent-notch-skip-focus') === 'true' &&
+          findNode(n, (c) => c === galleryScroll) !== null
+      )
+      expect(galleryWrapper).not.toBeNull()
+      expect((getProps(galleryWrapper!)?.style as Record<string, unknown>).padding).toBe('2px 0 8px')
+
+      const allNodes = flattenNodes(container)
+      expect(allNodes.indexOf(promptReveal)).toBeLessThan(allNodes.indexOf(galleryWrapper!))
+      expect(allNodes.indexOf(galleryWrapper!)).toBeLessThan(allNodes.indexOf(answerScroll))
+
+      expect(textOf(container)).toContain('Voice Desk v2 — 10 items')
+      expect(textOf(container)).toContain('Name')
+      expect(textOf(container)).toContain('Size')
+      expect(textOf(container)).toContain('Date Modified')
+      expect(textOf(container)).toContain('Here are the 10 items in Voice Desk v2.')
+
+      // Click × closes ONLY the file preview card while keeping prompt + answer visible
+      const closeBtn = findNode(container, (n) => getAttr(n, 'aria-label') === 'Close file preview')!
+      expect(closeBtn).not.toBeNull()
+      await act(async () => {
+        clickNode(closeBtn)
+      })
+      expect(api.dismissNotchResult).not.toHaveBeenCalled()
+      expect(findNode(container, (n) => hasClass(n, 'voiceos-files-gallery-scroll'))).toBeNull()
+      expect(textOf(container)).toContain('show files in Voice Desk v2')
+      expect(textOf(container)).toContain('Here are the 10 items in Voice Desk v2.')
+
+      // Progressive thumbnail update for SAME root result set preserves fileCardDismissed = true
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'result',
+          transcript: 'show files in Voice Desk v2',
+          selectedText: [],
+          message: 'Here are the 10 items in Voice Desk v2.',
+          results: rootResults.map((r) =>
+            r.id === 2 ? { ...r, thumbnail: 'data:image/png;base64,ENRICHED' } : r
+          ),
+          resultsLabel: 'Voice Desk v2 — 10 items',
+          resultsMeta: rootMeta,
+          spoken: null,
+          skipSound: true,
+          at: 200
+        })
+      })
+      expect(findNode(container, (n) => hasClass(n, 'voiceos-files-gallery-scroll'))).toBeNull()
+
+      // Brand new root results payload resets fileCardDismissed and shows the new card
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'result',
+          transcript: 'show downloads',
+          selectedText: [],
+          message: 'Showing Downloads.',
+          results: [
+            {
+              id: 51,
+              name: 'setup.exe',
+              kind: 'file',
+              extension: '.exe',
+              sizeBytes: 12_288,
+              modified: '2026-06-15T11:00:00.000Z',
+              thumbnail: null
+            }
+          ],
+          resultsLabel: 'Downloads — 1 item',
+          resultsMeta: { folderName: 'Downloads', folderId: 11, totalCount: 1 },
+          spoken: null,
+          at: 300
+        })
+      })
+      expect(findNode(container, (n) => hasClass(n, 'voiceos-files-gallery-scroll'))).not.toBeNull()
+      expect(textOf(container)).toContain('Downloads — 1 item')
+      expect(textOf(container)).toContain('setup.exe')
+    })
+
+    it('preserves navStack across root and subfolder thumbnail updates and surfaces open/browse errors', async () => {
+      const { api, callbacks } = installFakeKestrelApi()
+      api.browseNotchFolder.mockResolvedValueOnce({
+        ok: true,
+        resultsLabel: 'Receipts — 1 item',
+        resultsMeta: { folderName: 'Receipts', folderId: 2, totalCount: 1 },
+        results: [
+          {
+            id: 11,
+            name: 'uber.pdf',
+            kind: 'file',
+            extension: '.pdf',
+            sizeBytes: 2048,
+            modified: '2026-06-12T10:00:00.000Z',
+            thumbnail: null
+          }
+        ]
+      })
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      const rootResults = [
+        {
+          id: 1,
+          name: 'Receipts',
+          kind: 'folder' as const,
+          extension: null,
+          sizeBytes: null,
+          modified: '2026-06-14T12:00:00.000Z',
+          thumbnail: null
+        },
+        {
+          id: 2,
+          name: 'summary.pdf',
+          kind: 'file' as const,
+          extension: '.pdf',
+          sizeBytes: 1024,
+          modified: '2026-06-15T09:00:00.000Z',
+          thumbnail: null
+        }
+      ]
+      const rootMeta = { folderName: 'Taxes', folderId: 1, totalCount: 2 }
+
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'result',
+          transcript: 'open Taxes folder',
+          selectedText: [],
+          message: 'Here is Taxes.',
+          results: rootResults,
+          resultsLabel: 'Taxes — 2 items',
+          resultsMeta: rootMeta,
+          spoken: null,
+          at: 100
+        })
+      })
+
+      // Double-click Receipts folder to drill down
+      const folderRow = findNode(container, (n) => getAttr(n, 'data-file-id') === '1')!
+      await act(async () => {
+        ;(getProps(folderRow)?.onDoubleClick as () => void)()
+        await flushMicrotasks()
+      })
+      expect(api.browseNotchFolder).toHaveBeenCalledWith(1)
+      expect(textOf(container)).toContain('Receipts — 1 item')
+      expect(findNode(container, (n) => getAttr(n, 'title') === 'Back')).not.toBeNull()
+
+      // Main emits async thumbnail enrichment for the browsed subfolder (folderId: 2)
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'result',
+          transcript: 'open Taxes folder',
+          selectedText: [],
+          message: 'Here is Taxes.',
+          results: [
+            {
+              id: 11,
+              name: 'uber.pdf',
+              kind: 'file',
+              extension: '.pdf',
+              sizeBytes: 2048,
+              modified: '2026-06-12T10:00:00.000Z',
+              thumbnail: 'data:image/png;base64,UBERTHUMB'
+            }
+          ],
+          resultsLabel: 'Receipts — 1 item',
+          resultsMeta: { folderName: 'Receipts', folderId: 2, totalCount: 1 },
+          spoken: null,
+          skipSound: true,
+          at: 150
+        })
+      })
+      // navStack / Back button stays intact and child thumbnail appears
+      expect(findNode(container, (n) => getAttr(n, 'title') === 'Back')).not.toBeNull()
+      const childRow = findNode(container, (n) => getAttr(n, 'data-file-id') === '11')!
+      expect(getAttr(findNode(childRow, (n) => (n.tagName || n.nodeName || '').toLowerCase() === 'img')!, 'src')).toBe(
+        'data:image/png;base64,UBERTHUMB'
+      )
+
+      // Open error displays cleanly inside the card
+      api.openNotchResult.mockResolvedValueOnce({ ok: false, message: 'File missing on disk.' })
+      await act(async () => {
+        ;(getProps(childRow)?.onDoubleClick as () => void)()
+        await flushMicrotasks()
+      })
+      expect(textOf(container)).toContain('File missing on disk.')
     })
   })
 })
