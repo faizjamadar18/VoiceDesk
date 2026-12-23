@@ -31,13 +31,12 @@ apps/desktop   Electron app. All live behavior.
   src/main       hotkey, push-to-talk, ASR, TTS, assistant, local API, windows
   src/renderer   dashboard, notch, overlay, sidebar (React)
   src/shared     IPC types and shared constants
-apps/api       Optional Express + Postgres service for auth user sync
 scripts/       PowerShell end-to-end smoke tests
 ```
 
 Key files: `src/main/index.ts` (wiring), `notch-controller.ts` (turn flow), `assistant/service.ts` (planner), `assistant/tools.ts` (actions), `src/shared/types.ts` (IPC), `src/renderer/src/App.tsx` (dashboard).
 
-The assistant API (`127.0.0.1:8765`) runs inside Electron. The separate Express API (`:3001`) only mirrors a signed-in user into Postgres.
+The assistant API (`127.0.0.1:8765`) runs inside Electron and receives the sign-in callback. Supabase Auth manages user accounts.
 
 ## Run
 
@@ -52,13 +51,14 @@ npm run dev:desktop
 
 ASR expects `%LOCALAPPDATA%\Kestrel\bin\nemo-speech\` and a Nemotron GGUF under `%LOCALAPPDATA%\Kestrel\models\`. To run the app without the model, set `KESTREL_ASR_MODE=fake`.
 
-Desktop production build: `npm run build:desktop`, then `npm --prefix apps/desktop start`. The API is optional: `npm run dev:api` (needs `DATABASE_URL`).
+Follow the [Supabase setup guide](docs/supabase.md) to configure sign-in and account deletion.
+
+For a production build, run `npm run build:desktop`, then `npm --prefix apps/desktop start`.
 
 ## Tests
 
 ```powershell
 npm run test:desktop
-npm run test:api
 npm run build:desktop
 powershell -ExecutionPolicy Bypass -File .\scripts\notch-smoke.ps1   # fake ASR, real mic
 ```
@@ -66,7 +66,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\notch-smoke.ps1   # fake ASR,
 ## Current state
 
 - Only the Ctrl+Space notch flow is live. The Dictation and Agent tabs and most Settings tabs are UI mocks.
-- Windows only. No installer or auto-update yet.
+- Windows only. No installer or auto-update yet. See the [Windows download checklist](docs/windows-release.md).
 - Legacy dictation code remains under `apps/desktop/src/main/dictation/` and `apps/desktop/legacy/`; the notch path does not use it.
 
 See `AGENTS.md` for the TDD and subagent workflow used in this repo.
