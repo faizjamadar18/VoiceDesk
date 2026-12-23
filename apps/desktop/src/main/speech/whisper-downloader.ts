@@ -17,6 +17,7 @@ import {
   downloadFileWithResume,
   formatMB,
   resolveHuggingFaceSpeechUrl,
+  resolveSpeechModelSha256,
   resolveModelsRoot,
   verifyFileSha256,
   type ActiveDownloadState,
@@ -26,6 +27,7 @@ import {
 export interface WhisperModelSpec {
   readonly modelId: WhisperLocalSpeechModelId
   readonly filename: string
+  readonly sha256: string
   readonly expectedSize: number
   readonly urlEnvVar: string
   readonly sha256EnvVar: string
@@ -37,6 +39,7 @@ export const WHISPER_MODEL_SPECS: Record<WhisperLocalSpeechModelId, WhisperModel
   'tiny.en': {
     modelId: 'tiny.en',
     filename: 'ggml-tiny.en.bin',
+    sha256: '921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f',
     expectedSize: 77_704_715,
     urlEnvVar: 'KESTREL_WHISPER_TINY_EN_URL',
     sha256EnvVar: 'KESTREL_WHISPER_TINY_EN_SHA256',
@@ -46,6 +49,7 @@ export const WHISPER_MODEL_SPECS: Record<WhisperLocalSpeechModelId, WhisperModel
   'base.en': {
     modelId: 'base.en',
     filename: 'ggml-base.en.bin',
+    sha256: 'a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002',
     expectedSize: 147_964_211,
     urlEnvVar: 'KESTREL_WHISPER_BASE_EN_URL',
     sha256EnvVar: 'KESTREL_WHISPER_BASE_EN_SHA256',
@@ -55,6 +59,7 @@ export const WHISPER_MODEL_SPECS: Record<WhisperLocalSpeechModelId, WhisperModel
   'small.en': {
     modelId: 'small.en',
     filename: 'ggml-small.en.bin',
+    sha256: 'c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d',
     expectedSize: 487_614_201,
     urlEnvVar: 'KESTREL_WHISPER_SMALL_EN_URL',
     sha256EnvVar: 'KESTREL_WHISPER_SMALL_EN_SHA256',
@@ -64,6 +69,7 @@ export const WHISPER_MODEL_SPECS: Record<WhisperLocalSpeechModelId, WhisperModel
   'medium.en': {
     modelId: 'medium.en',
     filename: 'ggml-medium.en.bin',
+    sha256: 'cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356',
     expectedSize: 1_533_774_781,
     urlEnvVar: 'KESTREL_WHISPER_MEDIUM_EN_URL',
     sha256EnvVar: 'KESTREL_WHISPER_MEDIUM_EN_SHA256',
@@ -92,7 +98,9 @@ export function resolveWhisperDownloadConfig(
     directEnvVar: spec.urlEnvVar,
     fallbackUrl: ''
   })
-  const expectedSha256 = (env[spec.sha256EnvVar]?.trim() || '').toLowerCase()
+  const expectedSha256 = resolveSpeechModelSha256(
+    url, spec.filename, spec.sha256, env[spec.sha256EnvVar]
+  )
   const rawSize = env[spec.sizeEnvVar]?.trim()
   const parsedSize = rawSize ? Number(rawSize) : Number.NaN
   const expectedSize =
