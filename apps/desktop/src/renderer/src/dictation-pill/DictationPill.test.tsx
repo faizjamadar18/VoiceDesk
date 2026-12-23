@@ -372,8 +372,7 @@ describe('DictationPill UI (VoiceOS parity)', () => {
   let root: Root
 
   beforeEach(() => {
-    vi.useFakeTimers()
-    vi.setSystemTime(100_000)
+    vi.useFakeTimers({ now: 100_000 })
     soundSpies.playSound.mockClear()
     soundSpies.preloadSounds.mockClear()
     latestProcessor = null
