@@ -5,6 +5,7 @@ const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 function nextVersion(base, tags) {
   if (!stable.test(base)) throw new Error('Expected a stable desktop package version')
   const versions = [base, ...tags.map(tag => tag.replace(/^v/, '')).filter(tag => stable.test(tag))]
+  if (versions.length === 1) return base
   const [major, minor, patch] = versions
     .map(version => version.split('.').map(Number))
     .sort((a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2])[0]

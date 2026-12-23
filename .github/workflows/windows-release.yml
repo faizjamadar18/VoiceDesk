@@ -44,7 +44,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $version -isnot [string] -or $version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
             throw 'Expected a stable Windows version in major.minor.patch format.'
           }
-          npm version $version --no-git-tag-version --ignore-scripts
+          npm version $version --allow-same-version --no-git-tag-version --ignore-scripts
           if ($LASTEXITCODE -ne 0) { throw 'Could not set the Windows build version.' }
           "WINDOWS_VERSION=$version" >> $env:GITHUB_ENV
 

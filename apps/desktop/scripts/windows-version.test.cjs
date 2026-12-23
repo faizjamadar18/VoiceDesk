@@ -2,6 +2,10 @@ const assert = require('node:assert/strict')
 const test = require('node:test')
 const { nextVersion } = require('./windows-version.cjs')
 
+test('uses the package version for the first Windows release', () => {
+  assert.equal(nextVersion('0.1.0', ['', 'other']), '0.1.0')
+})
+
 test('increments the current Windows patch version', () => {
   assert.equal(nextVersion('0.1.0', ['v0.1.0']), '0.1.1')
 })
