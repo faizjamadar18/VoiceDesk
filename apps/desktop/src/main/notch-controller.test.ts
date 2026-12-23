@@ -196,13 +196,28 @@ class FakePaste implements PasteService {
 
 class FakeFileService implements NotchFileService {
   readonly files = new Set<string>()
+  readonly dirs = new Set<string>()
+  readonly folders = new Map<string, { path: string; totalCount: number; entries: RawFileResult[] }>()
   readonly opened: string[] = []
   readonly revealed: string[] = []
+  readonly thumbnails = new Map<string, string | null>()
+  readonly copiedPaths: string[] = []
+  readonly contextMenuCalls: Array<{
+    path: string
+    kind: 'file' | 'folder'
+    onOpen: () => Promise<void>
+  }> = []
   openError: string | null = null
   revealError: string | null = null
+  listFolderError: Error | null = null
+  thumbnailImpl?: (path: string, kind: 'file' | 'folder') => Promise<string | null>
 
   isRegularFile(path: string): boolean {
     return this.files.has(path)
+  }
+
+  isDirectory(path: string): boolean {
+    return this.dirs.has(path)
   }
 
   async open(path: string): Promise<NotchOpenResult> {
@@ -215,6 +230,34 @@ class FakeFileService implements NotchFileService {
     if (this.revealError) return { ok: false, message: this.revealError }
     this.revealed.push(path)
     return { ok: true }
+  }
+
+  async listFolder(path: string) {
+    if (this.listFolderError) throw this.listFolderError
+    const listed = this.folders.get(path)
+    if (!listed) throw new Error(`Folder not found: ${path}`)
+    return {
+      path: listed.path,
+      totalCount: listed.totalCount,
+      entries: listed.entries.map((entry) => ({ ...entry }))
+    }
+  }
+
+  async getThumbnail(path: string, kind: 'file' | 'folder'): Promise<string | null> {
+    if (this.thumbnailImpl) return this.thumbnailImpl(path, kind)
+    return this.thumbnails.get(path) ?? null
+  }
+
+  showContextMenu(
+    path: string,
+    kind: 'file' | 'folder',
+    onOpen: () => Promise<void>
+  ): void {
+    this.contextMenuCalls.push({ path, kind, onOpen })
+  }
+
+  copyPath(path: string): void {
+    this.copiedPaths.push(path)
   }
 }
 
@@ -334,18 +377,34 @@ interface RawFileResult {
   [key: string]: unknown
   name: string
   path: string
+  kind?: 'file' | 'folder'
+  extension?: string | null
   sizeBytes: number | null
   modified: string
 }
 
 function fileResult(
   name: string,
-  options: { dir?: string; sizeBytes?: number | null; modified?: string } = {}
+  options: {
+    dir?: string
+    kind?: 'file' | 'folder'
+    extension?: string | null
+    sizeBytes?: number | null
+    modified?: string
+  } = {}
 ): RawFileResult {
+  const kind = options.kind ?? 'file'
   return {
     name,
     path: join(options.dir ?? TAX_DIR, name),
-    sizeBytes: 'sizeBytes' in options ? (options.sizeBytes ?? null) : 1_024,
+    ...(options.kind ? { kind: options.kind } : {}),
+    ...(options.extension !== undefined ? { extension: options.extension } : {}),
+    sizeBytes:
+      kind === 'folder'
+        ? null
+        : 'sizeBytes' in options
+          ? (options.sizeBytes ?? null)
+          : 1_024,
     modified: options.modified ?? '2025-03-14T12:00:00+00:00'
   }
 }
@@ -356,7 +415,13 @@ async function runFileSearch(
   options: { register?: boolean } = {}
 ): Promise<void> {
   if (options.register ?? true) {
-    for (const result of results) context.files.files.add(result.path)
+    for (const result of results) {
+      if (result.kind === 'folder') {
+        context.files.dirs.add(result.path)
+      } else {
+        context.files.files.add(result.path)
+      }
+    }
   }
   context.actionClient.response = {
     status: 'ok',
@@ -866,10 +931,31 @@ describe('NotchController file results', () => {
     const state = context.presenter.payloads.at(-1)
     expect(state?.phase).toBe('result')
     expect(state?.results).toEqual([
-      { id: 1, name: 'return.pdf', sizeBytes: 2_048, modified: first.modified },
-      { id: 2, name: 'summary.docx', sizeBytes: 5 * 1_024, modified: second.modified }
+      {
+        id: 1,
+        name: 'return.pdf',
+        kind: 'file',
+        extension: '.pdf',
+        sizeBytes: 2_048,
+        modified: first.modified,
+        thumbnail: null
+      },
+      {
+        id: 2,
+        name: 'summary.docx',
+        kind: 'file',
+        extension: '.docx',
+        sizeBytes: 5 * 1_024,
+        modified: second.modified,
+        thumbnail: null
+      }
     ])
-    expect(state?.resultsLabel).toBe('2025 Tax Returns · 2 items')
+    expect(state?.resultsLabel).toBe('2025 Tax Returns — 2 items')
+    expect(state?.resultsMeta).toEqual({
+      folderName: '2025 Tax Returns',
+      folderId: 1,
+      totalCount: 2
+    })
     expect(state?.results?.some((row) => 'path' in row)).toBe(false)
     expect(JSON.stringify(state?.results)).not.toContain(TAX_DIR)
 
@@ -884,14 +970,19 @@ describe('NotchController file results', () => {
     context.controller.dispose()
   })
 
-  it('labels results from different folders as plain files', async () => {
+  it('labels results from different folders as plain count', async () => {
     const context = setup()
     await runFileSearch(context, [
       fileResult('return.pdf'),
       fileResult('budget.xlsx', { dir: resolve('KestrelTests', 'Finance') })
     ])
 
-    expect(context.presenter.payloads.at(-1)?.resultsLabel).toBe('Files · 2 items')
+    expect(context.presenter.payloads.at(-1)?.resultsLabel).toBe('2 items')
+    expect(context.presenter.payloads.at(-1)?.resultsMeta).toEqual({
+      folderName: null,
+      folderId: null,
+      totalCount: 2
+    })
     context.controller.dispose()
   })
 
@@ -1033,7 +1124,7 @@ describe('NotchController file results', () => {
 
     const state = context.presenter.payloads.at(-1)
     expect(state?.results?.map((row) => row.name)).toEqual(['present.pdf'])
-    expect(state?.resultsLabel).toBe('2025 Tax Returns · 1 item')
+    expect(state?.resultsLabel).toBe('2025 Tax Returns — 1 item')
   })
 
   it('shows an honest empty state that stays on screen', async () => {
@@ -1042,12 +1133,208 @@ describe('NotchController file results', () => {
 
     const state = context.presenter.payloads.at(-1)
     expect(state?.results).toEqual([])
-    expect(state?.resultsLabel).toBe('Files · 0 items')
+    expect(state?.resultsLabel).toBe('0 items')
+    expect(state?.resultsMeta).toEqual({
+      folderName: null,
+      folderId: null,
+      totalCount: 0
+    })
 
     await vi.advanceTimersByTimeAsync(2_000)
     expect(context.presenter.hidden).toBe(0)
 
     context.controller.dispose()
+  })
+
+  it('handles list_folder responses with folders + files, truncated counts, progressive thumbnails, and stale revision guards', async () => {
+    const context = setup()
+    const subFolder = fileResult('Receipts', { kind: 'folder' })
+    const pdf1 = fileResult('return.pdf')
+    const pdf2 = fileResult('w2.pdf')
+    context.files.dirs.add(TAX_DIR)
+    context.files.dirs.add(subFolder.path)
+    context.files.files.add(pdf1.path)
+    context.files.files.add(pdf2.path)
+
+    let inFlight = 0
+    let maxConcurrent = 0
+    let releaseThumbs!: () => void
+    const thumbGate = new Promise<void>((resolve) => {
+      releaseThumbs = resolve
+    })
+    context.files.thumbnailImpl = async (targetPath, kind) => {
+      inFlight += 1
+      maxConcurrent = Math.max(maxConcurrent, inFlight)
+      await thumbGate
+      inFlight -= 1
+      return `data:image/png;base64,${kind}:${targetPath.length}`
+    }
+
+    await runTurn(context, {
+      status: 'ok',
+      action: 'list_folder',
+      folder: TAX_DIR,
+      totalCount: 25,
+      message: "I've displayed the 25 items in your 2025 Tax Returns folder on screen.",
+      results: [subFolder, pdf1, pdf2]
+    })
+
+    const initialState = context.presenter.payloads.at(-1)
+    expect(initialState?.resultsLabel).toBe('2025 Tax Returns — 3 of 25 items')
+    expect(initialState?.resultsMeta).toEqual({
+      folderName: '2025 Tax Returns',
+      folderId: 1,
+      totalCount: 25
+    })
+    expect(initialState?.results).toEqual([
+      {
+        id: 1,
+        name: 'Receipts',
+        kind: 'folder',
+        extension: null,
+        sizeBytes: null,
+        modified: subFolder.modified,
+        thumbnail: null
+      },
+      {
+        id: 2,
+        name: 'return.pdf',
+        kind: 'file',
+        extension: '.pdf',
+        sizeBytes: 1_024,
+        modified: pdf1.modified,
+        thumbnail: null
+      },
+      {
+        id: 3,
+        name: 'w2.pdf',
+        kind: 'file',
+        extension: '.pdf',
+        sizeBytes: 1_024,
+        modified: pdf2.modified,
+        thumbnail: null
+      }
+    ])
+
+    // Release thumbnails and verify bounded concurrency + re-emission with spoken: null
+    releaseThumbs()
+    for (let i = 0; i < 20; i += 1) {
+      await Promise.resolve()
+    }
+    await vi.advanceTimersByTimeAsync(0)
+    expect(maxConcurrent).toBeGreaterThan(0)
+    expect(maxConcurrent).toBeLessThanOrEqual(4)
+    const enrichedState = context.presenter.payloads.at(-1)
+    expect(enrichedState?.results?.[0]?.thumbnail).toContain('folder:')
+    expect(enrichedState?.results?.[1]?.thumbnail).toContain('file:')
+    expect(enrichedState?.spoken).toBeNull()
+
+    // Now test stale revision guard: dismiss before thumbnails finish -> no late clobber
+    let resolveStale!: (value: string | null) => void
+    context.files.thumbnailImpl = () =>
+      new Promise<string | null>((resolve) => {
+        resolveStale = resolve
+      })
+    await runTurn(context, {
+      status: 'ok',
+      action: 'list_folder',
+      folder: TAX_DIR,
+      totalCount: 1,
+      message: 'Displayed.',
+      results: [subFolder]
+    })
+    const payloadsBeforeDismiss = context.presenter.payloads.length
+    context.controller.dismissResults()
+    resolveStale('data:image/png;base64,STALE')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(context.presenter.payloads).toHaveLength(payloadsBeforeDismiss)
+  })
+
+  it('supports browseFolder, openFolder across navStack, folder openResult, and showContextMenu', async () => {
+    const context = setup()
+    const subFolder = fileResult('Receipts', { kind: 'folder' })
+    const topFile = fileResult('summary.txt')
+    const nestedFile = fileResult('uber.pdf', { dir: subFolder.path })
+
+    context.files.dirs.add(TAX_DIR)
+    context.files.dirs.add(subFolder.path)
+    context.files.files.add(topFile.path)
+    context.files.files.add(nestedFile.path)
+    context.files.folders.set(subFolder.path, {
+      path: subFolder.path,
+      totalCount: 1,
+      entries: [nestedFile]
+    })
+
+    await runTurn(context, {
+      status: 'ok',
+      action: 'list_folder',
+      folder: TAX_DIR,
+      totalCount: 2,
+      message: 'Displayed.',
+      results: [subFolder, topFile]
+    })
+
+    const topMeta = context.presenter.payloads.at(-1)?.resultsMeta!
+    expect(topMeta.folderId).toBe(1)
+
+    const ctrl = context.controller as unknown as {
+      browseFolder: (id: number) => Promise<{
+        ok: boolean
+        message?: string
+        results?: Array<{ id: number; name: string; kind?: string; thumbnail?: string | null }>
+        resultsLabel?: string
+        resultsMeta?: { folderName: string | null; folderId: number | null; totalCount: number } | null
+      }>
+      openFolder: (folderId?: number | null) => Promise<NotchOpenResult>
+      showContextMenu: (id: number) => void
+    }
+
+    // Cannot browse a regular file or unknown id
+    expect(await ctrl.browseFolder(2)).toMatchObject({ ok: false })
+    expect(await ctrl.browseFolder(99)).toMatchObject({ ok: false })
+
+    // Browsing into Receipts succeeds, strips paths, keeps parent folderId valid for < Back + openFolder
+    const browsed = await ctrl.browseFolder(1)
+    expect(browsed.ok).toBe(true)
+    expect(browsed.resultsLabel).toBe('Receipts — 1 item')
+    expect(browsed.resultsMeta).toEqual({
+      folderName: 'Receipts',
+      folderId: 2,
+      totalCount: 1
+    })
+    expect(browsed.results).toHaveLength(1)
+    expect(browsed.results?.[0]).toMatchObject({
+      name: 'uber.pdf',
+      kind: 'file',
+      extension: '.pdf',
+      thumbnail: null
+    })
+    expect(JSON.stringify(browsed)).not.toContain(subFolder.path)
+
+    // Context menu delegates to fileService.showContextMenu and onOpen invokes openResult
+    const nestedId = browsed.results![0].id
+    ctrl.showContextMenu(nestedId)
+    expect(context.files.contextMenuCalls).toHaveLength(1)
+    expect(context.files.contextMenuCalls[0]).toMatchObject({
+      path: nestedFile.path,
+      kind: 'file'
+    })
+
+    // Parent folderId from navStack still resolves for openFolder
+    expect(await ctrl.openFolder(topMeta.folderId)).toEqual({ ok: true })
+    expect(context.files.opened).toEqual([TAX_DIR])
+
+    // Calling openResult on a folder opens it directly in Explorer (without reveal)
+    await runTurn(context, {
+      status: 'ok',
+      action: 'search_files',
+      message: 'Found 1.',
+      results: [subFolder]
+    })
+    await expect(context.controller.openResult(1)).resolves.toEqual({ ok: true })
+    expect(context.files.opened).toEqual([TAX_DIR, subFolder.path])
+    expect(context.files.revealed).toEqual([])
   })
 
   it('keeps the short timeout for non-file results', async () => {
@@ -3667,5 +3954,147 @@ describe('NotchController Phase 3A-2 staged cards, gestures, toggles, and target
     expect(presenter.payloads.at(-1)?.speechStreamId ?? null).toBeNull()
 
     controller.dispose()
+  })
+
+  it('preserves gestureShotThumbs on result and error across normal, create_prompt, draft_reply, and askScreen, and clears on start/dismissResults/dispose', async () => {
+    const shotBytes = new Uint8Array([0xff, 0xd8, 0xff, 0x02])
+    const expectedThumbs = { 1: 'data:image/jpeg;base64,thumb-keep' }
+    const makeGestureTurn = (): ScreenTurn => ({
+      marked: true,
+      frame: SCREEN_FRAME,
+      error: null,
+      gestureShots: [
+        {
+          badge: 1,
+          appName: 'Code',
+          windowTitle: 'index.ts',
+          data: shotBytes,
+          thumbDataUrl: expectedThumbs[1],
+          voicedMsAtCapture: 400,
+          capturedAtMs: 1_200
+        }
+      ],
+      speech: { startedAtMs: 1_000, endedAtMs: 2_000, totalVoicedMs: 1_000 }
+    })
+
+    // 1. Normal answer keeps gestureShotThumbs on result, cleared on dismissResults
+    const screen1 = new FakeScreenService()
+    screen1.turn = makeGestureTurn()
+    const ctx1 = setup({ screen: screen1 })
+    ctx1.transcriber.finalText = 'explain this button'
+    ctx1.actionClient.response = {
+      status: 'ok',
+      action: 'answer',
+      message: 'That button in [img 1] submits the form.',
+      spokenResponse: 'It submits the form.'
+    }
+    await completeTurn(ctx1)
+    expect(ctx1.presenter.payloads.at(-1)?.phase).toBe('result')
+    expect(ctx1.presenter.payloads.at(-1)?.gestureShotThumbs).toEqual(expectedThumbs)
+    ctx1.controller.dismissResults()
+    ctx1.controller.start()
+    expect(ctx1.presenter.payloads.at(-1)?.gestureShotThumbs).toBeNull()
+    ctx1.controller.dispose()
+
+    // 2. create_prompt keeps gestureShotThumbs on result
+    const screen2 = new FakeScreenService()
+    screen2.turn = makeGestureTurn()
+    const ctx2 = setup({ screen: screen2 })
+    ctx2.transcriber.finalText = 'create prompt for this'
+    ctx2.actionClient.response = {
+      status: 'ok',
+      action: 'create_prompt',
+      message: 'Prompt staged.',
+      promptId: 'p-1',
+      prompt: 'Fix [img 1]',
+      shots: [{ badge: 1, thumb: expectedThumbs[1], appName: 'Code', windowTitle: 'index.ts' }],
+      spokenResponse: null
+    }
+    await completeTurn(ctx2)
+    expect(ctx2.presenter.payloads.at(-1)?.phase).toBe('result')
+    expect(ctx2.presenter.payloads.at(-1)?.gestureShotThumbs).toEqual(expectedThumbs)
+    ctx2.controller.start()
+    expect(ctx2.presenter.payloads.at(-1)?.gestureShotThumbs).toBeNull()
+    ctx2.controller.dispose()
+
+    // 3. draft_reply keeps gestureShotThumbs on result
+    const screen3 = new FakeScreenService()
+    screen3.turn = makeGestureTurn()
+    const ctx3 = setup({ screen: screen3 })
+    ctx3.transcriber.finalText = 'draft a reply to this'
+    ctx3.actionClient.response = {
+      status: 'ok',
+      action: 'draft_reply',
+      message: 'Draft staged.',
+      draftId: 'd-1',
+      text: 'Reply referencing [img 1]',
+      spokenResponse: null
+    }
+    await completeTurn(ctx3)
+    expect(ctx3.presenter.payloads.at(-1)?.phase).toBe('result')
+    expect(ctx3.presenter.payloads.at(-1)?.gestureShotThumbs).toEqual(expectedThumbs)
+    ctx3.controller.dispose()
+
+    // 4. look_at_screen -> askScreen keeps gestureShotThumbs on acting and result
+    const screen4 = new FakeScreenService()
+    screen4.turn = makeGestureTurn()
+    const ctx4 = setup({ screen: screen4 })
+    ctx4.transcriber.finalText = 'what is wrong here'
+    ctx4.actionClient.response = {
+      status: 'ok',
+      action: 'look_at_screen',
+      message: 'Looking.'
+    }
+    vi.spyOn(ctx4.actionClient, 'askScreen').mockResolvedValue({
+      answer: 'There is an error badge in [img 1].',
+      spokenResponse: 'There is an error badge.'
+    })
+    await completeTurn(ctx4)
+    expect(ctx4.presenter.payloads.at(-1)?.phase).toBe('result')
+    expect(ctx4.presenter.payloads.at(-1)?.gestureShotThumbs).toEqual(expectedThumbs)
+    ctx4.controller.dispose()
+
+    // 5. Error response keeps gestureShotThumbs on error
+    const screen5 = new FakeScreenService()
+    screen5.turn = makeGestureTurn()
+    const ctx5 = setup({ screen: screen5 })
+    ctx5.transcriber.finalText = 'explain this'
+    ctx5.actionClient.response = {
+      status: 'error',
+      action: 'answer',
+      message: 'Something failed.'
+    }
+    await completeTurn(ctx5)
+    expect(ctx5.presenter.payloads.at(-1)?.phase).toBe('error')
+    expect(ctx5.presenter.payloads.at(-1)?.gestureShotThumbs).toEqual(expectedThumbs)
+    ctx5.controller.dispose()
+  })
+
+  it('bounds awaitScreenTurn with a drawing-aware timeout instead of hanging when hasDrawing() is true', async () => {
+    const cancelSpy = vi.fn()
+    const hangingScreen: ScreenService = {
+      hasDrawing: () => true,
+      begin: () => {},
+      finish: () => new Promise<ScreenTurn>(() => {}),
+      capture: async () => SCREEN_FRAME,
+      cancel: cancelSpy
+    }
+    const ctx = setup({ screen: hangingScreen as unknown as FakeScreenService })
+    ctx.transcriber.finalText = 'what is this'
+    ctx.controller.start()
+    ctx.controller.pushAudio(new Float32Array([0.1, 0.2]), 16_000)
+    ctx.controller.stop()
+
+    // At 3700ms (700ms endFallbackMs + 3000ms normal timeout) a drawing turn is still allowed time
+    await vi.advanceTimersByTimeAsync(4_200)
+    expect(cancelSpy).not.toHaveBeenCalled()
+
+    // Past 8000ms drawing-aware timeout (700 + 8000 = 8700ms) it cancels instead of hanging forever
+    await vi.advanceTimersByTimeAsync(5_000)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
+    expect(ctx.presenter.payloads.at(-1)?.phase).toBe('result')
+    ctx.controller.dispose()
   })
 })
