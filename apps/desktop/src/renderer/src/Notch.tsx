@@ -1,11 +1,5 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import {
-  fileKind,
-  fileKindBadge,
-  formatFileModified,
-  formatFileSize
-} from '../../shared/file-display'
-import {
   DEFAULT_AGENT_VOICE_ID,
   DEFAULT_AGENT_VOICE_SPEED
 } from '../../shared/agent-voices'
@@ -17,12 +11,16 @@ import {
   hotkeyLabel,
   type HistoryRestorePayload,
   type KestrelSettings,
+  type NotchBrowseFolderResult,
   type NotchCard,
   type NotchActivityStep,
   type NotchDecision,
   type NotchDecisionAction,
   type NotchDecisionEdits,
   type NotchFileResult,
+  type NotchFileResultsMeta,
+  type NotchInteractiveRegion,
+  type NotchOpenResult,
   type NotchPhase,
   type NotchStagedDraft,
   type NotchStagedPrompt,
@@ -54,12 +52,19 @@ import { AgcNormalizer } from './dictation-pill/audio-waveform'
 import { openMicrophoneStream } from './features/profile/microphone'
 import { ScheduleCard } from './voiceos-notch/ScheduleCard'
 import { StagedDraftCard, StagedPromptCard } from './voiceos-notch/StagedCards'
+import {
+  FILES_LIST_MAX_HEIGHT_PX,
+  FilesResultsGallery,
+  isSameRootResultSet,
+  mergeResultsThumbnails
+} from './voiceos-notch/FilesResultsGallery'
 import VoiceOsNotch from './voiceos-notch/VoiceOsNotch'
 import { AgentActivityFooter } from './voiceos-notch/AgentActivitySteps'
 import {
   VoiceOsAnswer,
   VoiceOsBottomComposer,
-  VoiceOsPrompt
+  VoiceOsPrompt,
+  type ShotPreviewInteractiveRect
 } from './voiceos-notch/markdown'
 import {
   EXPANDED_SURFACE_CONTENT_BOTTOM_INSET_PX,
@@ -802,6 +807,30 @@ function ConfirmationCardFrame({
   )
 }
 
+interface BrowsedViewEntry {
+  folderId: number | null
+  ids: number[]
+  names: string[]
+}
+
+function isKnownBrowsedView(
+  views: readonly BrowsedViewEntry[],
+  nextResults: readonly NotchFileResult[],
+  nextMeta: NotchFileResultsMeta | null | undefined
+): boolean {
+  const folderId = nextMeta?.folderId ?? null
+  return views.some(
+    (view) =>
+      view.folderId === folderId &&
+      view.ids.length === nextResults.length &&
+      view.ids.every(
+        (id, index) =>
+          id === nextResults[index]?.id &&
+          view.names[index] === nextResults[index]?.name
+      )
+  )
+}
+
 export interface NotchHistoryRestoreState {
   isDismissing: boolean
   isEditingText: boolean
@@ -810,6 +839,7 @@ export interface NotchHistoryRestoreState {
   isSynthesizing: boolean
   results: NotchFileResult[] | null
   resultsLabel: string | null
+  resultsMeta: NotchFileResultsMeta | null
   decision: NotchDecision | null
   card: NotchCard | null
   gestureShotThumbs: Record<number, string> | null
@@ -833,6 +863,7 @@ export function applyNotchHistoryRestore(
     isSynthesizing: false,
     results: null,
     resultsLabel: null,
+    resultsMeta: null,
     decision: null,
     card: null,
     gestureShotThumbs: null,
@@ -848,16 +879,28 @@ export function applyNotchHistoryRestore(
 
 export function computeNotchRegion(
   surface: { width: number; height: number },
-  windowWidth: number
-): { left: number; top: number; width: number; height: number } | null {
+  windowWidth: number,
+  shotPreview?: {
+    bottomPx: number | null
+    interactiveRects?: readonly ShotPreviewInteractiveRect[]
+  }
+): NotchInteractiveRegion | null {
   if (surface.width <= 0 || surface.height <= 0) return null
   const left = Math.max(0, (windowWidth - surface.width) / 2)
-  return {
+  const region: NotchInteractiveRegion = {
     left,
     top: 0,
     width: surface.width,
     height: surface.height
   }
+  const bottomPx = shotPreview?.bottomPx
+  if (bottomPx !== null && bottomPx !== undefined && Number.isFinite(bottomPx) && bottomPx > 0) {
+    region.windowHeight = Math.ceil(bottomPx)
+  }
+  if (shotPreview?.interactiveRects && shotPreview.interactiveRects.length > 0) {
+    region.extraRects = [...shotPreview.interactiveRects]
+  }
+  return region
 }
 
 /**
@@ -950,6 +993,16 @@ export default function Notch(): JSX.Element {
   const [stagedPrompt, setStagedPrompt] = useState<NotchStagedPrompt | null>(null)
   const [results, setResults] = useState<NotchFileResult[] | null>(null)
   const [resultsLabel, setResultsLabel] = useState<string | null>(null)
+  const [resultsMeta, setResultsMeta] = useState<NotchFileResultsMeta | null>(null)
+  const [fileCardDismissed, setFileCardDismissed] = useState(false)
+  const [resultsTurnKey, setResultsTurnKey] = useState(0)
+  const [browsedThumbnails, setBrowsedThumbnails] = useState<Record<number, string>>({})
+  const resultsRef = useRef<NotchFileResult[] | null>(null)
+  const resultsMetaRef = useRef<NotchFileResultsMeta | null>(null)
+  const rootTranscriptRef = useRef('')
+  const transcriptRef = useRef('')
+  transcriptRef.current = transcript
+  const browsedViewsRef = useRef<BrowsedViewEntry[]>([])
   const [decision, setDecision] = useState<NotchDecision | null>(null)
   /**
    * Plan ids the user already answered this turn. An answered decision can
@@ -969,8 +1022,6 @@ export default function Notch(): JSX.Element {
    * sending a second RPC before React has re-rendered the card as busy.
    */
   const respondedPlanIdRef = useRef<string | null>(null)
-  const [rowError, setRowError] = useState<string | null>(null)
-  const [openingId, setOpeningId] = useState<number | null>(null)
   const [sessionKey, setSessionKey] = useState(0)
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [isSynthesizing, setIsSynthesizing] = useState(false)
@@ -989,6 +1040,12 @@ export default function Notch(): JSX.Element {
   })
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null)
   const [surface, setSurface] = useState({ width: 0, height: 0 })
+  const [shotPreview, setShotPreview] = useState<{
+    bottomPx: number | null
+    interactiveRects: ShotPreviewInteractiveRect[]
+  }>({ bottomPx: null, interactiveRects: [] })
+  const hasPinnedShotPreviewRef = useRef(false)
+  hasPinnedShotPreviewRef.current = shotPreview.interactiveRects.length > 0
   // VoiceOS creates its renderer settings store synchronously from the
   // electron-store snapshot (`electron-store-get` sendSync), so the first paint
   // already knows `hideTopNotch`. Read the same snapshot here; otherwise an
@@ -1185,11 +1242,17 @@ export default function Notch(): JSX.Element {
       setStagedDraft(null)
       setStagedPrompt(null)
       stagedKeyboardFocusRef.current = false
+      resultsRef.current = null
+      resultsMetaRef.current = null
+      rootTranscriptRef.current = ''
+      transcriptRef.current = ''
+      browsedViewsRef.current = []
       setResults(null)
       setResultsLabel(null)
+      setResultsMeta(null)
+      setFileCardDismissed(false)
+      setBrowsedThumbnails({})
       setDecision(null)
-      setRowError(null)
-      setOpeningId(null)
       setIsSynthesizing(false)
       setAnsweredPlanIds([])
       setConfirmationCard(null)
@@ -1491,7 +1554,10 @@ export default function Notch(): JSX.Element {
         setHandsFree(false)
         clearCountdown()
       }
-      if (state.transcript !== null) setTranscript(state.transcript)
+      if (state.transcript !== null) {
+        transcriptRef.current = state.transcript
+        setTranscript(state.transcript)
+      }
       setSelectedText(Array.isArray(state.selectedText) ? state.selectedText : [])
       setMessage(state.message)
       setActivitySteps(Array.isArray(state.steps) && state.steps.length > 0 ? state.steps : null)
@@ -1505,10 +1571,61 @@ export default function Notch(): JSX.Element {
         })
       )
       if (state.results !== undefined) {
-        setResults(state.results ?? null)
-        setResultsLabel(state.resultsLabel ?? null)
-        setRowError(null)
-        setOpeningId(null)
+        const nextResults = state.results ?? null
+        const nextLabel = state.resultsLabel ?? null
+        const nextMeta = state.resultsMeta ?? null
+        const currentTranscript =
+          state.transcript !== null ? state.transcript : transcriptRef.current
+
+        if (nextResults === null) {
+          resultsRef.current = null
+          resultsMetaRef.current = null
+          rootTranscriptRef.current = ''
+          browsedViewsRef.current = []
+          setResults(null)
+          setResultsLabel(null)
+          setResultsMeta(null)
+          setFileCardDismissed(false)
+          setBrowsedThumbnails({})
+        } else if (
+          resultsRef.current !== null &&
+          isSameRootResultSet(
+            resultsRef.current,
+            resultsMetaRef.current,
+            nextResults,
+            nextMeta
+          ) &&
+          (state.transcript === null ||
+            state.transcript === rootTranscriptRef.current)
+        ) {
+          const merged = mergeResultsThumbnails(resultsRef.current, nextResults)
+          resultsRef.current = merged
+          setResults(merged)
+        } else if (
+          resultsRef.current !== null &&
+          (state.transcript === null ||
+            state.transcript === rootTranscriptRef.current) &&
+          isKnownBrowsedView(browsedViewsRef.current, nextResults, nextMeta)
+        ) {
+          const updates: Record<number, string> = {}
+          for (const item of nextResults) {
+            if (item.thumbnail) updates[item.id] = item.thumbnail
+          }
+          if (Object.keys(updates).length > 0) {
+            setBrowsedThumbnails((prev) => ({ ...prev, ...updates }))
+          }
+        } else {
+          resultsRef.current = nextResults
+          resultsMetaRef.current = nextMeta
+          rootTranscriptRef.current = currentTranscript
+          browsedViewsRef.current = []
+          setResults(nextResults)
+          setResultsLabel(nextLabel)
+          setResultsMeta(nextMeta)
+          setFileCardDismissed(false)
+          setBrowsedThumbnails({})
+          setResultsTurnKey((seq) => seq + 1)
+        }
       }
       if (state.phase === 'idle' || state.phase === 'listening') {
         lastHandledMainStreamId = null
@@ -1748,15 +1865,21 @@ export default function Notch(): JSX.Element {
       setIsSpeaking(restored.isSpeaking)
       setIsSynthesizing(restored.isSynthesizing)
 
+      resultsRef.current = restored.results
+      resultsMetaRef.current = restored.resultsMeta
+      rootTranscriptRef.current = restored.transcript
+      transcriptRef.current = restored.transcript
+      browsedViewsRef.current = []
       setResults(restored.results)
       setResultsLabel(restored.resultsLabel)
+      setResultsMeta(restored.resultsMeta)
+      setFileCardDismissed(false)
+      setBrowsedThumbnails({})
       setDecision(restored.decision)
       setCard(restored.card)
       setGestureShotThumbs(restored.gestureShotThumbs)
       setStagedDraft(restored.stagedDraft)
       setStagedPrompt(restored.stagedPrompt)
-      setRowError(restored.rowError)
-      setOpeningId(restored.openingId)
       setAnsweredPlanIds([])
       setConfirmationCard(null)
       respondedPlanIdRef.current = null
@@ -1772,6 +1895,9 @@ export default function Notch(): JSX.Element {
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.repeat) return
+      if (hasPinnedShotPreviewRef.current) {
+        return
+      }
       if (composerIntentRef.current === 'edit' || isEditingTopTextRef.current) {
         event.preventDefault()
         event.stopPropagation()
@@ -1888,23 +2014,64 @@ export default function Notch(): JSX.Element {
     window.kestrel?.decideNotch(action, edits)
   }
 
-  const openResult = async (id: number): Promise<void> => {
-    if (openingId !== null) return
-    setOpeningId(id)
-    setRowError(null)
+  const clearResultsState = (): void => {
+    resultsRef.current = null
+    resultsMetaRef.current = null
+    rootTranscriptRef.current = ''
+    browsedViewsRef.current = []
+    setResults(null)
+    setResultsLabel(null)
+    setResultsMeta(null)
+    setFileCardDismissed(false)
+    setBrowsedThumbnails({})
+  }
+
+  const handleOpenResult = async (id: number): Promise<NotchOpenResult> => {
     try {
       const outcome = await window.kestrel.openNotchResult(id)
-      if (!outcome.ok) {
-        setRowError(outcome.message ?? "Couldn't open that file.")
-        return
+      if (outcome.ok) {
+        clearResultsState()
       }
-      setResults(null)
-      setResultsLabel(null)
+      return outcome
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
-      setRowError(`Couldn't open that file: ${detail}`)
-    } finally {
-      setOpeningId(null)
+      return { ok: false, message: `Couldn't open that file: ${detail}` }
+    }
+  }
+
+  const handleBrowseFolder = async (id: number): Promise<NotchBrowseFolderResult> => {
+    if (typeof window.kestrel?.browseNotchFolder !== 'function') {
+      return { ok: false, message: 'Folder browsing is not available.' }
+    }
+    try {
+      const outcome = await window.kestrel.browseNotchFolder(id)
+      if (outcome.ok && outcome.results) {
+        browsedViewsRef.current.push({
+          folderId: outcome.resultsMeta?.folderId ?? null,
+          ids: outcome.results.map((item) => item.id),
+          names: outcome.results.map((item) => item.name)
+        })
+      }
+      return outcome
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error)
+      return { ok: false, message: `Couldn't open that folder: ${detail}` }
+    }
+  }
+
+  const handleOpenFolder = async (folderId: number | null): Promise<NotchOpenResult> => {
+    if (typeof window.kestrel?.openNotchFolder !== 'function') {
+      return { ok: false, message: 'Folder opening is not available.' }
+    }
+    try {
+      const outcome = await window.kestrel.openNotchFolder(folderId)
+      if (outcome.ok) {
+        clearResultsState()
+      }
+      return outcome
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error)
+      return { ok: false, message: `Couldn't open that folder: ${detail}` }
     }
   }
 
@@ -1948,8 +2115,8 @@ export default function Notch(): JSX.Element {
     setGestureShotThumbs(null)
     setStagedDraft(null)
     setStagedPrompt(null)
-    setResults(null)
-    setResultsLabel(null)
+    clearResultsState()
+    transcriptRef.current = newText
     setDecision(null)
     setAnsweredPlanIds([])
     setConfirmationCard(null)
@@ -2058,6 +2225,12 @@ export default function Notch(): JSX.Element {
   const showCards = phase === 'result' || phase === 'error'
   const hasActiveStagedCard =
     resolvedStagedPrompt !== null || resolvedStagedDraft !== null
+  const hasVisibleFileGallery =
+    showCards &&
+    !hasActiveStagedCard &&
+    results !== null &&
+    results.length > 0 &&
+    !fileCardDismissed
   // `text` is empty whenever a card owns the body, so the answer bubble and a
   // card can never light together.
   const showAnswer = showCards && source === 'text'
@@ -2066,7 +2239,7 @@ export default function Notch(): JSX.Element {
   const hasOtherExpandedContent =
     hasTranscript ||
     showAnswer ||
-    (showCards && (results !== null || showsCard)) ||
+    (showCards && (hasVisibleFileGallery || showsCard)) ||
     hasActiveStagedCard
   hasOtherExpandedContentRef.current = hasOtherExpandedContent
   const showBottomComposer = deriveShowBottomHint({
@@ -2077,7 +2250,7 @@ export default function Notch(): JSX.Element {
     phase,
     showCards,
     showAnswer,
-    results,
+    results: hasVisibleFileGallery ? results : null,
     weather,
     emailList,
     scheduleCard,
@@ -2093,7 +2266,7 @@ export default function Notch(): JSX.Element {
     hasTranscript,
     showAnswer,
     showCards: showCards || hasActiveStagedCard,
-    hasCardContent: results !== null || showsCard,
+    hasCardContent: hasVisibleFileGallery || showsCard,
     stagedDraft: resolvedStagedDraft,
     stagedPrompt: resolvedStagedPrompt,
     showBottomComposer
@@ -2105,7 +2278,7 @@ export default function Notch(): JSX.Element {
 
   const hasVisibleResult =
     showAnswer ||
-    (showCards && (results !== null || showsCard || pendingDecision !== null))
+    (showCards && (hasVisibleFileGallery || showsCard || pendingDecision !== null))
 
   const presentation = deriveNotchPresentation({
     phase: isComposing && phase === 'idle' ? 'result' : phase,
@@ -2174,9 +2347,13 @@ export default function Notch(): JSX.Element {
       window.kestrel?.setNotchRegion(null)
       return
     }
-    const region = computeNotchRegion(surface, window.innerWidth)
+    const region = computeNotchRegion(
+      surface,
+      window.innerWidth,
+      presentation.expanded ? shotPreview : undefined
+    )
     window.kestrel?.setNotchRegion(region)
-  }, [shouldHideRestingSurface, surface])
+  }, [shouldHideRestingSurface, presentation.expanded, surface, shotPreview])
 
   return (
     <VoiceOsNotch
@@ -2202,6 +2379,7 @@ export default function Notch(): JSX.Element {
         ) : undefined
       }
       onGeometryChange={setSurface}
+      onShotPreviewChange={setShotPreview}
       activitySteps={undefined}
       hasBottomComposer={showBottomComposer}
     >
@@ -2222,6 +2400,28 @@ export default function Notch(): JSX.Element {
           onCancelEdit={handleCancelTopEdit}
           gestureShotThumbs={gestureShotThumbs}
         />
+      )}
+
+      {hasVisibleFileGallery && results !== null && (
+        <div
+          className="agent-notch-card-present"
+          style={{ width: '100%', padding: '2px 0 8px', minWidth: 0 }}
+          data-agent-notch-skip-focus="true"
+        >
+          <FilesResultsGallery
+            results={results}
+            resultsLabel={resultsLabel}
+            resultsMeta={resultsMeta}
+            turnKey={resultsTurnKey}
+            thumbnailUpdates={browsedThumbnails}
+            maxListHeight={Math.min(FILES_LIST_MAX_HEIGHT_PX, answerMaxHeight)}
+            onDismiss={() => setFileCardDismissed(true)}
+            onOpenResult={handleOpenResult}
+            onBrowseFolder={handleBrowseFolder}
+            onOpenFolder={handleOpenFolder}
+            onContextMenu={(id) => window.kestrel?.showNotchResultContextMenu?.(id)}
+          />
+        </div>
       )}
 
       {showAnswer && (
@@ -2362,46 +2562,16 @@ export default function Notch(): JSX.Element {
       {showCards && slackCard && (
         <ConfirmationCardFrame maxHeight={confirmationMaxHeight}>
           <SlackConfirmationCard
+            key={
+              pendingDecision?.planId ??
+              `${slackCard.channelId ?? ''}:${slackCard.target}`
+            }
             card={slackCard}
             busy={pendingDecision?.busy}
             onConfirm={(data) => decide('confirm', data)}
             onDiscard={() => decide('cancel')}
           />
         </ConfirmationCardFrame>
-      )}
-
-      {showCards && !hasActiveStagedCard && results !== null && (
-        <div
-          className="kestrel-file-results"
-          data-agent-notch-skip-focus="true"
-          style={{ maxHeight: answerMaxHeight, overflowY: 'auto', overflowX: 'hidden' }}
-        >
-          <span className="kestrel-file-results-label">
-            {resultsLabel ?? `Files · ${results.length} items`}
-          </span>
-          <ul className="kestrel-file-list">
-            {results.map((file) => (
-              <li key={file.id}>
-                <button
-                  type="button"
-                  className="kestrel-file-row"
-                  disabled={openingId !== null}
-                  onClick={() => void openResult(file.id)}
-                >
-                  <span className={`kestrel-file-badge is-${fileKind(file.name)}`}>
-                    {fileKindBadge(file.name)}
-                  </span>
-                  <span className="kestrel-file-name">{file.name}</span>
-                  <span className="kestrel-file-meta">
-                    {formatFileSize(file.sizeBytes)}
-                    {file.modified ? ` · ${formatFileModified(file.modified)}` : ''}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {rowError && <p className="kestrel-file-error">{rowError}</p>}
-        </div>
       )}
 
       {showCards && source === 'decision' && pendingDecision !== null && (
