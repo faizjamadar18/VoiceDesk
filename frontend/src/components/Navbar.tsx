@@ -1,19 +1,4 @@
-"use client";
-
 import Link from "next/link";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-} from "react";
-
-const NAV_LINKS = [
-  { label: "Apps", href: "#productivity-graph" },
-  { label: "Agent", href: "#stay-on-task" },
-  { label: "Dictation", href: "#dictation" },
-  { label: "Private", href: "#private" },
-];
 
 const GITHUB_REPO_URL = "https://github.com/faizjamadar18/VoiceDesk";
 const EARLY_ACCESS_URL =
@@ -30,8 +15,14 @@ const GitHubMark = () => (
   </svg>
 );
 
-const ArrowUpRight = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none">
+const ArrowUpRight = ({ className }: { className?: string }) => (
+  <svg
+    className={className}
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+    focusable="false"
+    fill="none"
+  >
     <path
       d="M5 19 19 5M5 5h14v14"
       stroke="currentColor"
@@ -43,249 +34,44 @@ const ArrowUpRight = () => (
 );
 
 /**
- * Hydrilla-style collapsing glass navigation.
- *
- * The bar stays wide at the top of the page, then contracts into a rounded
- * pill after 50px of scroll. Nav links and the secondary action collapse to
- * zero width over 500ms so the remaining logo + CTA travel inward together.
+ * Static top-of-hero navigation bar that scrolls naturally out of view.
  */
 export default function Navbar() {
-  const [scrolled, setScrolled] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [measuredWidth, setMeasuredWidth] = useState(0);
-  const [holdWidth, setHoldWidth] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(false);
-  const frameRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReduceMotion(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-
-  useEffect(() => {
-    let frame = 0;
-
-    const apply = () => setScrolled(window.scrollY > 50);
-    const onScroll = () => {
-      if (frame) return;
-      frame = window.requestAnimationFrame(() => {
-        frame = 0;
-        apply();
-      });
-    };
-
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-    window.addEventListener("load", apply);
-    apply();
-
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      window.removeEventListener("load", apply);
-      if (frame) window.cancelAnimationFrame(frame);
-    };
-  }, []);
-
-  // Keep the expanded width for one collapse-duration after scrolling back up,
-  // so the links have room to fade in instead of being squeezed immediately.
-  useEffect(() => {
-    if (scrolled) {
-      const timer = window.setTimeout(() => setHoldWidth(true), 0);
-      return () => window.clearTimeout(timer);
-    }
-
-    const timer = window.setTimeout(
-      () => setHoldWidth(false),
-      reduceMotion ? 0 : 520
-    );
-    return () => window.clearTimeout(timer);
-  }, [scrolled, reduceMotion]);
-
-  useEffect(() => {
-    if (scrolled || holdWidth) return;
-    const element = frameRef.current;
-    if (!element) return;
-
-    const measure = () => setMeasuredWidth(element.getBoundingClientRect().width);
-    measure();
-
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [scrolled, holdWidth]);
-
-  useEffect(() => {
-    const query = window.matchMedia("(min-width: 1024px)");
-    const closeOnDesktop = () => {
-      if (query.matches) setMobileOpen(false);
-    };
-    query.addEventListener("change", closeOnDesktop);
-    return () => query.removeEventListener("change", closeOnDesktop);
-  }, []);
-
-  useEffect(() => {
-    if (!mobileOpen) return;
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMobileOpen(false);
-    };
-    const onPointerDown = (event: MouseEvent) => {
-      if (!frameRef.current?.contains(event.target as Node)) {
-        setMobileOpen(false);
-      }
-    };
-
-    document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("mousedown", onPointerDown);
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("mousedown", onPointerDown);
-      document.body.style.overflow = "";
-    };
-  }, [mobileOpen]);
-
-  const expandedHoldStyle =
-    !scrolled && holdWidth && measuredWidth > 0
-      ? { minWidth: `min(${Math.round(measuredWidth)}px, 100%)` }
-      : undefined;
-
-  // On the landing page, the logo acts as a smooth "back to hero" control
-  // instead of a normal route navigation that would do nothing.
-  const handleBrandClick = (event: ReactMouseEvent<HTMLAnchorElement>) => {
-    if (window.location.pathname !== "/") return;
-    event.preventDefault();
-    setMobileOpen(false);
-    window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
-  };
-
   return (
-    <header className="vd-nav" data-scrolled={scrolled} data-site-navbar="true">
-      <div className="vd-nav__frame" ref={frameRef} style={expandedHoldStyle}>
-        <div className="vd-nav__bar">
-          <div className="vd-nav__row">
-            <Link
-              className="vd-nav__brand"
-              href="/"
-              aria-label="VoiceDesk"
-              onClick={handleBrandClick}
-            >
-              <span className="vd-nav__brand-inner">
-                {/* Official mark taken from the footer lockup. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  className="vd-nav__mark"
-                  src="/voicedesk-footer-mark.svg"
-                  width="167"
-                  height="120"
-                  alt=""
-                  aria-hidden="true"
-                />
-              </span>
-            </Link>
+    <nav data-site-navbar="true" className="vd-nav-top">
+      <div className="vd-nav-top__container">
+        <div className="vd-nav-top__inner">
+          <Link href="/" aria-label="VoiceDesk" className="vd-nav__brand">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              className="vd-nav__mark"
+              src="/voicedesk-lockup-black.svg"
+              width={594}
+              height={120}
+              alt=""
+              aria-hidden="true"
+            />
+          </Link>
 
-            <nav
-              className="vd-nav__links"
-              aria-hidden={scrolled}
-              aria-label="Primary"
-            >
-              <div className="vd-nav__links-inner">
-                {NAV_LINKS.map((link) => (
-                  <a
-                    key={link.label}
-                    className="vd-nav__link"
-                    href={link.href}
-                    tabIndex={scrolled ? -1 : 0}
-                  >
-                    {link.label}
-                  </a>
-                ))}
-              </div>
-            </nav>
-
-            <div className="vd-nav__actions">
-              <a
-                className="vd-nav__btn vd-nav__btn--github"
-                href={GITHUB_REPO_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Star VoiceDesk on GitHub"
-              >
-                <GitHubMark />
-                <span>Star</span>
-              </a>
-
-              <a
-                className="vd-nav__btn vd-nav__btn--download"
-                href={EARLY_ACCESS_URL}
-              >
-                <span>Get Early Access</span>
-                <ArrowUpRight />
-              </a>
-
-              <button
-                type="button"
-                className="vd-nav__menu-btn"
-                aria-label={mobileOpen ? "Close menu" : "Open menu"}
-                aria-expanded={mobileOpen}
-                aria-controls="vd-mobile-menu"
-                onClick={() => setMobileOpen((open) => !open)}
-              >
-                <span className="vd-nav__hamburger" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div
-          id="vd-mobile-menu"
-          className="vd-nav__mobile"
-          data-open={mobileOpen}
-          aria-hidden={!mobileOpen}
-        >
-          <nav className="vd-nav__mobile-links" aria-label="Mobile">
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.label}
-                className="vd-nav__mobile-link"
-                href={link.href}
-                tabIndex={mobileOpen ? 0 : -1}
-                onClick={() => setMobileOpen(false)}
-              >
-                {link.label}
-              </a>
-            ))}
+          <div className="vd-nav__controls">
             <a
-              className="vd-nav__mobile-cta vd-nav__mobile-cta--github"
               href={GITHUB_REPO_URL}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Star VoiceDesk on GitHub"
-              tabIndex={mobileOpen ? 0 : -1}
+              className="vd-nav__github"
             >
               <GitHubMark />
-              <span>Star</span>
+              <span className="vd-nav__github-label">Star</span>
             </a>
-            <a
-              className="vd-nav__mobile-cta vd-nav__mobile-cta--download"
-              href={EARLY_ACCESS_URL}
-              tabIndex={mobileOpen ? 0 : -1}
-            >
+
+            <a href={EARLY_ACCESS_URL} className="vd-nav__cta">
               <span>Get Early Access</span>
-              <ArrowUpRight />
+              <ArrowUpRight className="vd-nav__cta-arrow" />
             </a>
-          </nav>
+          </div>
         </div>
       </div>
-    </header>
+    </nav>
   );
 }
