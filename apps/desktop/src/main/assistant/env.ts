@@ -68,7 +68,8 @@ export function loadEnvFile(path: string): void {
  * Load several files in order. Earlier files win, so pass the most specific
  * file first (`apps/desktop/.env.local`, then `apps/desktop/.env`).
  */
-export function loadEnvFiles(paths: readonly string[]): void {
+export function loadEnvFiles(paths: readonly string[], isPackaged = false): void {
+  if (isPackaged) return
   for (const path of paths) {
     loadEnvFile(path)
   }
