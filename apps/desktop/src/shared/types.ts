@@ -1122,6 +1122,14 @@ export const IPC = {
   sidebarRegion: 'kestrel:sidebar-region',
   sidebarCollapse: 'kestrel:sidebar-collapse',
   sidebarPointer: 'kestrel:sidebar-pointer',
+  sidebarForceOpen: 'kestrel:sidebar-force-open',
+  sidebarExpandedChanged: 'kestrel:sidebar-expanded-changed',
+  spotlightStartHistory: 'kestrel:spotlight-start-history',
+  spotlightOpenHistory: 'kestrel:spotlight-open-history',
+  spotlightFinish: 'kestrel:spotlight-finish',
+  spotlightDismiss: 'kestrel:spotlight-dismiss',
+  spotlightState: 'kestrel:spotlight-state',
+  spotlightEnded: 'kestrel:spotlight-ended',
   notchRestoreHistory: 'kestrel:notch-restore-history',
   speechSynthesize: 'speech:synthesize',
   speechStreamStart: 'speech:stream-start',
@@ -1589,6 +1597,26 @@ export interface SidebarPointerPayload {
   x: number
   y: number
 }
+
+export type SidebarForceOpenPayload = { active: boolean; waitForClick?: boolean }
+
+export type SpotlightCutout = {
+  x: number
+  y: number
+  width: number
+  height: number
+  radius: number
+}
+
+export type SpotlightStatePayload = {
+  active: boolean
+  historyExpanded: boolean
+  cutout: SpotlightCutout
+}
+
+export type SpotlightEndReason = 'finished' | 'dismissed'
+
+export type SpotlightEndedPayload = { reason: SpotlightEndReason }
 
 /** Which card the user is looking at when a write needs a decision. */
 export type NotchDecisionKind = 'confirm' | 'undo'
@@ -2507,6 +2535,14 @@ export interface KestrelApi {
   setSidebarRegion: (region: SidebarInteractiveRegion | null) => void
   onSidebarCollapse: (callback: () => void) => () => void
   onSidebarPointer: (callback: (payload: SidebarPointerPayload) => void) => () => void
+  onSidebarForceOpen?: (callback: (payload: SidebarForceOpenPayload) => void) => () => void
+  notifySidebarExpandedChanged?: (expanded: boolean) => void
+  startHistorySpotlight?: () => Promise<boolean>
+  spotlightOpenHistory?: () => void
+  spotlightFinish?: () => void
+  spotlightDismiss?: () => void
+  onSpotlightState?: (callback: (payload: SpotlightStatePayload) => void) => () => void
+  onSpotlightEnded?: (callback: (payload: SpotlightEndedPayload) => void) => () => void
   synthesizeSpeech: (text: string, options?: SpeechSynthesizeOptions) => Promise<Uint8Array | null>
   startSpeechStream: (
     requestId: string,
