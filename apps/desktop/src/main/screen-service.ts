@@ -32,6 +32,7 @@ export interface ScreenDisplay {
 }
 
 export interface ScreenService {
+  isActive?(): boolean
   hasDrawing?(): boolean
   begin(): void
   finish(): Promise<ScreenTurn>
@@ -53,6 +54,10 @@ export interface ScreenOverlayController {
   ): void
   hide(): void
   reveal?(): void
+  fitBounds?(bounds: ScreenRect): void
+  isReady?(): boolean
+  onReady?(callback: () => void): () => void
+  onStrokeStarted?(callback: () => void): () => void
   setGestures?(enabled: boolean): void
   setPointerDown?(down: boolean): void
   onGestureDetected?(
@@ -123,7 +128,11 @@ export interface OverlayScreenServiceOptions {
   sleep?: (ms: number) => Promise<void>
 }
 
-export const SCREEN_POLL_INTERVAL_MS = 16
+export const SCREEN_POLL_INTERVAL_MS = 8
+export const DISPLAY_WATCH_INTERVAL_MS = 60
+export const BOOT_SAMPLE_CAP = 240
+export const BOOT_REPLAY_RECENCY_MS = 800
+export const BOOT_REPLAY_MAX_GAP_MS = 150
 export const OVERLAY_FINISH_TIMEOUT_MS = 1_500
 export const SCREEN_CAPTURE_TIMEOUT_MS = 5_000
 export const OVERLAY_COMPOSE_TIMEOUT_MS = 5_000
@@ -154,7 +163,21 @@ interface ActiveHold {
   id: number
   display: ScreenDisplay
   timer: NodeJS.Timeout
+  displayWatchTimer: NodeJS.Timeout
   createPromptEnabled: boolean
+}
+
+interface BootSample {
+  x: number
+  y: number
+  t: number
+}
+
+interface InFlightCleanFrame {
+  sessionId: number
+  displayId: number
+  contextRevision: number
+  promise: Promise<Uint8Array | null>
 }
 
 interface RecordedGestureRegion {
@@ -164,10 +187,30 @@ interface RecordedGestureRegion {
 }
 
 interface CachedCleanFrame {
+  displayId: number
   bytes: Uint8Array
   capturedAtMs: number
   contextRevision: number
   stale: boolean
+}
+
+function filterBootSamplesForReplay(
+  samples: readonly BootSample[],
+  bounds: ScreenRect,
+  nowMs: number
+): ScreenOverlayPoint[] {
+  const recent: ScreenOverlayPoint[] = []
+  for (let i = samples.length - 1; i >= 0; i -= 1) {
+    const sample = samples[i]
+    if (nowMs - sample.t > BOOT_REPLAY_RECENCY_MS) break
+    const newer = samples[i + 1]
+    if (newer && newer.t - sample.t > BOOT_REPLAY_MAX_GAP_MS) break
+    const x = sample.x - bounds.x
+    const y = sample.y - bounds.y
+    if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) break
+    recent.unshift({ x, y })
+  }
+  return recent
 }
 
 interface CircledWindowCandidate {
@@ -384,16 +427,21 @@ export class OverlayScreenService implements ScreenService {
   private pointerDown = false
   private captureContextRevision = 0
   private cachedCleanFrame: CachedCleanFrame | null = null
+  private inFlightCleanFrame: InFlightCleanFrame | null = null
+  private bootSamples: BootSample[] | null = null
   private gestureShots: GestureShot[] = []
   private gestureRegions: RecordedGestureRegion[] = []
   private lastGestureCaptureAtMs = 0
   private gestureBusy = false
   private inFlightGesture: Promise<GestureShot | null> | null = null
+  private gestureQueue: Promise<GestureShot | null> = Promise.resolve(null)
   private speechStartedAtMs: number | null = null
   private voicedMs = 0
   private hasSpeechSamples = false
   private lastAudioSampleAtMs = 0
   private unsubscribeGesture: (() => void) | null = null
+  private unsubscribeReady: (() => void) | null = null
+  private unsubscribeStrokeStarted: (() => void) | null = null
 
   constructor(options: OverlayScreenServiceOptions) {
     this.options = options
@@ -414,6 +462,18 @@ export class OverlayScreenService implements ScreenService {
       this.options.overlay.onGestureDetected?.((gesture) => {
         void this.handleGestureDetected(gesture)
       }) ?? null
+    this.unsubscribeReady =
+      this.options.overlay.onReady?.(() => {
+        this.flushBootSamples()
+      }) ?? null
+    this.unsubscribeStrokeStarted =
+      this.options.overlay.onStrokeStarted?.(() => {
+        this.handleStrokeStarted()
+      }) ?? null
+  }
+
+  isActive(): boolean {
+    return this.active !== null
   }
 
   begin(): void {
@@ -438,15 +498,22 @@ export class OverlayScreenService implements ScreenService {
     this.tracker.reset()
     this.resetGestureAndSpeechState(this.now())
 
+    let rawCursor: ScreenOverlayPoint | null = null
     let initialCursor: ScreenOverlayPoint | undefined
     try {
-      const rawCursor = this.options.cursorPoint()
+      rawCursor = this.options.cursorPoint()
       initialCursor = {
         x: rawCursor.x - display.bounds.x,
         y: rawCursor.y - display.bounds.y
       }
     } catch {
       // cursorPoint unavailable or failed
+    }
+
+    if (rawCursor && !this.isOverlayReady()) {
+      this.bootSamples = [{ x: rawCursor.x, y: rawCursor.y, t: this.now() }]
+    } else {
+      this.bootSamples = null
     }
 
     try {
@@ -463,21 +530,35 @@ export class OverlayScreenService implements ScreenService {
     const timer = setInterval(() => {
       const active = this.active
       if (active && active.id === sessionId) {
-        this.sampleCursor(active.display)
+        this.sampleCursor(active)
       }
     }, this.pollIntervalMs)
+    timer.unref?.()
+
+    const displayWatchTimer = setInterval(() => {
+      const active = this.active
+      if (active && active.id === sessionId && this.finalizingSessionId !== sessionId) {
+        this.switchDisplayIfNeeded(active)
+      }
+    }, DISPLAY_WATCH_INTERVAL_MS)
+    displayWatchTimer.unref?.()
+
     this.active = {
       id: sessionId,
       display,
       timer,
+      displayWatchTimer,
       createPromptEnabled: toggles.createPrompt
     }
-    this.sampleCursor(display)
+    this.sampleCursor(this.active)
   }
 
   setPointerDown(down: boolean): void {
     this.pointerDown = Boolean(down)
-    this.options.overlay.setPointerDown?.(this.pointerDown)
+    if (this.pointerDown && this.bootSamples) {
+      this.bootSamples.length = 0
+    }
+    this.safeSetPointerDown(this.pointerDown)
   }
 
   notifyWindowContextChanged(): void {
@@ -514,50 +595,72 @@ export class OverlayScreenService implements ScreenService {
     }
     if (this.pointerDown) return null
 
-    const displayId = active.display.id
-    const contextRevision = this.captureContextRevision
+    const sessionId = active.id
     const region: ScreenRect = {
       x: gesture.minX,
       y: gesture.minY,
       width: gesture.width,
       height: gesture.height
     }
-    for (const prior of this.gestureRegions) {
-      if (
-        prior.displayId === displayId &&
-        prior.contextRevision === contextRevision &&
-        gestureRegionsOverlap(prior.region, region)
-      ) {
-        return null
-      }
-    }
 
-    if (this.gestureShots.length >= MAX_GESTURE_SHOTS) {
-      this.safeRejectGesture({
-        seq: gesture.seq,
-        count: this.gestureShots.length,
-        max: MAX_GESTURE_SHOTS
-      })
-      return null
-    }
-
-    if (this.gestureBusy) return null
-    this.gestureBusy = true
-
-    const run = this.captureGestureShot(active, gesture, region, contextRevision).finally(
-      () => {
-        this.gestureBusy = false
-        if (this.inFlightGesture === run) {
-          this.inFlightGesture = null
+    const queued = this.gestureQueue
+      .catch(() => null)
+      .then(async (): Promise<GestureShot | null> => {
+        const current = this.active
+        if (!current || current.id !== sessionId || this.finalizingSessionId === sessionId) {
+          return null
         }
+        if (!current.createPromptEnabled || !this.readActionToggles().createPrompt) {
+          return null
+        }
+        if (this.pointerDown) return null
+
+        const displayId = current.display.id
+        const contextRevision = this.captureContextRevision
+        for (const prior of this.gestureRegions) {
+          if (
+            prior.displayId === displayId &&
+            prior.contextRevision === contextRevision &&
+            gestureRegionsOverlap(prior.region, region)
+          ) {
+            return null
+          }
+        }
+
+        if (this.gestureShots.length >= MAX_GESTURE_SHOTS) {
+          this.safeRejectGesture({
+            seq: gesture.seq,
+            count: this.gestureShots.length,
+            max: MAX_GESTURE_SHOTS
+          })
+          return null
+        }
+
+        this.gestureBusy = true
+        try {
+          return await this.captureGestureShot(current, gesture, region, contextRevision)
+        } finally {
+          this.gestureBusy = false
+        }
+      })
+
+    const tracked = queued.finally(() => {
+      if (this.inFlightGesture === tracked) {
+        this.inFlightGesture = null
       }
-    )
-    this.inFlightGesture = run
-    return run
+    })
+    this.gestureQueue = tracked
+    this.inFlightGesture = tracked
+    return tracked
   }
 
   hasDrawing(): boolean {
-    return this.tracker.marked || this.gestureShots.length > 0 || this.inFlightGesture !== null
+    return (
+      this.tracker.marked ||
+      this.gestureShots.length > 0 ||
+      this.inFlightGesture !== null ||
+      this.gestureBusy
+    )
   }
 
   async finish(): Promise<ScreenTurn> {
@@ -578,7 +681,7 @@ export class OverlayScreenService implements ScreenService {
     // compositor before Windows will hand back a clean frame.
     const overlayWasVisible = this.active !== null || this.lockedDisplay !== null
     if (this.active) {
-      clearInterval(this.active.timer)
+      this.clearActiveTimers(this.active)
       this.active = null
       this.safeHideOverlay()
     }
@@ -601,7 +704,7 @@ export class OverlayScreenService implements ScreenService {
   cancel(): void {
     this.sessionId += 1
     if (this.active) {
-      clearInterval(this.active.timer)
+      this.clearActiveTimers(this.active)
       this.active = null
     }
     this.tracker.reset()
@@ -619,6 +722,10 @@ export class OverlayScreenService implements ScreenService {
     this.cancel()
     this.unsubscribeGesture?.()
     this.unsubscribeGesture = null
+    this.unsubscribeReady?.()
+    this.unsubscribeReady = null
+    this.unsubscribeStrokeStarted?.()
+    this.unsubscribeStrokeStarted = null
   }
 
   private readActionToggles(): ScreenActionToggles {
@@ -635,17 +742,71 @@ export class OverlayScreenService implements ScreenService {
   private resetGestureAndSpeechState(startedAtMs: number | null): void {
     this.finalizingSessionId = null
     this.pointerDown = false
+    this.safeSetPointerDown(false)
     this.captureContextRevision = 0
     this.cachedCleanFrame = null
+    this.inFlightCleanFrame = null
+    this.bootSamples = null
     this.gestureShots = []
     this.gestureRegions = []
     this.lastGestureCaptureAtMs = 0
     this.gestureBusy = false
     this.inFlightGesture = null
+    this.gestureQueue = Promise.resolve(null)
     this.speechStartedAtMs = startedAtMs
     this.voicedMs = 0
     this.hasSpeechSamples = false
     this.lastAudioSampleAtMs = startedAtMs ?? 0
+  }
+
+  private clearActiveTimers(active: ActiveHold): void {
+    clearInterval(active.timer)
+    clearInterval(active.displayWatchTimer)
+  }
+
+  private isOverlayReady(): boolean {
+    return this.options.overlay.isReady ? this.options.overlay.isReady() : true
+  }
+
+  private flushBootSamples(): void {
+    const active = this.active
+    const samples = this.bootSamples
+    if (!active || !samples || samples.length === 0) {
+      this.bootSamples = null
+      return
+    }
+    this.bootSamples = null
+    const replay = filterBootSamplesForReplay(samples, active.display.bounds, this.now())
+    for (const point of replay) {
+      if (this.pointerDown) break
+      if (this.tracker.add(point)) {
+        this.options.overlay.point(point)
+      }
+    }
+  }
+
+  private handleStrokeStarted(): void {
+    const active = this.active
+    if (!active || this.finalizingSessionId === active.id || this.pointerDown) return
+    void this.getCleanDisplayFrame(active.id, active.display, this.captureContextRevision)
+      .catch(() => null)
+  }
+
+  private switchDisplayIfNeeded(active: ActiveHold): ScreenDisplay {
+    let nextDisplay: ScreenDisplay
+    try {
+      nextDisplay = this.options.displayUnderCursor()
+    } catch {
+      return active.display
+    }
+    if (nextDisplay.id === active.display.id) return active.display
+    active.display = nextDisplay
+    this.lockedDisplay = nextDisplay
+    this.captureContextRevision += 1
+    this.cachedCleanFrame = null
+    this.inFlightCleanFrame = null
+    this.options.overlay.fitBounds?.(nextDisplay.bounds)
+    return nextDisplay
   }
 
   private async captureGestureShot(
@@ -810,22 +971,51 @@ export class OverlayScreenService implements ScreenService {
     if (
       cached &&
       !cached.stale &&
+      cached.displayId === display.id &&
       cached.contextRevision === contextRevision &&
       this.now() - cached.capturedAtMs <= maxAge
     ) {
       return cached.bytes
     }
 
-    const bytes = await this.captureCleanFrameWithShieldOrFallback(sessionId, display)
-    if (!bytes || this.active?.id !== sessionId) return null
-
-    this.cachedCleanFrame = {
-      bytes,
-      capturedAtMs: this.now(),
-      contextRevision,
-      stale: false
+    const inFlight = this.inFlightCleanFrame
+    if (
+      inFlight &&
+      inFlight.sessionId === sessionId &&
+      inFlight.displayId === display.id &&
+      inFlight.contextRevision === contextRevision
+    ) {
+      return inFlight.promise
     }
-    return bytes
+
+    const promise = this.captureCleanFrameWithShieldOrFallback(sessionId, display).then(
+      (bytes) => {
+        if (!bytes || this.active?.id !== sessionId) return null
+        if (this.captureContextRevision !== contextRevision) return bytes
+        this.cachedCleanFrame = {
+          displayId: display.id,
+          bytes,
+          capturedAtMs: this.now(),
+          contextRevision,
+          stale: false
+        }
+        return bytes
+      }
+    )
+    const entry: InFlightCleanFrame = {
+      sessionId,
+      displayId: display.id,
+      contextRevision,
+      promise
+    }
+    this.inFlightCleanFrame = entry
+    try {
+      return await promise
+    } finally {
+      if (this.inFlightCleanFrame === entry) {
+        this.inFlightCleanFrame = null
+      }
+    }
   }
 
   private async captureCleanFrameWithShieldOrFallback(
@@ -893,11 +1083,13 @@ export class OverlayScreenService implements ScreenService {
     const active = this.active
     if (!active) {
       this.tracker.reset()
+      this.pointerDown = false
+      this.safeSetPointerDown(false)
       this.safeCancelOverlay()
       return { marked: false, frame: null, error: null }
     }
 
-    clearInterval(active.timer)
+    this.clearActiveTimers(active)
     this.finalizingSessionId = active.id
     if (this.inFlightGesture) {
       await this.inFlightGesture.catch(() => null)
@@ -982,7 +1174,7 @@ export class OverlayScreenService implements ScreenService {
     }
   }
 
-  private sampleCursor(display: ScreenDisplay): void {
+  private sampleCursor(active: ActiveHold): void {
     let point: ScreenOverlayPoint
     try {
       point = this.options.cursorPoint()
@@ -991,14 +1183,42 @@ export class OverlayScreenService implements ScreenService {
       return
     }
 
-    const relative = { x: point.x - display.bounds.x, y: point.y - display.bounds.y }
+    if (!this.isOverlayReady()) {
+      if (!this.pointerDown) {
+        if (!this.bootSamples) this.bootSamples = []
+        const last = this.bootSamples[this.bootSamples.length - 1]
+        if (!last || last.x !== point.x || last.y !== point.y) {
+          this.bootSamples.push({ x: point.x, y: point.y, t: this.now() })
+          if (this.bootSamples.length > BOOT_SAMPLE_CAP) {
+            this.bootSamples.shift()
+          }
+        }
+      }
+      return
+    }
+
+    if (this.bootSamples) {
+      this.flushBootSamples()
+    }
+
+    let display = active.display
+    let relative = { x: point.x - display.bounds.x, y: point.y - display.bounds.y }
     if (
       relative.x < 0 ||
       relative.y < 0 ||
       relative.x >= display.bounds.width ||
       relative.y >= display.bounds.height
     ) {
-      return
+      display = this.switchDisplayIfNeeded(active)
+      relative = { x: point.x - display.bounds.x, y: point.y - display.bounds.y }
+      if (
+        relative.x < 0 ||
+        relative.y < 0 ||
+        relative.x >= display.bounds.width ||
+        relative.y >= display.bounds.height
+      ) {
+        return
+      }
     }
 
     if (this.pointerDown) {
@@ -1006,7 +1226,21 @@ export class OverlayScreenService implements ScreenService {
       return
     }
 
-    if (this.tracker.add(relative)) this.options.overlay.point(relative)
+    const wasMarked = this.tracker.marked
+    if (this.tracker.add(relative)) {
+      this.options.overlay.point(relative)
+      if (!wasMarked && this.tracker.marked) {
+        this.handleStrokeStarted()
+      }
+    }
+  }
+
+  private safeSetPointerDown(down: boolean): void {
+    try {
+      this.options.overlay.setPointerDown?.(down)
+    } catch {
+      // ignore pointer-down sync errors
+    }
   }
 
   private safeCancelOverlay(): void {
