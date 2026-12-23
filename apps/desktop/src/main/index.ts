@@ -144,6 +144,8 @@ import { NotchController } from './notch-controller'
 import { NotchWindowPresenter, createNotchWindow } from './notch-window'
 import { OverlayWindowPresenter, createOverlayWindow } from './overlay-window'
 import { SidebarWindow, createSidebarWindow } from './sidebar-window'
+import { SpotlightController } from './spotlight-controller'
+import { createSpotlightWindow } from './spotlight-window'
 import {
   captureDisplay,
   canCaptureScreen,
@@ -222,6 +224,7 @@ let notchPresenter: NotchWindowPresenter | null = null
 let notchController: NotchController | null = null
 let overlayPresenter: OverlayWindowPresenter | null = null
 let sidebarWindow: SidebarWindow | null = null
+let spotlightController: SpotlightController | null = null
 let screenService: OverlayScreenService | null = null
 let unifiedKeyHook: KeyHookHandle | null = null
 let unifiedKeyHookPromise: Promise<boolean> | null = null
@@ -1153,7 +1156,7 @@ async function ensureUnifiedKeyHook(): Promise<boolean> {
               ) {
                 notchController.dismissResults()
               }
-              if (sidebarWindow?.isExpanded()) {
+              if (sidebarWindow?.isExpanded() && !spotlightController?.isActive()) {
                 sidebarWindow.send(IPC.sidebarCollapse)
               }
             }
@@ -2356,7 +2359,25 @@ function registerIpc(): void {
     sidebarWindow?.setKeyboardFocusable(focusable === true)
   })
   ipcMain.on(IPC.sidebarRegion, (_event, region: unknown) => {
-    sidebarWindow?.setRegion(normalizeInteractiveRegion(region))
+    const normalized = normalizeInteractiveRegion(region)
+    sidebarWindow?.setRegion(normalized)
+    spotlightController?.updateSidebarRegion(normalized)
+  })
+  ipcMain.on(IPC.sidebarExpandedChanged, (_event, expanded: unknown) => {
+    spotlightController?.setHistoryExpanded(Boolean(expanded))
+  })
+  ipcMain.handle(IPC.spotlightStartHistory, () => {
+    spotlightController?.startHistoryFollowUp()
+    return true
+  })
+  ipcMain.on(IPC.spotlightOpenHistory, () => {
+    spotlightController?.openHistory()
+  })
+  ipcMain.on(IPC.spotlightFinish, () => {
+    spotlightController?.finish()
+  })
+  ipcMain.on(IPC.spotlightDismiss, () => {
+    spotlightController?.dismiss()
   })
   ipcMain.handle(IPC.speechSynthesize, async (_event, text: unknown, options?: unknown) => {
     if (typeof text !== 'string') return null
@@ -3087,6 +3108,18 @@ async function initialize(): Promise<void> {
   createShortcutEngine()
   sidebarWindow = createSidebarWindow()
   sidebarWindow.show()
+  spotlightController = new SpotlightController({
+    createWindow: () => createSpotlightWindow(),
+    getViewportHeight: () => screen.getPrimaryDisplay().bounds.height,
+    getSidebarRegion: () => sidebarWindow?.getRegion() ?? null,
+    sendSidebarForceOpen: (payload) => sidebarWindow?.sendForceOpen(payload),
+    setSidebarSpotlightActive: (active) => sidebarWindow?.setSpotlightActive(active),
+    sendEnded: (payload) => sendToMain(IPC.spotlightEnded, payload),
+    raiseZOrder: ({ spotlight }) => {
+      spotlight.raiseAbove?.()
+      sidebarWindow?.raiseAboveSpotlight()
+    }
+  })
 
   const initialDeepLink = process.argv.find((arg) => arg.startsWith(`${PROTOCOL_SCHEME}://`))
   if (initialDeepLink) {
@@ -3174,6 +3207,7 @@ if (!app.requestSingleInstanceLock() || !shouldStartDesktop(app.isPackaged, proc
 
   app.on('before-quit', (event) => {
     kokoroDownloader.cancel()
+    spotlightController?.dispose()
     isQuitting = true
     const pendingCleanup: Array<Promise<void>> = []
 
@@ -3230,6 +3264,8 @@ if (!app.requestSingleInstanceLock() || !shouldStartDesktop(app.isPackaged, proc
     pillController = null
     pillPresenter?.dispose()
     pillPresenter = null
+    spotlightController?.dispose()
+    spotlightController = null
     sidebarWindow?.dispose()
     sidebarWindow = null
     promptInsertService = null
