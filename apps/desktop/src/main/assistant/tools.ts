@@ -304,18 +304,118 @@ export class SearchFilesTool implements Tool {
       }
       throw error
     }
-    const results = found.map((item) => ({
-      name: item['name'],
-      path: item['path'],
-      sizeBytes: item['sizeBytes'],
-      modified: item['modified']
-    }))
+    const results = found.map((item) => {
+      const kind = item['kind'] === 'folder' ? 'folder' : 'file'
+      const name = String(item['name'] ?? '')
+      const extension =
+        kind === 'folder'
+          ? null
+          : typeof item['extension'] === 'string'
+            ? item['extension'] || null
+            : item['extension'] === null
+              ? null
+              : path.extname(name).toLowerCase() || null
+      return {
+        name: item['name'],
+        path: item['path'],
+        kind,
+        extension,
+        sizeBytes: kind === 'folder' ? null : (item['sizeBytes'] ?? null),
+        modified: item['modified'] ?? ''
+      }
+    })
     return {
       status: 'ok',
       action: 'search_files',
+      folder: null,
+      totalCount: results.length,
       resultDetails: `${query} · ${results.length}`,
-      message: `I found ${results.length} file(s) matching "${query}".`,
+      message: `I found ${results.length} ${results.length === 1 ? 'item' : 'items'} matching "${query}".`,
       results
+    }
+  }
+}
+
+export class ListFolderTool implements Tool {
+  readonly spec: ToolSpec = {
+    name: 'list_folder',
+    description:
+      'List the contents of a local folder with each entry’s name, kind, size, and modified date, shown on screen. ' +
+      'Folders sort first. Use whenever the user asks to see, open, show, or list what is inside a folder ' +
+      '(e.g. Desktop, Documents, Downloads, Pictures, Music, Videos, home, or a named subfolder).',
+    parameters: objectSchema(
+      {
+        folder: {
+          type: 'string',
+          description:
+            "Folder to list: a known folder ('Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos', 'home'), " +
+            "a path ('~/Documents/Taxes'), or a folder name ('Voice Desk v2')."
+        },
+        includeHidden: {
+          type: 'boolean',
+          description: 'Include dotfiles and hidden entries. Defaults to false.'
+        }
+      },
+      ['folder']
+    ),
+    risk: 'read',
+    requiresConfirmation: false,
+    actionLabel: 'list_folder',
+    category: 'local_files'
+  }
+
+  async run(arguments_: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
+    const folder = readStringArg(arguments_, ['folder', 'path'])
+    if (!folder) {
+      return {
+        status: 'error',
+        action: 'list_folder',
+        message: 'A folder name or path is required.'
+      }
+    }
+    if (typeof ctx.fileOps.listFolder !== 'function') {
+      return {
+        status: 'error',
+        action: 'list_folder',
+        message: 'Folder listing is not available.'
+      }
+    }
+
+    const includeHidden = arguments_['includeHidden'] === true
+    let listed
+    try {
+      listed = await ctx.fileOps.listFolder(folder, {
+        includeHidden,
+        roots: ctx.fileRoots
+      })
+    } catch (error) {
+      if (isFileWriteError(error) || error instanceof FileNotFoundError) {
+        return {
+          status: 'error',
+          action: 'list_folder',
+          message: errorMessage(error)
+        }
+      }
+      throw error
+    }
+
+    const folderName = path.basename(listed.path) || listed.path
+    const itemNoun = listed.totalCount === 1 ? 'item' : 'items'
+    return {
+      status: 'ok',
+      action: 'list_folder',
+      folder: listed.path,
+      totalCount: listed.totalCount,
+      resultDetails: `${folderName} · ${listed.totalCount} ${itemNoun}`,
+      message: `I've displayed the ${listed.totalCount} ${itemNoun} in your ${folderName} folder on screen.`,
+      results: listed.entries.map((entry) => ({
+        name: entry.name,
+        path: entry.path,
+        kind: entry.kind,
+        extension: entry.extension,
+        sizeBytes: entry.sizeBytes,
+        modified: entry.modified
+      }))
     }
   }
 }
@@ -504,6 +604,9 @@ export class DeleteFileTool implements Tool {
 
     const existing: Array<Record<string, unknown>> = []
     for (const item of found) {
+      if (item['kind'] === 'folder') {
+        continue
+      }
       let resolved: string
       try {
         resolved = await ctx.fileOps.resolveDeleteTarget(
@@ -912,6 +1015,7 @@ export function builtinTools(
     new CurrentTimeTool(),
     new CurrentDateTool(),
     new SearchFilesTool(),
+    new ListFolderTool(),
     new CreateFolderTool(),
     new CreateFileTool(),
     new DeleteFileTool(),
