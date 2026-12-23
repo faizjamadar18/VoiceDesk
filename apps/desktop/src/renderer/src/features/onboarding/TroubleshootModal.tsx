@@ -22,7 +22,9 @@ import {
   type ShortcutChangeResult
 } from './KeyboardShortcutEditor'
 
-const SUPPORT_EMAIL = 'support@voicedesk.app'
+const SUPPORT_EMAIL = 'faizjamadar18@gmail.com'
+const SUPPORT_SUBJECT = 'VoiceDesk Support Request'
+const SUPPORT_GMAIL_URL = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(SUPPORT_EMAIL)}&su=${encodeURIComponent(SUPPORT_SUBJECT)}`
 
 export function resolveModeHotkeys(
   settings: KestrelSettings | null | undefined,
@@ -215,10 +217,13 @@ export function TroubleshootModal({
 
   const handleTalkToUs = async (): Promise<void> => {
     try {
-      if (!navigator.clipboard?.writeText) {
+      if (window.kestrel?.copyToClipboard) {
+        window.kestrel.copyToClipboard(SUPPORT_EMAIL)
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(SUPPORT_EMAIL)
+      } else {
         throw new Error('Clipboard unavailable')
       }
-      await navigator.clipboard.writeText(SUPPORT_EMAIL)
       setCopiedContact(true)
       if (copyTimerRef.current) {
         clearTimeout(copyTimerRef.current)
@@ -232,9 +237,9 @@ export function TroubleshootModal({
       showToast('Failed to copy to clipboard', 'error', 3000)
     } finally {
       try {
-        window.open(`mailto:${SUPPORT_EMAIL}`)
+        window.open(SUPPORT_GMAIL_URL)
       } catch {
-        // ignore mailto errors
+        // ignore open errors
       }
     }
   }

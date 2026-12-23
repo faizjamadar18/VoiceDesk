@@ -13,10 +13,12 @@ import {
   type KeyEventPayload
 } from '../../../../shared/types'
 import { DEFAULT_DICTATION_SETTINGS } from '../../../../shared/dictation'
+import { ToastProvider } from '../../components/Toast'
 import { OnboardingFlow } from './OnboardingFlow'
 import { Screen2AgentKeyTester } from './Screen2AgentKeyTester'
 import { Screen3DictationIntro } from './Screen3DictationIntro'
 import { Screen4DictationKeyTester } from './Screen4DictationKeyTester'
+import { TroubleshootModal } from './TroubleshootModal'
 
 interface MockDomNode {
   childNodes?: MockDomNode[]
@@ -633,6 +635,60 @@ describe('VoiceOS Onboarding Screens & Shortcut Wiring', () => {
         hotkey: 'Shift+CapsLock',
         agentHotkeys: ['Shift+CapsLock']
       })
+    })
+
+    it('copies faizjamadar18@gmail.com via IPC, shows toast and subtitle, and opens Gmail compose URL on "Talk to us"', async () => {
+      const copyToClipboardSpy = vi.fn()
+      const api = (globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel
+      api.copyToClipboard = copyToClipboardSpy
+      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+      const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(
+        globalThis.navigator,
+        'clipboard'
+      )
+      Object.defineProperty(globalThis.navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: vi.fn().mockRejectedValue(new Error('Clipboard blocked'))
+        }
+      })
+
+      try {
+        await render(
+          createElement(
+            ToastProvider,
+            null,
+            createElement(TroubleshootModal, {
+              isOpen: true,
+              onClose: vi.fn()
+            })
+          )
+        )
+
+        const talkToUsBtn = findAllNodes(
+          doc.body,
+          (n) => isTag(n, 'button') && getText(n).includes('Talk to us')
+        )[0]
+        expect(talkToUsBtn).toBeTruthy()
+        await clickNode(talkToUsBtn!)
+
+        expect(copyToClipboardSpy).toHaveBeenCalledWith('faizjamadar18@gmail.com')
+        expect(getText(talkToUsBtn)).toContain('faizjamadar18@gmail.com')
+        const toast = findAllNodes(doc.body, (n) => getAttr(n, 'role') === 'status')[0]
+        expect(getText(toast)).toContain('Copied to clipboard')
+        expect(openSpy).toHaveBeenCalledWith(
+          'https://mail.google.com/mail/?view=cm&fs=1&to=faizjamadar18%40gmail.com&su=VoiceDesk%20Support%20Request'
+        )
+        expect(openSpy).not.toHaveBeenCalledWith(expect.stringContaining('mailto:'))
+        expect(openSpy).not.toHaveBeenCalledWith(expect.stringContaining('support@voicedesk.app'))
+      } finally {
+        openSpy.mockRestore()
+        if (originalClipboardDescriptor) {
+          Object.defineProperty(globalThis.navigator, 'clipboard', originalClipboardDescriptor)
+        } else {
+          delete (globalThis.navigator as unknown as Record<string, unknown>).clipboard
+        }
+      }
     })
   })
 
