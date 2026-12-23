@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import HalftoneWordmark from "./HalftoneWordmark";
 
@@ -73,6 +74,12 @@ export default function Footer() {
         </div>
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <Link href="/privacy" className={`${META_TEXT_CLASS} text-[#0f0f0f]/65 hover:text-[#0f0f0f]`}>
+            Privacy Policy
+          </Link>
+          <Link href="/terms" className={`${META_TEXT_CLASS} text-[#0f0f0f]/65 hover:text-[#0f0f0f]`}>
+            Terms of Service
+          </Link>
           <span className={`${META_TEXT_CLASS} text-[#0f0f0f]/40`}>
             © VoiceDesk {year}
           </span>
