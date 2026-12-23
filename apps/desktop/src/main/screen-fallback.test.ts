@@ -64,4 +64,19 @@ describe('cursor screen capture', () => {
     await expect(captureDisplay(display)).rejects.toThrow(/too small/i)
     expect(getSources).toHaveBeenCalledTimes(1)
   })
+
+  it('tries captureWindowsDisplay first for drawing mode and skips desktopCapturer when usable', async () => {
+    const native = new Uint8Array(15_000).fill(4)
+    captureWindowsDisplay.mockResolvedValue(native)
+    expect(await captureDisplay(display, 'drawing')).toEqual(native)
+    expect(captureWindowsDisplay).toHaveBeenCalledTimes(1)
+    expect(getSources).not.toHaveBeenCalled()
+  })
+
+  it('falls back to desktopCapturer for drawing mode when captureWindowsDisplay fails', async () => {
+    captureWindowsDisplay.mockRejectedValue(new Error('Native capture failed'))
+    expect(await captureDisplay(display, 'drawing')).toEqual(fallback)
+    expect(captureWindowsDisplay).toHaveBeenCalledTimes(1)
+    expect(getSources).toHaveBeenCalledTimes(1)
+  })
 })
