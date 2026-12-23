@@ -1,6 +1,10 @@
 import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
-import { IPC, type SidebarInteractiveRegion } from '../shared/types'
+import {
+  IPC,
+  type SidebarForceOpenPayload,
+  type SidebarInteractiveRegion
+} from '../shared/types'
 import { pointInInteractiveRegion, type ScreenBounds } from './interactive-region'
 
 export const SIDEBAR_WIDTH = 260
@@ -76,6 +80,7 @@ export function createSidebarBrowserWindow(): BrowserWindow {
 export class SidebarWindow {
   readonly win: BrowserWindow
   private disposed = false
+  private spotlightActive = false
   private isSliverRevealed = false
   private interactiveRegion: SidebarInteractiveRegion | null = null
   private interactionTimer: NodeJS.Timeout | null = null
@@ -90,6 +95,7 @@ export class SidebarWindow {
     screen.on('display-removed', this.onDisplayMetricsChanged)
 
     this.win.on('blur', () => {
+      if (this.spotlightActive) return
       this.isSliverRevealed = false
       this.send(IPC.sidebarCollapse)
     })
@@ -111,11 +117,15 @@ export class SidebarWindow {
     if (this.disposed || this.win.isDestroyed()) return
     this.applyBounds()
     this.win.showInactive()
-    if (typeof this.win.setAlwaysOnTop === 'function') {
-      this.win.setAlwaysOnTop(true, 'screen-saver')
-    }
-    if (typeof this.win.moveTop === 'function') {
-      this.win.moveTop()
+    if (this.spotlightActive) {
+      this.raiseAboveSpotlight()
+    } else {
+      if (typeof this.win.setAlwaysOnTop === 'function') {
+        this.win.setAlwaysOnTop(true, 'screen-saver')
+      }
+      if (typeof this.win.moveTop === 'function') {
+        this.win.moveTop()
+      }
     }
     this.startInteractionPolling()
     this.syncPointer()
@@ -134,11 +144,15 @@ export class SidebarWindow {
       this.isSliverRevealed = false
     }
     if (this.isExpanded() && !wasExpanded) {
-      if (typeof this.win.setAlwaysOnTop === 'function') {
-        this.win.setAlwaysOnTop(true, 'screen-saver')
-      }
-      if (typeof this.win.moveTop === 'function') {
-        this.win.moveTop()
+      if (this.spotlightActive) {
+        this.raiseAboveSpotlight()
+      } else {
+        if (typeof this.win.setAlwaysOnTop === 'function') {
+          this.win.setAlwaysOnTop(true, 'screen-saver')
+        }
+        if (typeof this.win.moveTop === 'function') {
+          this.win.moveTop()
+        }
       }
     }
     if (this.win.isVisible()) {
@@ -273,6 +287,45 @@ export class SidebarWindow {
     }
   }
 
+  sendForceOpen(payload: SidebarForceOpenPayload): void {
+    this.send(IPC.sidebarForceOpen, payload)
+  }
+
+  setSpotlightActive(active: boolean): void {
+    this.spotlightActive = active
+    if (this.disposed || this.win.isDestroyed()) return
+    if (active) {
+      this.applyBounds()
+      if (!this.win.isVisible()) {
+        this.win.showInactive()
+      }
+      this.raiseAboveSpotlight()
+    } else {
+      this.restoreDefaultZOrder()
+    }
+  }
+
+  raiseAboveSpotlight(): void {
+    if (this.disposed || this.win.isDestroyed()) return
+    if (process.platform === 'darwin') {
+      this.win.setAlwaysOnTop(true, 'status', 12)
+    } else if (typeof this.win.setAlwaysOnTop === 'function') {
+      this.win.setAlwaysOnTop(true, 'screen-saver')
+    }
+    if (typeof this.win.moveTop === 'function') {
+      this.win.moveTop()
+    }
+  }
+
+  private restoreDefaultZOrder(): void {
+    if (this.disposed || this.win.isDestroyed()) return
+    if (process.platform === 'darwin') {
+      this.win.setAlwaysOnTop(true, 'status', 8)
+    } else if (typeof this.win.setAlwaysOnTop === 'function') {
+      this.win.setAlwaysOnTop(true, 'screen-saver')
+    }
+  }
+
   applyBounds(): void {
     if (this.disposed || this.win.isDestroyed()) return
     const next = sidebarBounds()
@@ -286,11 +339,15 @@ export class SidebarWindow {
       this.win.setBounds(next)
     }
     if (this.win.isVisible()) {
-      if (typeof this.win.moveTop === 'function') {
-        this.win.moveTop()
-      }
-      if (typeof this.win.setAlwaysOnTop === 'function') {
-        this.win.setAlwaysOnTop(true, 'screen-saver')
+      if (this.spotlightActive) {
+        this.raiseAboveSpotlight()
+      } else {
+        if (typeof this.win.moveTop === 'function') {
+          this.win.moveTop()
+        }
+        if (typeof this.win.setAlwaysOnTop === 'function') {
+          this.win.setAlwaysOnTop(true, 'screen-saver')
+        }
       }
     }
   }
