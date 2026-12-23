@@ -83,6 +83,8 @@ export interface ToolOutcome {
   url?: string | null
   target?: string | null
   results?: Array<Record<string, unknown>> | null
+  folder?: string | null
+  totalCount?: number | null
   planId?: string | null
   risk?: string | null
   requiresConfirmation?: boolean
@@ -119,6 +121,21 @@ export interface FileSearch {
   ): Array<Record<string, unknown>> | Promise<Array<Record<string, unknown>>>
 }
 
+export interface FileEntryResult {
+  name: string
+  path: string
+  kind: 'file' | 'folder'
+  extension: string | null
+  sizeBytes: number | null
+  modified: string
+}
+
+export interface ListFolderResult {
+  path: string
+  totalCount: number
+  entries: FileEntryResult[]
+}
+
 /**
  * Filesystem operations used by the file tools.
  *
@@ -131,6 +148,10 @@ export interface FileOpsLike {
   deleteFile(path: string): string | Promise<string>
   resolveDeleteTarget(path: string): string | Promise<string>
   removeCreated(path: string): void | Promise<void>
+  listFolder?(
+    target: string,
+    options?: { includeHidden?: boolean; limit?: number; roots?: readonly string[] }
+  ): Promise<ListFolderResult>
 }
 
 export interface WeatherResult {
