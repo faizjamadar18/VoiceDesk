@@ -670,7 +670,7 @@ describe('VoiceOS Onboarding Screens & Shortcut Wiring', () => {
       expect(onSkip).toHaveBeenCalledTimes(1)
     })
 
-    it('hydrates onboardingStep, persists step navigation, renders Back & music button, and persists skippedDictation on skip', async () => {
+    it('hydrates onboardingStep, persists step navigation, renders Back without music button, and persists skippedDictation on skip', async () => {
       currentSettings = createFakeSettings({
         onboardingStep: 3,
         dictationHotkey: 'Control+Shift',
@@ -689,14 +689,15 @@ describe('VoiceOS Onboarding Screens & Shortcut Wiring', () => {
       expect(getClassString(backBtn!)).toContain('onboarding-back-button')
       expect(getClassString(backBtn!)).toContain('onboarding-navigation-back-button')
 
-      const musicBtn = findAllNodes(
+      const musicButtons = findAllNodes(
         container,
-        (n) => isTag(n, 'button') && getClassString(n).includes('onboarding-music-button')
-      )[0]
-      expect(musicBtn).toBeTruthy()
-      expect(getAttr(musicBtn!, 'aria-label')).toBe('Mute music')
-      await clickNode(musicBtn!)
-      expect(getAttr(musicBtn!, 'aria-label')).toBe('Unmute music')
+        (n) =>
+          isTag(n, 'button') &&
+          (getClassString(n).includes('onboarding-music-button') ||
+            getAttr(n, 'aria-label') === 'Mute music' ||
+            getAttr(n, 'aria-label') === 'Unmute music')
+      )
+      expect(musicButtons).toHaveLength(0)
 
       // Complete step 3 -> advances to step 4 & persists onboardingStep: 4
       await emitKeyEvent('keydown', 'ControlLeft')

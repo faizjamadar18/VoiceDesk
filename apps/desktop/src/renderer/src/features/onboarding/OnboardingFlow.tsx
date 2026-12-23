@@ -7,10 +7,6 @@ import { Screen2LocalModel } from './Screen2LocalModel'
 import { Screen2AgentKeyTester } from './Screen2AgentKeyTester'
 import { Screen3DictationIntro } from './Screen3DictationIntro'
 import { Screen4DictationKeyTester } from './Screen4DictationKeyTester'
-import {
-  OnboardingMusicButton,
-  useOnboardingAmbientMusic
-} from './OnboardingMusicButton'
 import { useDocumentThemeOverride } from '../../context/ThemeContext'
 import { useAuth } from '../auth/useAuth'
 import { completeOnboarding } from './onboarding-gate'
@@ -27,7 +23,6 @@ function clampOnboardingStep(step: unknown): OnboardingStep {
 
 export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element {
   useDocumentThemeOverride('light')
-  const { muted: isMusicMuted, toggleMuted: toggleMusicMuted } = useOnboardingAmbientMusic()
   const [currentStep, setCurrentStep] = useState<OnboardingStep>(() =>
     clampOnboardingStep(window.kestrel?.getSettingsSync?.()?.onboardingStep)
   )
@@ -196,13 +191,6 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
           Back
         </button>
       )}
-
-      {/* Bottom-right ambient music toggle */}
-      <OnboardingMusicButton
-        muted={isMusicMuted}
-        onToggle={toggleMusicMuted}
-        label={isMusicMuted ? 'Unmute music' : 'Mute music'}
-      />
     </main>
   )
 }

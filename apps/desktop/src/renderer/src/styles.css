@@ -7613,12 +7613,6 @@ html:not(.dark) .app-action-pill--locked,
   background: #d9eafa;
 }
 
-.onboarding-music-button {
-  width: 38px;
-  min-width: 38px;
-  padding: 0;
-}
-
 .glassmorphic-button-rect-wrap {
   z-index: 2;
   pointer-events: none;
