@@ -123,7 +123,6 @@ export function normalizeAgentVoiceSpeed(value: unknown): number {
   return getAgentVoiceSpeedPreset(value).speed
 }
 
-const KOKORO_VOICE_ID_PATTERN = /^[a-z]{2}_[a-z0-9_]+$/
 const DEFAULT_KOKORO_VOICE_ID = 'af_heart'
 
 /**
@@ -145,7 +144,7 @@ export function resolveKokoroVoiceId(voiceIdOrKokoroId?: string | null): string 
     return persona.kokoroVoice
   }
 
-  if (KOKORO_VOICE_ID_PATTERN.test(trimmed)) {
+  if (AGENT_VOICE_OPTIONS.some((option) => option.kokoroVoice === trimmed)) {
     return trimmed
   }
 
