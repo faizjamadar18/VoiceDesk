@@ -3,61 +3,82 @@ import type { DeleteAccountResult } from '../../shared/types'
 import type { AuthService } from '../auth/auth-service'
 import { deleteLocalData } from './delete-local-data'
 
-/** Same default as `syncUserToBackend`. */
-export const DEFAULT_API_BASE_URL = 'http://localhost:3001'
-
 export interface DeleteAccountDeps {
   userId: string
-  /** The live AuthService instance; only sign-out is used here. */
-  auth: Pick<AuthService, 'signOut'>
-  /** Optional cleanup hook run after backend confirms deletion and before local SQLite rows are deleted. */
+  auth: Pick<AuthService, 'getState' | 'signOut'>
+  supabase: { url: string; publishableKey: string }
+  /** Cleanup for the account being deleted, before removing its local SQLite rows. */
   beforeLocalDelete?: () => Promise<void> | void
   /** Test seam; production callers leave it unset. */
   db?: DatabaseSync
-  apiBaseUrl?: string
   fetch?: typeof fetch
 }
 
-/**
- * Deletes the user's backend record, then their local rows, then signs out.
- * The Supabase login account itself is never touched.
- *
- * Nothing local changes unless the API confirms the user is gone (204) or
- * already gone (404).
- */
 export async function deleteAccount(deps: DeleteAccountDeps): Promise<DeleteAccountResult> {
+  const session = deps.auth.getState()
+  if (
+    session.status !== 'authenticated' ||
+    session.user.id !== deps.userId ||
+    !session.tokens.accessToken
+  ) {
+    return { ok: false, error: 'Sign in again before deleting your account.' }
+  }
+  const baseUrl = deps.supabase.url.trim().replace(/\/+$/, '')
+  const key = deps.supabase.publishableKey.trim()
+  if (!baseUrl || !key) {
+    return { ok: false, error: 'Supabase is not configured. Your account was not deleted.' }
+  }
   const fetchImpl = deps.fetch ?? fetch
-  const baseUrl = resolveApiBaseUrl(deps.apiBaseUrl)
 
   let response: Response
   try {
-    response = await fetchImpl(`${baseUrl}/api/users/${encodeURIComponent(deps.userId)}`, {
-      method: 'DELETE'
+    response = await fetchImpl(`${baseUrl}/functions/v1/delete-account`, {
+      method: 'DELETE',
+      redirect: 'error',
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${session.tokens.accessToken}`,
+        'x-user-id': deps.userId
+      }
     })
   } catch {
-    return { ok: false, error: 'Could not reach the server. Your data was not deleted.' }
+    return { ok: false, error: 'Could not confirm account deletion. Your local data was kept.' }
   }
 
-  if (response.status !== 204 && response.status !== 404) {
+  if (response.status === 401) {
+    return { ok: false, error: 'Sign in again before deleting your account.' }
+  }
+  // A 404 can mean the Edge Function was never deployed.
+  if (response.status !== 204) {
     return {
       ok: false,
-      error: `The server could not delete your account (${response.status}). Your data was not deleted.`
+      error: `Could not confirm account deletion (${response.status}). Your local data was kept.`
     }
   }
 
+  // Each await may give another account time to sign in on this PC.
+  const isCurrentAccount = (): boolean => {
+    const current = deps.auth.getState()
+    return current.status === 'authenticated' && current.user.id === deps.userId
+  }
+  let cleanupFailed = false
   try {
-    await deps.beforeLocalDelete?.()
+    if (isCurrentAccount()) await deps.beforeLocalDelete?.()
     deleteLocalData(deps.userId, deps.db)
-    await deps.auth.signOut()
   } catch {
-    return { ok: false, error: 'Your local data could not be deleted. Please try again.' }
+    cleanupFailed = true
   }
 
-  return { ok: true }
-}
+  if (isCurrentAccount()) {
+    try {
+      await deps.auth.signOut()
+    } catch {
+      return { ok: false, error: 'Your account was deleted, but this PC could not sign out.' }
+    }
+  }
 
-/** Mirrors how `syncUserToBackend` resolves the API host. */
-export function resolveApiBaseUrl(explicit?: string): string {
-  const base = explicit?.trim() || process.env.API_BASE_URL?.trim() || DEFAULT_API_BASE_URL
-  return base.replace(/\/+$/, '')
+  if (cleanupFailed) {
+    return { ok: false, error: 'Your account was deleted, but some data remains on this PC.' }
+  }
+  return { ok: true }
 }
