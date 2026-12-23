@@ -1,0 +1,49 @@
+appId: app.voicedesk.desktop
+productName: VoiceDesk
+extraMetadata:
+  name: voicedesk
+  description: VoiceDesk desktop voice assistant
+electronDist: node_modules/electron/dist
+npmRebuild: false
+asar: true
+compression: normal
+files:
+  - out/**/*
+  - package.json
+  - "!**/.env*"
+  - "!**/mcp_servers.json"
+  - "!node_modules/onnxruntime-node/bin/napi-v3/{darwin,linux,win32/arm64}/**/*"
+  - "!node_modules/webgpu/dist/{darwin,linux}-*.node"
+  - "!node_modules/uiohook-napi/prebuilds/{darwin-*,linux-*,win32-arm64}/**/*"
+  - "!node_modules/@nut-tree-fork/libnut-{darwin,linux}/**/*"
+  - "!node_modules/clipboardy/fallbacks/linux/**/*"
+  - "!node_modules/@huggingface/transformers/.cache/**/*"
+  - "!node_modules/**/*.map"
+  - "!node_modules/**/*.d.{ts,cts,mts}"
+  - "!node_modules/@huggingface/transformers/dist/transformers.{js,min.js,web.js,web.min.js,node.min.mjs,node.min.cjs}"
+  - "!node_modules/jimp/browser/**/*"
+  - "!node_modules/kokoro-js/dist/kokoro.web.js"
+  - "!node_modules/onnxruntime-web/dist/!(ort.node.*)"
+  - "!node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.{mjs,wasm}"
+  - "!node_modules/kokoro-js/voices/!(af_heart|af_bella|af_nicole|am_michael|bm_george).bin"
+extraResources:
+  - from: resources
+    to: .
+    filter:
+      - binaries/**/*
+      - models/**/*
+      - icon.png
+      - tray.png
+protocols:
+  - name: VoiceDesk
+    schemes:
+      - voicedesk
+win:
+  icon: resources/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  artifactName: VoiceDesk-Setup.exe
+  perMachine: false
