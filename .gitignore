@@ -35,3 +35,6 @@ coverage/
 skills/
 .agents/
 /.codex-attachments/
+
+# Local VoiceDesk film source, assets and exports. Start at launch/AGENTS.md.
+/launch/
