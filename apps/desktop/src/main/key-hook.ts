@@ -7,7 +7,7 @@ export interface KeyHookCallbacks {
   onRelease: () => void
   onCancel: () => void
   onEscape?: () => void
-  onMouseDown?: (event: { x: number; y: number }) => void
+  onMouseDown?: (event: { x: number; y: number; button?: number }) => void
   onMouseUp?: (event: { x: number; y: number; button?: number }) => void
 }
 
@@ -34,7 +34,7 @@ export interface UnifiedKeyEvent {
 
 export interface UnifiedKeyHookCallbacks {
   onKeyEvent: (event: UnifiedKeyEvent) => void
-  onMouseDown?: (event: { x: number; y: number }) => void
+  onMouseDown?: (event: { x: number; y: number; button?: number }) => void
   onMouseUp?: (event: { x: number; y: number; button?: number }) => void
   onPasteChord?: (capturedAtMs: number) => void
 }
@@ -229,13 +229,18 @@ function createNativeHookHandle(
 }
 
 function createMouseDownListener(
-  callback: ((event: { x: number; y: number }) => void) | undefined,
+  callback: ((event: { x: number; y: number; button?: number }) => void) | undefined,
   label: string
 ): ((event: UiohookMouseEvent) => void) | null {
   if (!callback) return null
   return (event: UiohookMouseEvent): void => {
     try {
-      callback({ x: event.x, y: event.y })
+      const button = typeof event.button === 'number' ? event.button : undefined
+      callback({
+        x: event.x,
+        y: event.y,
+        ...(button !== undefined ? { button } : {})
+      })
     } catch (error) {
       console.error(`[hotkey] ${label} handler failed`, error)
     }
