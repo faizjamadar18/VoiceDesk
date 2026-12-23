@@ -15,6 +15,7 @@ import {
 import { DEFAULT_DICTATION_SETTINGS } from '../../../../shared/dictation'
 import { ToastProvider } from '../../components/Toast'
 import { OnboardingFlow } from './OnboardingFlow'
+import { Screen1Permissions } from './Screen1Permissions'
 import { Screen2AgentKeyTester } from './Screen2AgentKeyTester'
 import { Screen3DictationIntro } from './Screen3DictationIntro'
 import { Screen4DictationKeyTester } from './Screen4DictationKeyTester'
@@ -836,6 +837,25 @@ describe('VoiceOS Onboarding Screens & Shortcut Wiring', () => {
       expect(
         findAllNodes(doc.body, (n) => isTag(n, 'button') && getText(n) === 'Save').length
       ).toBe(1)
+    })
+  })
+
+  describe('Screen1Permissions', () => {
+    it('renders the VoiceDesk screen permission demo without any VoiceOS text or video element', async () => {
+      await render(
+        createElement(Screen1Permissions, {
+          onNext: vi.fn(),
+          screenPermissionGranted: false,
+          onGrantScreenPermission: vi.fn()
+        })
+      )
+
+      const text = getText(container)
+      expect(text).toContain('Enable core features')
+      expect(text).toContain('Screen & System Audio Recording')
+      expect(text).toContain('VoiceDesk')
+      expect(text).not.toContain('VoiceOS')
+      expect(findAllNodes(container, (n) => isTag(n, 'video'))).toHaveLength(0)
     })
   })
 })

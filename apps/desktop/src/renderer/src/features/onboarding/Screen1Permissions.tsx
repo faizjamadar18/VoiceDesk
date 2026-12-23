@@ -4,7 +4,7 @@ import type { SystemPermissionSnapshot } from '../../../../shared/types'
 import { OnboardingLayout } from './OnboardingLayout'
 import { PermissionCard } from './PermissionCard'
 import { LiquidGlassButton } from './LiquidGlassButton'
-import screenPermissionVideo from '../../assets/screenPermission.webm'
+import { ScreenPermissionDemo } from './ScreenPermissionDemo'
 
 export interface Screen1PermissionsProps {
   onNext: () => void
@@ -191,14 +191,7 @@ export function Screen1Permissions({
       }
       rightContent={
         <div className="w-full max-w-[500px] h-[400px] rounded-2xl flex items-center justify-center overflow-hidden">
-          <video
-            src={screenPermissionVideo}
-            autoPlay
-            loop
-            muted
-            playsInline
-            className="max-h-full max-w-full object-contain rounded-2xl shadow-lg"
-          />
+          <ScreenPermissionDemo />
         </div>
       }
     />
