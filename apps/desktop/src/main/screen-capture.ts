@@ -117,11 +117,9 @@ export async function captureDisplay(
   display: ScreenDisplay,
   mode: 'cursor' | 'drawing' = 'cursor'
 ): Promise<Uint8Array> {
-  if (mode === 'cursor') {
-    const native = await captureWindowsDisplay(display, thumbnailSizeForDisplay(display, mode))
-      .catch(() => undefined)
-    if (native && !isTinyScreenshot(native)) return native
-  }
+  const native = await captureWindowsDisplay(display, thumbnailSizeForDisplay(display, mode))
+    .catch(() => undefined)
+  if (native && !isTinyScreenshot(native)) return native
 
   const sources = await requireDesktopCapturerApi().getSources({
     types: ['screen'],
