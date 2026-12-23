@@ -321,4 +321,30 @@ describe('uiohookKeycodeToToken & startUnifiedKeyHook', () => {
     legacyHandle.stop()
     expect(mockHookState.stop).toHaveBeenCalledTimes(1)
   })
+
+  it('forwards mouse button on both onMouseDown and onMouseUp', async () => {
+    const downEvents: Array<{ x: number; y: number; button?: number }> = []
+    const upEvents: Array<{ x: number; y: number; button?: number }> = []
+
+    const handle = await startUnifiedKeyHook({
+      onKeyEvent: vi.fn(),
+      onMouseDown: (event) => downEvents.push(event),
+      onMouseUp: (event) => upEvents.push(event)
+    })
+    activeHandles.push(handle)
+
+    mockHookState.emit('mousedown', { x: 10, y: 20, button: 1 })
+    mockHookState.emit('mousedown', { x: 30, y: 40, button: 2 })
+    mockHookState.emit('mouseup', { x: 10, y: 20, button: 1 })
+    mockHookState.emit('mouseup', { x: 30, y: 40, button: 2 })
+
+    expect(downEvents).toEqual([
+      { x: 10, y: 20, button: 1 },
+      { x: 30, y: 40, button: 2 }
+    ])
+    expect(upEvents).toEqual([
+      { x: 10, y: 20, button: 1 },
+      { x: 30, y: 40, button: 2 }
+    ])
+  })
 })
