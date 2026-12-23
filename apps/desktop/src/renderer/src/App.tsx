@@ -199,7 +199,11 @@ export function DashboardApp(): JSX.Element {
     resolvePrimaryShortcut(initialSettings, 'agent')
   )
   const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([])
-  const { data: insightsData, isLoading: isInsightsLoading } = useInsightsData()
+  const {
+    data: insightsData,
+    isLoading: isInsightsLoading,
+    appIcons: insightsAppIcons
+  } = useInsightsData()
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -765,6 +769,7 @@ export function DashboardApp(): JSX.Element {
                     <InsightsBody
                       data={insightsData}
                       isLoading={isInsightsLoading}
+                      appIcons={insightsAppIcons}
                       isDarkMode={isDarkMode}
                     />
                   </div>
