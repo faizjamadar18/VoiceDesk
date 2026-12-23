@@ -29,7 +29,17 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
   const [screenPermissionGranted, setScreenPermissionGranted] = useState(false)
   const modelBackHandlerRef = useRef<(() => boolean) | null>(null)
   const hasUserNavigatedRef = useRef(false)
+  const waitingForHistorySpotlightRef = useRef(false)
+  const spotlightEndedUnsubscribeRef = useRef<(() => void) | null>(null)
   const { signOut, user } = useAuth()
+
+  useEffect(() => {
+    return () => {
+      waitingForHistorySpotlightRef.current = false
+      spotlightEndedUnsubscribeRef.current?.()
+      spotlightEndedUnsubscribeRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     const syncStep = window.kestrel?.getSettingsSync?.()?.onboardingStep
@@ -67,6 +77,50 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
       // ignore missing IPC in tests
     }
   }, [])
+
+  const handleAgentKeyNext = useCallback((): void => {
+    if (waitingForHistorySpotlightRef.current) return
+    const startHistorySpotlight = window.kestrel?.startHistorySpotlight
+    const onSpotlightEnded = window.kestrel?.onSpotlightEnded
+    if (!startHistorySpotlight || !onSpotlightEnded) {
+      goToStep(4)
+      return
+    }
+
+    waitingForHistorySpotlightRef.current = true
+    let settled = false
+
+    const finishWait = (): void => {
+      if (settled || !waitingForHistorySpotlightRef.current) return
+      settled = true
+      waitingForHistorySpotlightRef.current = false
+      const unsubscribe = spotlightEndedUnsubscribeRef.current
+      spotlightEndedUnsubscribeRef.current = null
+      unsubscribe?.()
+      goToStep(4)
+    }
+
+    const unsubscribe = onSpotlightEnded((payload) => {
+      if (payload?.reason === 'finished' || payload?.reason === 'dismissed') {
+        finishWait()
+      }
+    })
+    spotlightEndedUnsubscribeRef.current = unsubscribe
+
+    try {
+      void Promise.resolve(startHistorySpotlight())
+        .then((started) => {
+          if (started === false) {
+            finishWait()
+          }
+        })
+        .catch(() => {
+          finishWait()
+        })
+    } catch {
+      finishWait()
+    }
+  }, [goToStep])
 
   // Calculate progress
   // Step 1: 15% before screen permission, 25% after
@@ -159,7 +213,7 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
 
         {currentStep === 3 && (
           <Screen2AgentKeyTester
-            onNext={() => goToStep(4)}
+            onNext={handleAgentKeyNext}
             onSignOut={signOut}
           />
         )}

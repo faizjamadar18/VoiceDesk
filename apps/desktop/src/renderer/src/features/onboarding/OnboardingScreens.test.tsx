@@ -788,6 +788,159 @@ describe('VoiceOS Onboarding Screens & Shortcut Wiring', () => {
       expect(onComplete).toHaveBeenCalledTimes(1)
     })
 
+    it('starts history spotlight on Step 3 Yes, stays on Step 3 until finished, and ignores double-clicks', async () => {
+      currentSettings = createFakeSettings({
+        onboardingStep: 3,
+        dictationHotkey: 'Control+Shift',
+        dictationHotkeys: ['Control+Shift']
+      })
+      const api = (globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel
+      const spotlightEndedListeners = new Set<(payload: { reason: 'finished' | 'dismissed' }) => void>()
+      const unsubscribeSpy = vi.fn()
+      const startHistorySpotlight = vi.fn(async () => true)
+      api.startHistorySpotlight = startHistorySpotlight
+      api.onSpotlightEnded = vi.fn((cb) => {
+        spotlightEndedListeners.add(cb)
+        return () => {
+          unsubscribeSpy()
+          spotlightEndedListeners.delete(cb)
+        }
+      })
+
+      await render(createElement(OnboardingFlow, { onComplete: vi.fn() }))
+
+      await emitKeyEvent('keydown', 'ControlLeft')
+      await emitKeyEvent('keydown', 'AltLeft')
+      const yesWrapper = findAllNodes(
+        container,
+        (n) => isTag(n, 'div') && typeof getProps(n)?.onClick === 'function' && getText(n).includes('Yes')
+      )[0]
+      const yesOnClick = getProps(yesWrapper!)?.onClick as (e: {
+        stopPropagation: () => void
+        preventDefault: () => void
+      }) => void
+      await act(async () => {
+        yesOnClick({ stopPropagation: () => {}, preventDefault: () => {} })
+        yesOnClick({ stopPropagation: () => {}, preventDefault: () => {} })
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect(startHistorySpotlight).toHaveBeenCalledTimes(1)
+      expect(getText(container)).toContain('When pressing')
+      expect(saveSettingsSpy).not.toHaveBeenCalledWith({ onboardingStep: 4 })
+
+      await act(async () => {
+        for (const cb of [...spotlightEndedListeners]) {
+          cb({ reason: 'finished' })
+        }
+        await Promise.resolve()
+      })
+
+      expect(unsubscribeSpy).toHaveBeenCalledTimes(1)
+      expect(saveSettingsSpy).toHaveBeenCalledWith({ onboardingStep: 4 })
+      expect(getText(container)).toContain('Dictation Mode')
+    })
+
+    it('advances from Step 3 to Step 4 when history spotlight is dismissed', async () => {
+      currentSettings = createFakeSettings({
+        onboardingStep: 3,
+        dictationHotkey: 'Control+Shift',
+        dictationHotkeys: ['Control+Shift']
+      })
+      const api = (globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel
+      const spotlightEndedListeners = new Set<(payload: { reason: 'finished' | 'dismissed' }) => void>()
+      const unsubscribeSpy = vi.fn()
+      api.startHistorySpotlight = vi.fn(async () => true)
+      api.onSpotlightEnded = vi.fn((cb) => {
+        spotlightEndedListeners.add(cb)
+        return () => {
+          unsubscribeSpy()
+          spotlightEndedListeners.delete(cb)
+        }
+      })
+
+      await render(createElement(OnboardingFlow, { onComplete: vi.fn() }))
+
+      await emitKeyEvent('keydown', 'ControlLeft')
+      await emitKeyEvent('keydown', 'AltLeft')
+      const yesWrapper = findAllNodes(
+        container,
+        (n) => isTag(n, 'div') && typeof getProps(n)?.onClick === 'function' && getText(n).includes('Yes')
+      )[0]
+      await clickNode(yesWrapper!)
+
+      expect(getText(container)).toContain('When pressing')
+
+      await act(async () => {
+        for (const cb of [...spotlightEndedListeners]) {
+          cb({ reason: 'dismissed' })
+        }
+        await Promise.resolve()
+      })
+
+      expect(unsubscribeSpy).toHaveBeenCalledTimes(1)
+      expect(saveSettingsSpy).toHaveBeenCalledWith({ onboardingStep: 4 })
+      expect(getText(container)).toContain('Dictation Mode')
+    })
+
+    it('falls back to Step 4 immediately when startHistorySpotlight returns false or rejects', async () => {
+      currentSettings = createFakeSettings({
+        onboardingStep: 3,
+        dictationHotkey: 'Control+Shift',
+        dictationHotkeys: ['Control+Shift']
+      })
+      const api = (globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel
+      const unsubscribeFalse = vi.fn()
+      api.startHistorySpotlight = vi.fn(async () => false)
+      api.onSpotlightEnded = vi.fn(() => unsubscribeFalse)
+
+      await render(createElement(OnboardingFlow, { onComplete: vi.fn() }))
+
+      await emitKeyEvent('keydown', 'ControlLeft')
+      await emitKeyEvent('keydown', 'AltLeft')
+      const yesWrapperFalse = findAllNodes(
+        container,
+        (n) => isTag(n, 'div') && typeof getProps(n)?.onClick === 'function' && getText(n).includes('Yes')
+      )[0]
+      await clickNode(yesWrapperFalse!)
+
+      expect(unsubscribeFalse).toHaveBeenCalledTimes(1)
+      expect(saveSettingsSpy).toHaveBeenCalledWith({ onboardingStep: 4 })
+      expect(getText(container)).toContain('Dictation Mode')
+
+      await act(async () => {
+        root?.unmount()
+        root = null
+      })
+
+      saveSettingsSpy.mockClear()
+      currentSettings = createFakeSettings({
+        onboardingStep: 3,
+        dictationHotkey: 'Control+Shift',
+        dictationHotkeys: ['Control+Shift']
+      })
+      const unsubscribeReject = vi.fn()
+      api.startHistorySpotlight = vi.fn(async () => {
+        throw new Error('IPC failed')
+      })
+      api.onSpotlightEnded = vi.fn(() => unsubscribeReject)
+
+      await render(createElement(OnboardingFlow, { onComplete: vi.fn() }))
+
+      await emitKeyEvent('keydown', 'ControlLeft')
+      await emitKeyEvent('keydown', 'AltLeft')
+      const yesWrapperReject = findAllNodes(
+        container,
+        (n) => isTag(n, 'div') && typeof getProps(n)?.onClick === 'function' && getText(n).includes('Yes')
+      )[0]
+      await clickNode(yesWrapperReject!)
+
+      expect(unsubscribeReject).toHaveBeenCalledTimes(1)
+      expect(saveSettingsSpy).toHaveBeenCalledWith({ onboardingStep: 4 })
+      expect(getText(container)).toContain('Dictation Mode')
+    })
+
     it('completes onboarding on step 5 and persists onboardingCompleted: true', async () => {
       currentSettings = createFakeSettings({
         onboardingStep: 5,
