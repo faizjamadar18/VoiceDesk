@@ -51,4 +51,8 @@ win:
         - x64
 nsis:
   artifactName: VoiceDesk-Setup.exe
-  perMachine: false
+  oneClick: false
+  perMachine: true
+  allowToChangeInstallationDirectory: true
+  runAfterFinish: true
+  removeDefaultUninstallWelcomePage: false
