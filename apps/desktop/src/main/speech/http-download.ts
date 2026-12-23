@@ -9,6 +9,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statfsSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -73,8 +74,8 @@ export function resolveModelsRoot(modelsRoot?: string): string {
   return modelsRoot?.trim() || join(defaultKestrelHome(), 'models')
 }
 
-export const DEFAULT_HF_SPEECH_REPO = ''
-export const DEFAULT_HF_SPEECH_REVISION = 'main'
+export const DEFAULT_HF_SPEECH_REPO = 'faizjamadar18/voicedesk-speech-models'
+export const DEFAULT_HF_SPEECH_REVISION = '69aa95f5f470cf056bacb166b46260a3b1ed2b65'
 
 /**
  * Resolve a Hugging Face Hub `/resolve/<revision>/<filename>` URL from either
@@ -95,12 +96,42 @@ export function resolveHuggingFaceSpeechUrl(
     .replace(/\/tree\/.*$/i, '')
     .replace(/^\/+|\/+$/g, '')
   if (cleanedRepo) {
-    const revision = env.KESTREL_HF_SPEECH_REVISION?.trim() || DEFAULT_HF_SPEECH_REVISION
+    const revision = env.KESTREL_HF_SPEECH_REVISION?.trim() ||
+      (cleanedRepo === DEFAULT_HF_SPEECH_REPO ? DEFAULT_HF_SPEECH_REVISION : 'main')
     const cleanFile = filename.replace(/^\/+/, '')
     return `https://huggingface.co/${cleanedRepo}/resolve/${revision}/${cleanFile}`
   }
 
   return options.fallbackUrl?.trim() || ''
+}
+
+/** Alternate archives can have different bytes. Only pin our own release by default. */
+export function resolveSpeechModelSha256(
+  url: string,
+  filename: string,
+  releaseSha256: string,
+  override?: string
+): string {
+  const pinnedUrl = resolveHuggingFaceSpeechUrl(filename, {})
+  return (override?.trim() || (url === pinnedUrl ? releaseSha256 : '')).toLowerCase()
+}
+
+function checkDownloadSpace(partPath: string, remainingBytes: number, label: string): void {
+  if (remainingBytes <= 0) return
+  let available: number
+  try {
+    const { bavail, bsize } = statfsSync(dirname(partPath))
+    if (bsize <= 0 || bavail < 0) return
+    available = bavail * bsize
+  } catch {
+    // Some volumes cannot report their capacity. A write can still report ENOSPC.
+    return
+  }
+  if (remainingBytes > available) {
+    throw new Error(
+      `Not enough disk space to download ${label}. Free at least ${Math.ceil((remainingBytes - available) / (1024 * 1024))} MB and try again.`
+    )
+  }
 }
 
 export function formatMB(bytes: number): string {
@@ -278,6 +309,8 @@ export interface DownloadWithResumeParams {
   url: string
   partPath: string
   expectedSize: number
+  /** Extra bytes needed while unpacking an archive alongside the finished download. */
+  extractionBytes?: number
   label: string
   authToken?: string
   maxRedirects: number
@@ -342,8 +375,14 @@ export async function downloadFileWithResume(params: DownloadWithResumeParams): 
 
       const headers: Record<string, string> = {}
       const currentHost = hostOf(currentUrl)
-      // Never forward private Hub Bearer tokens to cross-origin CDN redirect targets.
-      if (authToken && initialHost && currentHost === initialHost) {
+      // A model token belongs only to the HTTPS Hub, including after redirects.
+      if (
+        authToken &&
+        initialHost === 'huggingface.co' &&
+        currentHost === initialHost &&
+        new URL(url).protocol === 'https:' &&
+        new URL(currentUrl).protocol === 'https:'
+      ) {
         headers.Authorization = `Bearer ${authToken}`
       }
       if (resumeFrom > 0) {
@@ -538,12 +577,17 @@ export async function downloadFileWithResume(params: DownloadWithResumeParams): 
       }
     }
 
+    const remainingBytes = Math.max(0, expectedSize - resumeFrom)
+    checkDownloadSpace(partPath, remainingBytes + (params.extractionBytes ?? 0), label)
     const progressTracker = { bytesThisAttempt: 0 }
     try {
       await downloadAttempt(url, resumeFrom, maxRedirects, progressTracker)
       return
     } catch (error) {
       if (state.cancelled) throw new Error('Download cancelled')
+      if ((error as NodeJS.ErrnoException | null)?.code === 'ENOSPC') {
+        throw new Error(`Not enough disk space to download ${label}. Free some space and try again.`)
+      }
       if (attempt >= maxAttempts) throw error
       if (error instanceof RestartFromZeroError) continue
       if (progressTracker.bytesThisAttempt === 0) throw error
