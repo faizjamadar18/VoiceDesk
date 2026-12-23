@@ -2219,7 +2219,8 @@ export default function Notch(): JSX.Element {
     !fileCardDismissed
   // `text` is empty whenever a card owns the body, so the answer bubble and a
   // card can never light together.
-  const showAnswer = showCards && source === 'text'
+  // Keep spoken replies in thinking mode until the player schedules the first buffer.
+  const showAnswer = showCards && source === 'text' && (phase === 'error' || !isSynthesizing)
   const hasTranscript = transcript.trim().length > 0
   const selectedTextItems = buildAgentNotchContextItems({ selectedText })
   const hasOtherExpandedContent =

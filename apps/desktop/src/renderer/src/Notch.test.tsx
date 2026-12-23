@@ -2256,7 +2256,7 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
       expect(hasClass(restoredComposer!, 'is-restoring')).toBe(true)
     })
 
-    it('adopts main-pushed speechStreamId during acting without re-invoking startSpeechStream and renders responding mode immediately once answer text appears', async () => {
+    it('adopts early speech without restarting it and keeps the answer loading until playback is scheduled', async () => {
       const { api, callbacks } = installFakeKestrelApi()
       const startSpeechStream = vi.fn()
       const cancelSpeechStream = vi.fn()
@@ -2315,8 +2315,7 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
         )
         expect(muteBeforeDecode === null || getProps(muteBeforeDecode)?.disabled === true).toBe(true)
 
-        // 3. Once result text arrives alongside matching speechStreamId, Notch immediately leaves thinking mode
-        //    (no AgentActivityFooter) while Stop stays visible and startSpeechStream still stays uncalled
+        // 3. The answer is ready, but the first chunk is still decoding.
         await act(async () => {
           callbacks.onState?.({
             phase: 'result',
@@ -2329,6 +2328,15 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
           })
         })
         expect(startSpeechStream).not.toHaveBeenCalled()
+        expect(textOf(container)).not.toContain('You have two emails from Sarah.')
+        expect(findNode(container, (n) => hasClass(n, 'agent-notch-activity'))).not.toBeNull()
+        expect(findNode(container, (n) => getAttr(n, 'aria-label') === 'Stop')).not.toBeNull()
+
+        // 4. Reveal the answer as soon as playback is scheduled, before stream completion.
+        await act(async () => {
+          resolveDecode({ duration: 0.25 } as unknown as AudioBuffer)
+          await flushMicrotasks()
+        })
         expect(findNode(container, (n) => hasClass(n, 'agent-notch-activity'))).toBeNull()
         expect(textOf(container)).toContain('You have two emails from Sarah.')
         expect(findNode(container, (n) => getAttr(n, 'aria-label') === 'Stop')).not.toBeNull()
@@ -2336,10 +2344,7 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
         expect(muteActive).not.toBeNull()
         expect(getProps(muteActive!)?.disabled).toBe(false)
 
-        // 4. Resolving decode schedules buffer and completes stream cleanly
         await act(async () => {
-          resolveDecode({ duration: 0.25 } as unknown as AudioBuffer)
-          await flushMicrotasks()
           onSpeechDoneCb?.({ requestId: 'main-speech-42' })
           await flushMicrotasks()
         })
