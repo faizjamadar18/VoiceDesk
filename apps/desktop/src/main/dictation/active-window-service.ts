@@ -442,10 +442,18 @@ export class ActiveWindowService {
               (aliasAppName && this.lastActiveWindow.appName === aliasAppName) ||
               (appName && this.lastActiveWindow.processName === appName) ||
               (!appName && !aliasAppName && !this.lastActiveWindow.icon))
-          if (matchesLastWindow && this.lastActiveWindow) {
-            this.lastActiveWindow = {
+          if (matchesLastWindow && this.lastActiveWindow && this.lastActiveWindow.icon !== dataUrl) {
+            const updatedWindow: WindowInfo = {
               ...this.lastActiveWindow,
               icon: dataUrl
+            }
+            this.lastActiveWindow = updatedWindow
+            for (const subscriber of this.subscribers) {
+              try {
+                subscriber(updatedWindow)
+              } catch {
+                // ignore subscriber error
+              }
             }
           }
           return dataUrl
@@ -651,8 +659,23 @@ export class ActiveWindowService {
             try {
               const raw = JSON.parse(stdout.trim()) as RawActiveWindow
               if (!this.isOwnWindow(raw)) {
-                const { windowInfo } = this.resolveWindowFromRaw(raw)
+                const { windowInfo, cachedIcon, effectiveAppName } = this.resolveWindowFromRaw(raw)
                 this.lastActiveWindow = windowInfo
+                if (!cachedIcon && raw.processPath) {
+                  void this.extractFileIconFallback(
+                    raw.appName,
+                    raw.processPath,
+                    undefined,
+                    effectiveAppName
+                  ).then((fallbackIcon) => {
+                    resolveResult(
+                      fallbackIcon && windowInfo.icon !== fallbackIcon
+                        ? { ...windowInfo, icon: fallbackIcon }
+                        : windowInfo
+                    )
+                  })
+                  return
+                }
                 resolveResult(windowInfo)
                 return
               }
