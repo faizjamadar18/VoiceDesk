@@ -36,7 +36,7 @@ const TOOLBAR_TABS: ToolbarTab[] = [
   { id: 'history', label: 'History' }
 ]
 
-/** Small chat-bubble glyph for the Send feedback pill. */
+/** Small chat-bubble glyph for the Feedback & support pill. */
 function FeedbackIcon(): JSX.Element {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -182,7 +182,7 @@ export function DashboardToolbar({
           <span className="vowen-feedback-icon">
             <FeedbackIcon />
           </span>
-          <span>Send feedback</span>
+          <span>Feedback &amp; support</span>
         </button>
       </div>
 
