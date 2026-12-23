@@ -5,10 +5,13 @@ import {
   type NativeActionToggles,
   type NotchActivity,
   type NotchActivityStep,
+  type NotchBrowseFolderResult,
   type NotchCard,
   type NotchDecision,
   type NotchDecisionAction,
+  type NotchFileKind,
   type NotchFileResult,
+  type NotchFileResultsMeta,
   type NotchOpenResult,
   type NotchPhase,
   type NotchStagedDraft,
@@ -72,13 +75,27 @@ export interface NotchPresenter {
 }
 
 /**
- * Main-process only: existence checks and the actual open/reveal calls. The
- * renderer never sees paths; it only sends row ids through the controller.
+ * Main-process only: existence checks, listing, thumbnail extraction, and the
+ * actual open/reveal/context-menu calls. The renderer never sees paths; it only
+ * sends opaque row/folder ids through the controller.
  */
 export interface NotchFileService {
   isRegularFile(path: string): boolean
+  isDirectory?: (path: string) => boolean
   open(path: string): Promise<NotchOpenResult>
   reveal(path: string): Promise<NotchOpenResult>
+  listFolder?: (path: string) => Promise<{
+    path: string
+    totalCount: number
+    entries: FileCandidate[]
+  }>
+  getThumbnail?: (path: string, kind: NotchFileKind) => Promise<string | null>
+  showContextMenu?: (
+    path: string,
+    kind: NotchFileKind,
+    onOpen: () => Promise<void>
+  ) => void
+  copyPath?: (path: string) => void
 }
 
 /** Extensions that can execute or script something, so we reveal instead. */
@@ -134,9 +151,11 @@ export interface NotchControllerOptions {
   now?: () => number
 }
 
-interface FileCandidate {
+export interface FileCandidate {
   name: string
   path: string
+  kind?: NotchFileKind
+  extension?: string | null
   sizeBytes: number | null
   modified: string
 }
@@ -147,6 +166,7 @@ interface StateExtras {
   card?: NotchCard | null
   results?: NotchFileResult[] | null
   resultsLabel?: string | null
+  resultsMeta?: NotchFileResultsMeta | null
   decision?: NotchDecision | null
   steps?: NotchActivityStep[] | null
   handsFree?: boolean
@@ -229,17 +249,33 @@ function errorMessage(error: unknown): string {
 function normalizeFileCandidate(value: unknown): FileCandidate | null {
   if (typeof value !== 'object' || value === null) return null
   const record = value as Record<string, unknown>
-  const { name, path, sizeBytes, modified } = record
+  const { name, path, kind, extension, sizeBytes, modified } = record
   if (typeof name !== 'string' || !name.trim()) return null
   if (typeof path !== 'string' || !isAbsolute(path)) return null
 
+  const trimmedName = name.trim()
+  const normalizedKind: NotchFileKind | undefined =
+    kind === 'folder' || kind === 'file' ? kind : undefined
+  const normalizedExtension =
+    normalizedKind === 'folder'
+      ? null
+      : typeof extension === 'string'
+        ? extension || null
+        : extension === null
+          ? null
+          : extname(trimmedName).toLowerCase() || null
+
   return {
-    name: name.trim(),
+    name: trimmedName,
     path,
+    ...(normalizedKind ? { kind: normalizedKind } : {}),
+    extension: normalizedExtension,
     sizeBytes:
-      typeof sizeBytes === 'number' && Number.isFinite(sizeBytes) && sizeBytes >= 0
-        ? sizeBytes
-        : null,
+      normalizedKind === 'folder'
+        ? null
+        : typeof sizeBytes === 'number' && Number.isFinite(sizeBytes) && sizeBytes >= 0
+          ? sizeBytes
+          : null,
     modified: typeof modified === 'string' ? modified : ''
   }
 }
@@ -282,17 +318,23 @@ function routeStatusMessage(categories: readonly string[]): string {
   return `Checking ${categories.map((category) => categoryLabelFor(category)).join(', ')}…`
 }
 
-function resultLabel(paths: string[]): string {
-  const count = paths.length
-  const noun = count === 1 ? 'item' : 'items'
-  if (count === 0) return 'Files · 0 items'
+const THUMBNAIL_CONCURRENCY = 4
 
-  const parents = new Set(paths.map((path) => dirname(path)))
-  if (parents.size === 1) {
-    const folder = basename([...parents][0])
-    if (folder) return `${folder} · ${count} ${noun}`
+function formatCountLabel(shown: number, totalCount: number): string {
+  if (totalCount > shown) {
+    return `${shown} of ${totalCount} items`
   }
-  return `Files · ${count} ${noun}`
+  const noun = totalCount === 1 ? 'item' : 'items'
+  return `${totalCount} ${noun}`
+}
+
+function formatResultsLabel(
+  folderName: string | null,
+  shown: number,
+  totalCount: number
+): string {
+  const countLabel = formatCountLabel(shown, totalCount)
+  return folderName ? `${folderName} — ${countLabel}` : countLabel
 }
 
 /**
@@ -311,7 +353,12 @@ export class NotchController {
   private speechActive = false
   private hideWhenSpeechEnds = false
   private speechSafetyTimer: NodeJS.Timeout | null = null
-  private readonly resultPaths = new Map<number, string>()
+  private readonly resultPaths = new Map<number, { path: string; kind: NotchFileKind }>()
+  private readonly folderPaths = new Map<number, string>()
+  private nextResultId = 1
+  private nextFolderId = 1
+  private activeFolderId: number | null = null
+  private fileResultsRevision = 0
   private fileResultsShown = false
   private decision: PendingDecision | null = null
   private lastTranscript = ''
@@ -1142,21 +1189,26 @@ export class NotchController {
    * allowlist, re-checked against the filesystem, and never trusted as a path.
    */
   async openResult(id: number): Promise<NotchOpenResult> {
-    const path = this.fileResultsShown ? this.resultPaths.get(id) : undefined
-    if (!path) return { ok: false, message: 'That file is no longer available.' }
+    const entry = this.fileResultsShown ? this.resultPaths.get(id) : undefined
+    if (!entry) return { ok: false, message: 'That file is no longer available.' }
 
-    const name = basename(path)
+    const name = basename(entry.path)
     try {
-      if (!this.options.fileService.isRegularFile(path)) {
+      const exists =
+        entry.kind === 'folder'
+          ? this.options.fileService.isDirectory?.(entry.path) === true
+          : this.options.fileService.isRegularFile(entry.path)
+      if (!exists) {
         return {
           ok: false,
           message: `Couldn't find "${name}". It may have moved or been deleted.`
         }
       }
 
-      const result = isRiskyFile(path)
-        ? await this.options.fileService.reveal(path)
-        : await this.options.fileService.open(path)
+      const result =
+        entry.kind === 'file' && isRiskyFile(entry.path)
+          ? await this.options.fileService.reveal(entry.path)
+          : await this.options.fileService.open(entry.path)
 
       if (!result.ok) {
         return { ok: false, message: result.message?.trim() || `Couldn't open "${name}".` }
@@ -1169,10 +1221,128 @@ export class NotchController {
     }
   }
 
+  /**
+   * Drill into a folder row from the active result view without exposing raw
+   * paths to the renderer. Keeps `folderPaths` and prior `resultPaths` intact
+   * for the active session so renderer back navigation + Open Folder still resolve.
+   */
+  async browseFolder(id: number): Promise<NotchBrowseFolderResult> {
+    const entry = this.fileResultsShown ? this.resultPaths.get(id) : undefined
+    if (!entry || entry.kind !== 'folder') {
+      return { ok: false, message: 'That folder is no longer available.' }
+    }
+    if (typeof this.options.fileService.listFolder !== 'function') {
+      return { ok: false, message: 'Folder browsing is not available.' }
+    }
+
+    const folderName = basename(entry.path) || entry.path
+    if (this.options.fileService.isDirectory && !this.options.fileService.isDirectory(entry.path)) {
+      return {
+        ok: false,
+        message: `Couldn't find "${folderName}". It may have moved or been deleted.`
+      }
+    }
+
+    const preAwaitRevision = this.fileResultsRevision
+    let listed: { path: string; totalCount: number; entries: FileCandidate[] }
+    try {
+      listed = await this.options.fileService.listFolder(entry.path)
+    } catch (error) {
+      return { ok: false, message: `Couldn't open "${folderName}": ${errorMessage(error)}` }
+    }
+
+    if (
+      this.disposed ||
+      !this.fileResultsShown ||
+      this.fileResultsRevision !== preAwaitRevision
+    ) {
+      return { ok: false, message: 'Folder view is no longer active.' }
+    }
+
+    this.fileResultsRevision += 1
+    const revision = this.fileResultsRevision
+    const built = this.registerAndBuildFileResults(listed.entries, {
+      folder: listed.path,
+      totalCount: listed.totalCount
+    })
+    this.activeFolderId = built.meta.folderId
+
+    if (this.lastState) {
+      this.lastState = {
+        ...this.lastState,
+        results: built.results,
+        resultsLabel: built.label,
+        resultsMeta: built.meta,
+        spoken: null,
+        skipSound: true,
+        at: this.options.now?.() ?? Date.now()
+      }
+    }
+
+    this.scheduleHide(
+      this.options.fileResultsVisibleMs ?? FILE_RESULTS_SAFETY_MS,
+      () => this.clearFileResults()
+    )
+
+    if (built.entries.length > 0) {
+      void this.enrichFileResultThumbnails(revision, built.results, built.entries)
+    }
+
+    return {
+      ok: true,
+      results: built.results,
+      resultsLabel: built.label,
+      resultsMeta: built.meta
+    }
+  }
+
+  /**
+   * Open the active or historical folder in OS Explorer/Finder by opaque
+   * `folderId`, validating against `folderPaths` while results are shown.
+   */
+  async openFolder(folderId?: number | null): Promise<NotchOpenResult> {
+    const resolvedId = folderId === undefined ? this.activeFolderId : folderId
+    const folderPath =
+      this.fileResultsShown && typeof resolvedId === 'number'
+        ? this.folderPaths.get(resolvedId)
+        : undefined
+    if (!folderPath) {
+      return { ok: false, message: 'That folder is no longer available.' }
+    }
+
+    const name = basename(folderPath) || folderPath
+    try {
+      if (this.options.fileService.isDirectory && !this.options.fileService.isDirectory(folderPath)) {
+        return {
+          ok: false,
+          message: `Couldn't find "${name}". It may have moved or been deleted.`
+        }
+      }
+      const result = await this.options.fileService.open(folderPath)
+      if (!result.ok) {
+        return { ok: false, message: result.message?.trim() || `Couldn't open "${name}".` }
+      }
+      this.dismissResults()
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, message: `Couldn't open "${name}": ${errorMessage(error)}` }
+    }
+  }
+
+  /** Open the native right-click menu for a row id in the current allowlist. */
+  showContextMenu(id: number): void {
+    const entry = this.fileResultsShown ? this.resultPaths.get(id) : undefined
+    if (!entry) return
+    this.options.fileService.showContextMenu?.(entry.path, entry.kind, async () => {
+      await this.openResult(id)
+    })
+  }
+
   /** The X button: drop the allowlist and leave the screen immediately. */
   dismissResults(): void {
     this.clearEscapeHideTimer()
     this.resetTurnSteps()
+    this.gestureShotThumbs = null
     if (this.hasStagedCard()) {
       this.hidePresenter()
       return
@@ -1520,7 +1690,6 @@ export class NotchController {
     keepDraft?: boolean
     keepPrompt?: boolean
   }): void {
-    this.gestureShotThumbs = null
     if (!options?.keepDraft && this.stagedDraft !== null) {
       this.stagedDraft = null
       this.options.onClearStagedDraft?.()
@@ -1621,7 +1790,10 @@ export class NotchController {
     }
 
     const fileResults = Array.isArray(response.results)
-      ? this.buildFileResults(response.results)
+      ? this.buildFileResults(response.results, {
+          folder: response.folder ?? null,
+          totalCount: response.totalCount ?? null
+        })
       : null
     const decision = this.pendingDecision(response)
 
@@ -1641,8 +1813,16 @@ export class NotchController {
       card: response.card ?? null,
       results: fileResults?.results ?? null,
       resultsLabel: fileResults?.label ?? null,
+      resultsMeta: fileResults?.meta ?? null,
       decision: decision ? this.decisionPayload(decision, false) : null
     })
+    if (fileResults && fileResults.entries.length > 0) {
+      void this.enrichFileResultThumbnails(
+        fileResults.revision,
+        fileResults.results,
+        fileResults.entries
+      )
+    }
     this.showingAnswer = response.action === 'answer'
     console.log(
       `[notch] result phase=result status=${response.status} results=${fileResults?.results.length ?? 0} decision=${decision?.kind ?? 'none'}`
@@ -1682,13 +1862,17 @@ export class NotchController {
     return this.lastState.message?.trim().slice(0, 4000) || undefined
   }
 
-  private async withScreenTimeout<T>(work: Promise<T>, session?: ActiveSession): Promise<T> {
+  private async withScreenTimeout<T>(
+    work: Promise<T>,
+    session?: ActiveSession,
+    timeoutMs = 3_000
+  ): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         reject(new Error('Screen capture timed out'))
         if (session && this.session === session) this.cancelScreen()
-      }, 3000)
+      }, timeoutMs)
     })
     try {
       return await Promise.race([work, timeout])
@@ -1700,8 +1884,8 @@ export class NotchController {
   private async awaitScreenTurn(session: ActiveSession): Promise<ScreenTurn | null> {
     if (!session.screenTurn) return null
     try {
-      if (this.options.screen?.hasDrawing?.()) return await session.screenTurn
-      return await this.withScreenTimeout(session.screenTurn, session)
+      const timeoutMs = this.options.screen?.hasDrawing?.() ? 8_000 : 3_000
+      return await this.withScreenTimeout(session.screenTurn, session, timeoutMs)
     } catch (error) {
       return { marked: false, frame: null, error: errorMessage(error) }
     }
@@ -1711,6 +1895,15 @@ export class NotchController {
     ctx: ActionTurnContext,
     screenTurn: ScreenTurn | null
   ): Promise<void> {
+    if (screenTurn?.gestureShots?.length && !this.gestureShotThumbs) {
+      const thumbs: Record<number, string> = {}
+      for (const shot of screenTurn.gestureShots) {
+        thumbs[shot.badge] = shot.thumbDataUrl
+      }
+      if (Object.keys(thumbs).length > 0) {
+        this.gestureShotThumbs = thumbs
+      }
+    }
     const frame = screenTurn?.frame
     if (!frame) {
       const detail = screenTurn?.error
@@ -1833,37 +2026,190 @@ export class NotchController {
     }
   }
 
-  private buildFileResults(raw: unknown[]): {
+  private buildFileResults(
+    raw: unknown[],
+    options?: { folder?: string | null; totalCount?: number | null }
+  ): {
+    revision: number
     results: NotchFileResult[]
     label: string
+    meta: NotchFileResultsMeta
+    entries: Array<{ id: number; path: string; kind: NotchFileKind }>
   } {
     this.clearFileResults()
     this.fileResultsShown = true
+    this.fileResultsRevision += 1
+    const revision = this.fileResultsRevision
+    const built = this.registerAndBuildFileResults(raw, options)
+    this.activeFolderId = built.meta.folderId
+    return { revision, ...built }
+  }
 
-    const valid: FileCandidate[] = []
+  private registerFolderPath(folderPath: string): number {
+    for (const [existingId, existingPath] of this.folderPaths.entries()) {
+      if (existingPath === folderPath) {
+        return existingId
+      }
+    }
+    const id = this.nextFolderId++
+    this.folderPaths.set(id, folderPath)
+    return id
+  }
+
+  private registerAndBuildFileResults(
+    raw: unknown[],
+    options?: { folder?: string | null; totalCount?: number | null }
+  ): {
+    results: NotchFileResult[]
+    label: string
+    meta: NotchFileResultsMeta
+    entries: Array<{ id: number; path: string; kind: NotchFileKind }>
+  } {
+    const valid: Array<{ candidate: FileCandidate; kind: NotchFileKind }> = []
     for (const item of raw) {
       const candidate = normalizeFileCandidate(item)
       if (!candidate) continue
-      if (!this.options.fileService.isRegularFile(candidate.path)) continue
-      valid.push(candidate)
+
+      const isRegFile = this.options.fileService.isRegularFile(candidate.path)
+      const isDir = this.options.fileService.isDirectory?.(candidate.path) === true
+
+      if (candidate.kind === 'folder') {
+        if (!isDir) continue
+        valid.push({ candidate, kind: 'folder' })
+      } else if (candidate.kind === 'file') {
+        if (!isRegFile) continue
+        valid.push({ candidate, kind: 'file' })
+      } else if (isRegFile) {
+        valid.push({ candidate, kind: 'file' })
+      } else if (isDir) {
+        valid.push({ candidate, kind: 'folder' })
+      }
     }
 
-    const results = valid.map((candidate, index): NotchFileResult => {
-      const id = index + 1
-      this.resultPaths.set(id, candidate.path)
+    const entries: Array<{ id: number; path: string; kind: NotchFileKind }> = []
+    const results = valid.map(({ candidate, kind }): NotchFileResult => {
+      const id = this.nextResultId++
+      this.resultPaths.set(id, { path: candidate.path, kind })
+      entries.push({ id, path: candidate.path, kind })
+      const extension =
+        kind === 'folder'
+          ? null
+          : candidate.extension !== undefined
+            ? candidate.extension
+            : extname(candidate.name).toLowerCase() || null
       return {
         id,
         name: candidate.name,
-        sizeBytes: candidate.sizeBytes,
-        modified: candidate.modified
+        kind,
+        extension,
+        sizeBytes: kind === 'folder' ? null : candidate.sizeBytes,
+        modified: candidate.modified,
+        thumbnail: null
       }
     })
 
-    return { results, label: resultLabel(valid.map((candidate) => candidate.path)) }
+    const explicitFolder =
+      typeof options?.folder === 'string' && isAbsolute(options.folder)
+        ? options.folder
+        : null
+    let folderPath: string | null = explicitFolder
+    let folderName: string | null = explicitFolder
+      ? basename(explicitFolder) || explicitFolder
+      : null
+
+    if (!folderPath && valid.length > 0) {
+      const parents = new Set(valid.map(({ candidate }) => dirname(candidate.path)))
+      if (parents.size === 1) {
+        const onlyParent = [...parents][0]!
+        const derivedName = basename(onlyParent)
+        if (derivedName) {
+          folderPath = onlyParent
+          folderName = derivedName
+        }
+      }
+    }
+
+    const folderId = folderPath ? this.registerFolderPath(folderPath) : null
+    const shown = results.length
+    const totalCount =
+      typeof options?.totalCount === 'number' &&
+      Number.isFinite(options.totalCount) &&
+      options.totalCount >= shown
+        ? Math.trunc(options.totalCount)
+        : shown
+    const label = formatResultsLabel(folderName, shown, totalCount)
+    const meta: NotchFileResultsMeta = { folderName, folderId, totalCount }
+    return { results, label, meta, entries }
+  }
+
+  private async enrichFileResultThumbnails(
+    revision: number,
+    results: NotchFileResult[],
+    entries: Array<{ id: number; path: string; kind: NotchFileKind }>
+  ): Promise<void> {
+    if (typeof this.options.fileService.getThumbnail !== 'function' || entries.length === 0) {
+      return
+    }
+
+    const thumbs = new Map<number, string | null>()
+    let nextIndex = 0
+    const workerCount = Math.min(THUMBNAIL_CONCURRENCY, entries.length)
+
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (nextIndex < entries.length) {
+          if (this.disposed || !this.fileResultsShown || this.fileResultsRevision !== revision) {
+            return
+          }
+          const current = entries[nextIndex++]!
+          let thumb: string | null = null
+          try {
+            thumb = (await this.options.fileService.getThumbnail?.(current.path, current.kind)) ?? null
+          } catch {
+            thumb = null
+          }
+          if (this.disposed || !this.fileResultsShown || this.fileResultsRevision !== revision) {
+            return
+          }
+          thumbs.set(current.id, thumb)
+        }
+      })
+    )
+
+    if (this.disposed || !this.fileResultsShown || this.fileResultsRevision !== revision) {
+      return
+    }
+
+    let anyUpdated = false
+    const enrichedResults = results.map((row) => {
+      const thumb = thumbs.get(row.id) ?? null
+      if (thumb !== null && thumb !== row.thumbnail) {
+        anyUpdated = true
+      }
+      return thumb !== null ? { ...row, thumbnail: thumb } : row
+    })
+    if (!anyUpdated || !this.lastState) return
+
+    const last = this.lastState
+    const nextState: NotchStatePayload = {
+      ...last,
+      results: enrichedResults,
+      spoken: null,
+      skipSound: true,
+      at: this.options.now?.() ?? Date.now()
+    }
+    this.lastState = nextState
+    this.options.presenter.update(nextState)
+    this.options.onActivity?.({ ...nextState })
   }
 
   private clearFileResults(): void {
+    this.fileResultsRevision += 1
     this.resultPaths.clear()
+    this.folderPaths.clear()
+    this.nextResultId = 1
+    this.nextFolderId = 1
+    this.activeFolderId = null
     this.fileResultsShown = false
   }
 
@@ -1917,6 +2263,7 @@ export class NotchController {
       card: extras?.card ?? null,
       results: extras?.results ?? null,
       resultsLabel: extras?.resultsLabel ?? null,
+      resultsMeta: extras?.resultsMeta ?? null,
       decision: extras?.decision ?? null,
       ...(extras?.steps !== undefined ? { steps: extras.steps } : {}),
       selectedText: this.selectedText.length > 0 ? [...this.selectedText] : null,
@@ -1996,6 +2343,7 @@ export class NotchController {
   }): void {
     this.submissionGeneration += 1
     this.acting = false
+    this.gestureShotThumbs = null
     this.resetTurnSteps()
     this.cancelEarlySpeech()
     const session = this.session
