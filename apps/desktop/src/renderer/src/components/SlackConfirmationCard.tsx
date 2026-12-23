@@ -19,7 +19,12 @@ import { PortalMenu } from '../voiceos-notch/portalMenu'
 export interface SlackConfirmationCardProps {
   card: NotchSlackCard
   busy?: boolean
-  onConfirm?: (data: { message: string; channelId?: string; target?: string }) => void
+  onConfirm?: (data: {
+    message: string
+    channelId?: string
+    target?: string
+    targetType?: 'dm' | 'channel'
+  }) => void
   onDiscard?: () => void
 }
 
@@ -278,17 +283,19 @@ export function SlackConfirmationCard({
           const cleanTarget = card.target ? card.target.replace(/^[#@]/, '') : ''
           let updatedTargets = res.targets
           if (card.target) {
+            const initialType: 'dm' | 'channel' = card.isDm ? 'dm' : 'channel'
             const exists = res.targets.some(
               (t) =>
                 (card.channelId && t.id === card.channelId) ||
                 t.id === card.target ||
-                t.name.toLowerCase() === cleanTarget.toLowerCase()
+                (t.type === initialType &&
+                  t.name.toLowerCase() === cleanTarget.toLowerCase())
             )
             if (!exists) {
               const initialTarget: NotchSlackTargetItem = {
                 id: card.channelId || card.target,
                 name: cleanTarget,
-                type: card.isDm ? 'dm' : 'channel',
+                type: initialType,
                 avatar: card.avatar
               }
               updatedTargets = [initialTarget, ...res.targets]
@@ -300,23 +307,31 @@ export function SlackConfirmationCard({
           setSelectedTarget((current) => {
             if (!current) {
               const wanted = cleanTarget.toLowerCase()
+              const wantedType: 'dm' | 'channel' = card.isDm ? 'dm' : 'channel'
               const byChannel = card.channelId
                 ? updatedTargets.find((t) => t.id === card.channelId)
                 : undefined
               const byId = card.target
                 ? updatedTargets.find((t) => t.id === card.target)
                 : undefined
+              const bySameTypeAndName = wanted
+                ? updatedTargets.find(
+                    (t) => t.type === wantedType && t.name.toLowerCase() === wanted
+                  )
+                : undefined
               const byName = wanted
                 ? updatedTargets.find(
                     (t) => t.name.toLowerCase() === wanted
                   )
                 : undefined
-              return byChannel ?? byId ?? byName ?? updatedTargets[0] ?? null
+              return byChannel ?? byId ?? bySameTypeAndName ?? byName ?? updatedTargets[0] ?? null
             }
-            const match = updatedTargets.find(
-              (t) => t.id === current.id || t.name === current.name
+            const byId = updatedTargets.find((t) => t.id === current.id)
+            if (byId) return byId
+            const bySameTypeAndName = updatedTargets.find(
+              (t) => t.type === current.type && t.name === current.name
             )
-            return match || current
+            return bySameTypeAndName || current
           })
         }
       })
@@ -346,10 +361,15 @@ export function SlackConfirmationCard({
       return
     }
 
+    const initialTargetId = card.channelId || card.target
+    const threadTs =
+      !selectedTarget || selectedTarget.id === initialTargetId
+        ? card.threadTs || undefined
+        : undefined
     let cancelled = false
     setMessagesLoading(true)
     window.kestrel
-      .slackFetchMessages(activeChannelId, card.threadTs || undefined)
+      .slackFetchMessages(activeChannelId, threadTs)
       .then((res) => {
         if (cancelled) return
         if (res?.success && Array.isArray(res.messages)) {
@@ -419,15 +439,25 @@ export function SlackConfirmationCard({
 
   const currentChannelId = selectedTarget?.id || card.channelId
   const currentTargetName = selectedTarget?.name || card.target
+  const currentTargetType: 'dm' | 'channel' | undefined = selectedTarget
+    ? selectedTarget.type
+    : card.isDm !== undefined
+      ? card.isDm
+        ? 'dm'
+        : 'channel'
+      : undefined
   const isDm = selectedTarget ? selectedTarget.type === 'dm' : Boolean(card.isDm)
   const isPrivate = selectedTarget?.isPrivate ?? false
   const targetName = selectedTarget?.name || card.target
   const cleanTargetName = targetName.replace(/^[#@]/, '')
+  const initialTargetId = card.channelId || card.target
+  const isInitialTarget = !selectedTarget || selectedTarget.id === initialTargetId
   const targetAvatar =
-    selectedTarget?.avatar ||
-    card.avatar ||
-    (currentChannelId ? targetUserMap[currentChannelId]?.avatar : undefined) ||
-    (cleanTargetName ? targetUserMap[cleanTargetName]?.avatar : undefined)
+    selectedTarget?.avatar ??
+    (isInitialTarget ? card.avatar : undefined) ??
+    (currentChannelId && (isInitialTarget || currentChannelId !== card.target)
+      ? targetUserMap[currentChannelId]?.avatar
+      : undefined)
 
   const filtered = useMemo(() => {
     const q = channelSearch.trim().toLowerCase()
@@ -458,7 +488,8 @@ export function SlackConfirmationCard({
     onConfirm?.({
       message: trimmed,
       channelId: currentChannelId,
-      target: currentTargetName
+      target: currentTargetName,
+      ...(currentTargetType ? { targetType: currentTargetType } : {})
     })
   }
 
@@ -709,13 +740,18 @@ export function SlackConfirmationCard({
                       Channels
                     </div>
                     {filtered.channels.map((target) => {
-                      const isSelected =
-                        target.id === currentChannelId || target.name === currentTargetName
+                      const isSelected = currentChannelId
+                        ? target.id === currentChannelId
+                        : target.type === (isDm ? 'dm' : 'channel') &&
+                          target.name === currentTargetName
                       return (
                         <button
                           key={target.id}
                           type="button"
                           onClick={() => {
+                            if (target.id !== currentChannelId) {
+                              setRecentMessages([])
+                            }
                             setSelectedTarget(target)
                             setChannelDropdownOpen(false)
                             setChannelSearch('')
@@ -767,8 +803,10 @@ export function SlackConfirmationCard({
                       Direct Messages
                     </div>
                     {filtered.dms.map((target) => {
-                      const isSelected =
-                        target.id === currentChannelId || target.name === currentTargetName
+                      const isSelected = currentChannelId
+                        ? target.id === currentChannelId
+                        : target.type === (isDm ? 'dm' : 'channel') &&
+                          target.name === currentTargetName
                       const dmColorIdx =
                         target.name
                           .split('')
@@ -779,6 +817,9 @@ export function SlackConfirmationCard({
                           key={target.id}
                           type="button"
                           onClick={() => {
+                            if (target.id !== currentChannelId) {
+                              setRecentMessages([])
+                            }
                             setSelectedTarget(target)
                             setChannelDropdownOpen(false)
                             setChannelSearch('')
