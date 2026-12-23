@@ -28,9 +28,15 @@ import type {
   ScreenOverlayPoint
 } from '../shared/types'
 import {
+  BOOT_REPLAY_MAX_GAP_MS,
+  BOOT_REPLAY_RECENCY_MS,
+  BOOT_SAMPLE_CAP,
+  DISPLAY_WATCH_INTERVAL_MS,
   GESTURE_CROP_MAX_LONG_EDGE_PX,
+  GESTURE_FRAME_MAX_AGE_MS,
   MAX_GESTURE_SHOTS,
   OverlayScreenService,
+  SCREEN_POLL_INTERVAL_MS,
   computeGestureCropRect,
   gestureRegionsOverlap,
   type ScreenDisplay,
@@ -610,5 +616,402 @@ describe('OverlayScreenService toggles, gesture capture, dedupe, and cropping', 
     expect(computed.cropRect).toEqual({ x: 0, y: 0, width: 3840, height: 2160 })
     expect(computed.targetSize.width).toBe(2560)
     expect(computed.targetSize.height).toBe(1440)
+  })
+
+  it('uses 8ms polling, 60ms display watch, and VoiceOS boot replay bounds', () => {
+    expect(SCREEN_POLL_INTERVAL_MS).toBe(8)
+    expect(DISPLAY_WATCH_INTERVAL_MS).toBe(60)
+    expect(BOOT_SAMPLE_CAP).toBe(240)
+    expect(BOOT_REPLAY_RECENCY_MS).toBe(800)
+    expect(BOOT_REPLAY_MAX_GAP_MS).toBe(150)
+  })
+
+  it('resets pointerDown on both internal state and overlay in begin, cancel, and finish', async () => {
+    const mockOverlay = createMockOverlay()
+    const service = new OverlayScreenService({
+      overlay: mockOverlay.controller,
+      cursorPoint: () => ({ x: 100, y: 100 }),
+      displayUnderCursor: () => PRIMARY_DISPLAY,
+      captureDisplay: async () => new Uint8Array(20_000).fill(1),
+      windowAtPoint: async () => ({ found: false }),
+      cropDisplayImage: async () => ({ imageBytes: new Uint8Array([1, 2]), scale: 1 }),
+      sleep: async () => {}
+    })
+
+    service.setPointerDown(true)
+    service.begin()
+    expect(mockOverlay.pointerDownCalls.at(-1)).toBe(false)
+
+    // Gesture should not be blocked by stale pointerDown after begin()
+    const shot = await service.handleGestureDetected({
+      seq: 1,
+      kind: 'circle',
+      centerX: 300,
+      centerY: 300,
+      minX: 250,
+      minY: 250,
+      width: 100,
+      height: 100,
+      capturedAtMs: 1200
+    })
+    expect(shot?.badge).toBe(1)
+
+    service.setPointerDown(true)
+    service.cancel()
+    expect(mockOverlay.pointerDownCalls.at(-1)).toBe(false)
+
+    service.begin()
+    service.setPointerDown(true)
+    await service.finish()
+    expect(mockOverlay.pointerDownCalls.at(-1)).toBe(false)
+  })
+
+  it('pre-captures a clean display frame on stroke start and reuses it within GESTURE_FRAME_MAX_AGE_MS', async () => {
+    let strokeListener: (() => void) | null = null
+    let nowMs = 1000
+    const mockOverlay = createMockOverlay()
+    mockOverlay.controller.onStrokeStarted = (cb) => {
+      strokeListener = cb
+      return () => {
+        strokeListener = null
+      }
+    }
+    const emitStroke = (): void => {
+      strokeListener?.()
+    }
+    const captureDisplay = vi.fn(async () => new Uint8Array(20_000).fill(8))
+    const service = new OverlayScreenService({
+      overlay: mockOverlay.controller,
+      cursorPoint: () => ({ x: 200, y: 200 }),
+      displayUnderCursor: () => PRIMARY_DISPLAY,
+      captureDisplay,
+      windowAtPoint: async () => ({ found: false }),
+      cropDisplayImage: async () => ({ imageBytes: new Uint8Array([1]), scale: 1 }),
+      canShieldCapture: () => true,
+      now: () => nowMs,
+      sleep: async () => {}
+    })
+
+    service.begin()
+    emitStroke()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(captureDisplay).toHaveBeenCalledTimes(1)
+
+    // Gesture inside GESTURE_FRAME_MAX_AGE_MS reuses warm frame
+    nowMs = 1000 + GESTURE_FRAME_MAX_AGE_MS - 100
+    const shot = await service.handleGestureDetected({
+      seq: 1,
+      kind: 'circle',
+      centerX: 300,
+      centerY: 300,
+      minX: 250,
+      minY: 250,
+      width: 100,
+      height: 100,
+      capturedAtMs: nowMs
+    })
+    expect(shot?.badge).toBe(1)
+    expect(captureDisplay).toHaveBeenCalledTimes(1)
+    service.cancel()
+  })
+
+  it('serializes concurrent handleGestureDetected calls instead of silently dropping the 2nd circle', async () => {
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    let callCount = 0
+    const mockOverlay = createMockOverlay({
+      captureGesture: async (req) => {
+        callCount += 1
+        if (callCount === 1) {
+          await firstGate
+        }
+        return {
+          seq: req.seq,
+          full: new Uint8Array([0xff, 0xd8, req.badge, 0xd9]),
+          thumbDataUrl: `data:image/png;base64,thumb-${req.badge}`,
+          capturedAtMs: 5000 + req.badge
+        }
+      }
+    })
+    const service = new OverlayScreenService({
+      overlay: mockOverlay.controller,
+      cursorPoint: () => ({ x: 100, y: 100 }),
+      displayUnderCursor: () => PRIMARY_DISPLAY,
+      captureDisplay: async () => new Uint8Array(20_000).fill(5),
+      windowAtPoint: async () => ({ found: false }),
+      cropDisplayImage: async () => ({ imageBytes: new Uint8Array([1, 2]), scale: 1 }),
+      canShieldCapture: () => true,
+      sleep: async () => {}
+    })
+
+    service.begin()
+    const p1 = service.handleGestureDetected({
+      seq: 1,
+      kind: 'circle',
+      centerX: 200,
+      centerY: 200,
+      minX: 150,
+      minY: 150,
+      width: 100,
+      height: 100,
+      capturedAtMs: 1100
+    })
+    const p2 = service.handleGestureDetected({
+      seq: 2,
+      kind: 'circle',
+      centerX: 1200,
+      centerY: 600,
+      minX: 1150,
+      minY: 550,
+      width: 100,
+      height: 100,
+      capturedAtMs: 1200
+    })
+    releaseFirst()
+
+    const [shot1, shot2] = await Promise.all([p1, p2])
+    expect(shot1?.badge).toBe(1)
+    expect(shot2?.badge).toBe(2)
+    expect(mockOverlay.captureRequests).toHaveLength(2)
+    service.cancel()
+  })
+
+  it('replays bounded recent boot samples when overlay becomes ready and drops stale/gapped samples', async () => {
+    vi.useFakeTimers()
+    let nowMs = 1000
+    let ready = false
+    let onReadyCb: (() => void) | null = null
+    const points: ScreenOverlayPoint[] = []
+    const cursor = { x: 100, y: 100 }
+    const mockOverlay = createMockOverlay()
+    mockOverlay.controller.isReady = () => ready
+    mockOverlay.controller.onReady = (cb) => {
+      onReadyCb = cb
+      return () => {
+        onReadyCb = null
+      }
+    }
+    const emitReady = (): void => {
+      onReadyCb?.()
+    }
+    mockOverlay.controller.point = (p) => {
+      points.push(p)
+    }
+
+    const service = new OverlayScreenService({
+      overlay: mockOverlay.controller,
+      cursorPoint: () => cursor,
+      displayUnderCursor: () => PRIMARY_DISPLAY,
+      captureDisplay: async () => new Uint8Array(20_000).fill(1),
+      now: () => nowMs,
+      sleep: async () => {}
+    })
+
+    service.begin()
+    // Old point outside recency window (> 800ms) followed by a gap (> 150ms)
+    cursor.x = 120
+    nowMs = 1400
+    await vi.advanceTimersByTimeAsync(8)
+    cursor.x = 150
+    nowMs = 1600
+    await vi.advanceTimersByTimeAsync(8)
+    cursor.x = 165
+    nowMs = 1620
+    await vi.advanceTimersByTimeAsync(8)
+    expect(points).toHaveLength(0)
+
+    ready = true
+    nowMs = 1650
+    emitReady()
+
+    // Only the continuous recent run (150 -> 165) should replay; 100 and 120 are separated by >150ms gap
+    expect(points).toEqual([
+      { x: 150, y: 100 },
+      { x: 165, y: 100 }
+    ])
+    service.cancel()
+  })
+
+  it('tracks cursor moving across monitors without dropping points and refits bounds', async () => {
+    vi.useFakeTimers()
+    const SECOND_DISPLAY: ScreenDisplay = {
+      id: 2,
+      bounds: { x: 1920, y: 0, width: 1920, height: 1080 },
+      size: { width: 1920, height: 1080 },
+      scaleFactor: 1
+    }
+    const cursor = { x: 100, y: 100 }
+    const points: ScreenOverlayPoint[] = []
+    const fitted: ScreenRect[] = []
+    const mockOverlay = createMockOverlay()
+    mockOverlay.controller.point = (p) => points.push(p)
+    mockOverlay.controller.fitBounds = (b) => fitted.push(b)
+
+    const service = new OverlayScreenService({
+      overlay: mockOverlay.controller,
+      cursorPoint: () => cursor,
+      displayUnderCursor: () => (cursor.x >= 1920 ? SECOND_DISPLAY : PRIMARY_DISPLAY),
+      captureDisplay: async () => new Uint8Array(20_000).fill(1),
+      sleep: async () => {}
+    })
+
+    service.begin()
+    cursor.x = 2050
+    cursor.y = 320
+    await vi.advanceTimersByTimeAsync(16)
+
+    expect(fitted).toEqual([SECOND_DISPLAY.bounds])
+    expect(points).toContainEqual({ x: 130, y: 320 })
+    service.cancel()
+  })
+})
+
+describe('gesture-detector jitter resilience', () => {
+  it('still recognizes a circle when smooth circling contains 1-2px micro-jitter reversals', () => {
+    const circle = makeCirclePoints(400, 300, 80, 28, 1000)
+    const jittered: Array<{ x: number; y: number; t: number }> = []
+    for (let i = 0; i < circle.length; i += 1) {
+      jittered.push(circle[i])
+      if (i > 0 && i % 4 === 0) {
+        const prev = circle[i - 1]
+        const cur = circle[i]
+        const dx = cur.x - prev.x
+        const dy = cur.y - prev.y
+        const len = Math.hypot(dx, dy) || 1
+        // Inject a 1.8px backward micro-jitter spike (under 3px decimation threshold)
+        jittered.push({
+          x: cur.x - (dx / len) * 1.8,
+          y: cur.y - (dy / len) * 1.8,
+          t: cur.t + 4
+        })
+      }
+    }
+
+    const detected = detectGesture(jittered, 2200)
+    expect(detected?.kind).toBe('circle')
+  })
+})
+
+describe('OverlayWindowPresenter', () => {
+  it('times out captureGesture after 4000ms, clears pendingPointerDown on hide/cancel, fits bounds in up to 2 passes, and emits strokeStarted', async () => {
+    vi.useFakeTimers()
+    vi.resetModules()
+
+    const ipcListeners = new Map<string, Set<(...args: unknown[]) => void>>()
+    const winListeners = new Map<string, Set<(...args: unknown[]) => void>>()
+    const wcListeners = new Map<string, Set<(...args: unknown[]) => void>>()
+    const sent: Array<{ channel: string; payload: unknown }> = []
+    let currentBounds: ScreenRect = { x: 0, y: 0, width: 1, height: 1 }
+    let setBoundsCalls = 0
+    const showInactive = vi.fn()
+    const moveTop = vi.fn()
+    const invalidate = vi.fn()
+
+    vi.doMock('electron', () => ({
+      BrowserWindow: class {},
+      ipcMain: {
+        on: (ch: string, fn: (...args: unknown[]) => void) => {
+          const set = ipcListeners.get(ch) ?? new Set()
+          set.add(fn)
+          ipcListeners.set(ch, set)
+        },
+        removeListener: (ch: string, fn: (...args: unknown[]) => void) => {
+          ipcListeners.get(ch)?.delete(fn)
+        }
+      }
+    }))
+
+    const { OverlayWindowPresenter } = await import('./overlay-window')
+    const fakeWin = {
+      isDestroyed: () => false,
+      getBounds: () => ({ ...currentBounds }),
+      setBounds: (next: ScreenRect) => {
+        setBoundsCalls += 1
+        // Simulate DPI snapping on pass 1, exact fit on pass 2
+        if (setBoundsCalls === 1) {
+          currentBounds = { ...next, width: next.width - 1 }
+        } else {
+          currentBounds = { ...next }
+        }
+      },
+      setAlwaysOnTop: vi.fn(),
+      showInactive,
+      moveTop,
+      hide: vi.fn(),
+      destroy: vi.fn(),
+      setContentProtection: vi.fn(),
+      on: (ev: string, fn: (...args: unknown[]) => void) => {
+        const set = winListeners.get(ev) ?? new Set()
+        set.add(fn)
+        winListeners.set(ev, set)
+      },
+      removeListener: (ev: string, fn: (...args: unknown[]) => void) => {
+        winListeners.get(ev)?.delete(fn)
+      },
+      webContents: {
+        isDestroyed: () => false,
+        invalidate,
+        send: (channel: string, payload?: unknown) => {
+          sent.push({ channel, payload })
+        },
+        on: (ev: string, fn: (...args: unknown[]) => void) => {
+          const set = wcListeners.get(ev) ?? new Set()
+          set.add(fn)
+          wcListeners.set(ev, set)
+        },
+        removeListener: (ev: string, fn: (...args: unknown[]) => void) => {
+          wcListeners.get(ev)?.delete(fn)
+        }
+      }
+    }
+
+    const presenter = new OverlayWindowPresenter(fakeWin as never)
+    for (const fn of wcListeners.get('did-finish-load') ?? []) fn()
+
+    const strokeSpy = vi.fn()
+    presenter.onStrokeStarted(strokeSpy)
+
+    presenter.setPointerDown(true)
+    presenter.hide()
+    sent.length = 0
+
+    presenter.show({ x: 0, y: 0, width: 1920, height: 1080 })
+    expect(setBoundsCalls).toBe(2)
+    expect(currentBounds).toEqual({ x: 0, y: 0, width: 1920, height: 1080 })
+    expect(sent.some((m) => m.channel === 'kestrel:screen-overlay-set-pointer-down')).toBe(false)
+    expect(showInactive).toHaveBeenCalledTimes(1)
+    if (process.platform === 'win32') {
+      expect(moveTop).toHaveBeenCalledTimes(1)
+      expect(invalidate).toHaveBeenCalledTimes(1)
+    }
+
+    for (const fn of winListeners.get('page-title-updated') ?? []) {
+      fn({ preventDefault: vi.fn() }, 'stroke:1')
+    }
+    expect(strokeSpy).toHaveBeenCalledTimes(1)
+
+    const capturePromise = presenter.captureGesture({
+      seq: 1,
+      badge: 1,
+      image: new Uint8Array([1, 2, 3]),
+      rect: { x: 0, y: 0, width: 100, height: 100 },
+      scale: 1,
+      afterCaptureAtMs: 0
+    })
+    const expectation = expect(capturePromise).rejects.toThrow(/timed out/i)
+    await vi.advanceTimersByTimeAsync(4_000)
+    await expectation
+
+    presenter.setPointerDown(true)
+    presenter.cancel()
+    sent.length = 0
+    presenter.show({ x: 0, y: 0, width: 1920, height: 1080 })
+    expect(sent.some((m) => m.channel === 'kestrel:screen-overlay-set-pointer-down')).toBe(false)
+
+    presenter.dispose()
+    vi.doUnmock('electron')
   })
 })
