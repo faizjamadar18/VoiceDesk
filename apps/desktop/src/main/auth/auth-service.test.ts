@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   AuthService,
-  syncUserToBackend,
   type AuthStore,
   type AuthTokens,
   type AuthUser
@@ -28,6 +27,20 @@ class MemoryAuthStore implements AuthStore {
 }
 
 describe('AuthService', () => {
+  it('rejects a token callback without a verifier instead of trusting its user claims', async () => {
+    const store = new MemoryAuthStore()
+    const service = new AuthService({ store })
+    const claims = Buffer.from(JSON.stringify({ sub: 'u1', email: 'user@example.com' })).toString('base64url')
+
+    const accepted = await service.handleDeepLink(
+      `voicedesk://auth/callback#access_token=header.${claims}.signature&refresh_token=ref123`
+    )
+
+    expect(accepted).toBe(false)
+    expect(service.getState().status).toBe('error')
+    expect(store.load()).toBeNull()
+  })
+
   it('initializes to unauthenticated state when store is empty', () => {
     const store = new MemoryAuthStore()
     const service = new AuthService({ store })
@@ -47,6 +60,19 @@ describe('AuthService', () => {
       tokens
     })
   })
+
+  it.each(['dev-access-token-faiz', 'dev-token-123'])(
+    'does not restore a saved demo session with token %s',
+    (accessToken) => {
+      const store = new MemoryAuthStore({
+        user: { id: 'usr-faiz', email: 'example@example.com' },
+        tokens: { accessToken }
+      })
+      const service = new AuthService({ store })
+
+      expect(service.getState()).toEqual({ status: 'unauthenticated' })
+    }
+  )
 
   it('transitions to authenticating when startLogin is called', () => {
     const store = new MemoryAuthStore()
@@ -164,68 +190,24 @@ describe('AuthService', () => {
     })
   })
 
-  it('dispatches userSyncCallback when authentication succeeds via setSession', async () => {
+  it('keeps rejected credentials out of the session store', async () => {
     const store = new MemoryAuthStore()
-    const userSyncCallback = vi.fn()
-    const service = new AuthService({ store, userSyncCallback })
+    const tokenVerifier = vi.fn().mockRejectedValue(new Error('Invalid session'))
+    const service = new AuthService({ store, tokenVerifier })
 
-    const user: AuthUser = { id: 'usr_sync_1', email: 'sync@example.com', name: 'Sync User' }
-    const tokens: AuthTokens = { accessToken: 'token-abc' }
-
-    await service.setSession(tokens, user)
-
-    expect(userSyncCallback).toHaveBeenCalledTimes(1)
-    expect(userSyncCallback).toHaveBeenCalledWith(user)
+    expect(await service.handleDeepLink('voicedesk://auth/callback#access_token=expired')).toBe(false)
+    expect(tokenVerifier).toHaveBeenCalledOnce()
+    expect(service.getState()).toEqual({ status: 'error', message: 'Invalid session' })
+    expect(store.load()).toBeNull()
   })
 
-  it('dispatches userSyncCallback when authentication succeeds via deep link', async () => {
+  it('rejects a callback containing only an unexchanged authorization code', async () => {
     const store = new MemoryAuthStore()
-    const userSyncCallback = vi.fn()
-    const dummyUser: AuthUser = {
-      id: 'usr_sync_2',
-      email: 'deep@example.com',
-      name: 'Deep User'
-    }
-    const tokenVerifier = vi.fn().mockResolvedValue(dummyUser)
-    const service = new AuthService({ store, tokenVerifier, userSyncCallback })
+    const service = new AuthService({ store })
 
-    const callbackUrl =
-      'voicedesk://auth/callback#access_token=xyz987&refresh_token=ref123&expires_in=3600'
-    const success = await service.handleDeepLink(callbackUrl)
-
-    expect(success).toBe(true)
-    expect(userSyncCallback).toHaveBeenCalledTimes(1)
-    expect(userSyncCallback).toHaveBeenCalledWith(dummyUser)
-  })
-
-  it('syncUserToBackend sends a POST request with the user payload and returns true on success', async () => {
-    const user: AuthUser = {
-      id: 'usr_backend_1',
-      email: 'backend@example.com',
-      name: 'Backend User',
-      avatarUrl: 'https://example.com/pic.png'
-    }
-
-    const mockFetch = vi.fn().mockResolvedValue({ ok: true })
-    vi.stubGlobal('fetch', mockFetch)
-
-    const result = await syncUserToBackend(user, 'http://test-server:3001')
-
-    expect(result).toBe(true)
-    expect(mockFetch).toHaveBeenCalledWith('http://test-server:3001/api/auth/sync', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        id: 'usr_backend_1',
-        email: 'backend@example.com',
-        name: 'Backend User',
-        avatarUrl: 'https://example.com/pic.png'
-      })
-    })
-
-    vi.unstubAllGlobals()
+    expect(await service.handleDeepLink('voicedesk://auth/callback?code=abc')).toBe(false)
+    expect(service.getState().status).toBe('error')
+    expect(store.load()).toBeNull()
   })
 })
 
