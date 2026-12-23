@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { kokoroModelPath } from './speech/kokoro-downloader'
 import { dirname, join } from 'node:path'
 import { splitSpeechChunks } from '../shared/speech-chunking'
 import { trimTrailingSilence, wavDurationMs } from './speech-audio'
@@ -42,7 +43,6 @@ export interface KokoroEngineOptions {
 
 export const DEFAULT_VOICE = 'af_heart'
 export const DEFAULT_SPEED = 1.0
-export const DEFAULT_KOKORO_MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX'
 
 export function sanitizeSpeechText(text: string): string {
   if (!text) return ''
@@ -99,16 +99,7 @@ function logChunkTelemetry(
 }
 
 export function resolveDefaultKokoroModelId(): string {
-  if (typeof process !== 'undefined') {
-    const resourcesPath = (process as unknown as { resourcesPath?: string }).resourcesPath
-    if (resourcesPath) {
-      const bundledPath = join(resourcesPath, 'models', 'kokoro')
-      if (existsSync(bundledPath)) {
-        return bundledPath
-      }
-    }
-  }
-  return DEFAULT_KOKORO_MODEL_ID
+  return kokoroModelPath()
 }
 
 export class KokoroSynthesizerEngine implements SpeechSynthesizerEngine {
@@ -142,6 +133,12 @@ export class KokoroSynthesizerEngine implements SpeechSynthesizerEngine {
       // ignore if not running in Node
     }
 
+    if (
+      this.modelId === resolveDefaultKokoroModelId() &&
+      !existsSync(join(this.modelId, 'onnx', 'model_quantized.onnx'))
+    ) {
+      throw new Error('Kokoro is still downloading or has not been set up yet.')
+    }
     const { KokoroTTS } = await import('kokoro-js')
     const tts = await KokoroTTS.from_pretrained(this.modelId, {
       dtype: this.dtype,
