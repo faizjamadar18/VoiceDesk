@@ -1095,7 +1095,6 @@ export const IPC = {
   authGetState: 'kestrel:auth-get-state',
   authSignOut: 'kestrel:auth-sign-out',
   authOpenOAuthUrl: 'kestrel:auth-open-oauth-url',
-  authSetSession: 'kestrel:auth-set-session',
   authStateChanged: 'kestrel:auth-state-changed',
   integrationsGetStatus: 'kestrel:integrations-get-status',
   integrationsSetKey: 'kestrel:integrations-set-key',
@@ -1147,6 +1146,8 @@ export const IPC = {
   parakeetDownloadProgress: 'kestrel:parakeet-download-progress',
   parakeetDownloadComplete: 'kestrel:parakeet-download-complete',
   parakeetDownloadError: 'kestrel:parakeet-download-error',
+  ensureKokoro: 'kestrel:ensure-kokoro',
+  cancelKokoro: 'kestrel:cancel-kokoro',
   speechLocalStartDownload: 'kestrel:speech-local-start-download',
   speechLocalCancelDownload: 'kestrel:speech-local-cancel-download',
   speechLocalDeleteModel: 'kestrel:speech-local-delete-model',
@@ -1193,7 +1194,10 @@ export const IPC = {
   notchCopyDraft: 'notch:copy-draft',
   notchDismissDraft: 'notch:dismiss-draft',
   notchCopyPrompt: 'notch:copy-prompt',
-  notchDismissPrompt: 'notch:dismiss-prompt'
+  notchDismissPrompt: 'notch:dismiss-prompt',
+  browseNotchFolder: 'kestrel:browse-notch-folder',
+  openNotchFolder: 'kestrel:open-notch-folder',
+  notchResultContextMenu: 'kestrel:notch-result-context-menu'
 } as const
 
 /** Dedicated channels for the transparent screen overlay renderer. */
@@ -1525,20 +1529,39 @@ export interface NotchCalendarCard {
   backgroundColor?: string
 }
 
+export type NotchFileKind = 'file' | 'folder'
+
 /**
- * A file row shown in the notch. Display-only: the absolute path never leaves
- * the main process; `id` is opaque to the renderer.
+ * A file or folder row shown in the notch. Display-only: the absolute path
+ * never leaves the main process; `id` is opaque to the renderer.
  */
 export interface NotchFileResult {
   id: number
   name: string
+  kind?: NotchFileKind
+  extension?: string | null
   sizeBytes: number | null
   modified: string
+  thumbnail?: string | null
+}
+
+export interface NotchFileResultsMeta {
+  folderName: string | null
+  folderId: number | null
+  totalCount: number
 }
 
 export interface NotchOpenResult {
   ok: boolean
   message?: string
+}
+
+export interface NotchBrowseFolderResult {
+  ok: boolean
+  message?: string
+  results?: NotchFileResult[]
+  resultsLabel?: string
+  resultsMeta?: NotchFileResultsMeta | null
 }
 
 /** The results card rectangle in window CSS pixels. */
@@ -1547,6 +1570,10 @@ export interface NotchInteractiveRegion {
   top: number
   width: number
   height: number
+  /** Optional extra window height needed for floating overlays outside the card contour (e.g. shot preview). */
+  windowHeight?: number
+  /** Optional additional clickable rects outside the card contour (e.g. a pinned shot preview card). */
+  extraRects?: Array<{ left: number; top: number; width: number; height: number }>
 }
 
 /** The active clickable contour rectangle for the sidebar in window CSS pixels. */
@@ -1622,10 +1649,12 @@ export interface NotchStatePayload {
   card?: NotchCard | null
   /** Live progress tags for this turn, oldest first. */
   steps?: NotchActivityStep[] | null
-  /** Present only when the turn produced file-search results. */
+  /** Present only when the turn produced file-search or folder-list results. */
   results?: NotchFileResult[] | null
-  /** Plain-text card header, e.g. "2025 Tax Returns · 10 items". */
+  /** Plain-text card header, e.g. "2025 Tax Returns — 10 items". */
   resultsLabel?: string | null
+  /** Metadata for folder browsing and count display; contains no raw paths. */
+  resultsMeta?: NotchFileResultsMeta | null
   /** Present only when a write is waiting on the user's choice. */
   decision?: NotchDecision | null
   /**
@@ -1654,6 +1683,7 @@ export interface NotchActivity {
   card?: NotchCard | null
   results?: NotchFileResult[] | null
   resultsLabel?: string | null
+  resultsMeta?: NotchFileResultsMeta | null
   decision?: NotchDecision | null
   selectedText?: string[] | null
   steps?: NotchActivityStep[] | null
@@ -1856,6 +1886,8 @@ export interface ActionResponse {
   requiresConfirmation?: boolean | null
   planId?: string | null
   results?: Array<Record<string, unknown>> | null
+  folder?: string | null
+  totalCount?: number | null
   canUndo?: boolean | null
   /** Display-only absolute path for a create/delete card. Never sent to a model. */
   target?: string | null
@@ -2423,6 +2455,9 @@ export interface KestrelApi {
   notifyNotchSpeech: (speaking: boolean) => void
   notifyNotchReady: () => void
   openNotchResult: (id: number) => Promise<NotchOpenResult>
+  browseNotchFolder?: (id: number) => Promise<NotchBrowseFolderResult>
+  openNotchFolder?: (folderId?: number | null) => Promise<NotchOpenResult>
+  showNotchResultContextMenu?: (id: number) => void
   dismissNotchResult: () => void
   cancelNotchActive: () => void
   decideNotch: (action: NotchDecisionAction, edits?: NotchDecisionEdits) => void
@@ -2438,7 +2473,6 @@ export interface KestrelApi {
   onAuthStateChanged: (callback: (state: AuthState) => void) => () => void
   signOut: () => Promise<void>
   openOAuthUrl: (url: string) => Promise<void>
-  setAuthSession: (tokens: AuthTokens, user: AuthUser) => Promise<void>
   getIntegrationsStatus: () => Promise<IntegrationsStatus>
   setIntegrationsKey: (key: string) => Promise<IntegrationsStatus>
   clearIntegrationsKey: () => Promise<IntegrationsStatus>
@@ -2524,6 +2558,8 @@ export interface KestrelApi {
   onParakeetDownloadError?: (
     callback: (payload: ParakeetDownloadErrorPayload) => void
   ) => () => void
+  ensureKokoro?: () => Promise<void>
+  cancelKokoro?: () => Promise<void>
   startLocalSpeechDownload?: (modelId: LocalSpeechModelId) => Promise<SpeechActionResult>
   cancelLocalSpeechDownload?: (modelId: LocalSpeechModelId) => Promise<SpeechActionResult>
   deleteLocalSpeechModel?: (modelId: LocalSpeechModelId) => Promise<SpeechActionResult>
