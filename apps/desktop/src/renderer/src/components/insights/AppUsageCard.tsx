@@ -1,77 +1,67 @@
+import { useState } from 'react'
 import type { JSX } from 'react'
 import { motion } from 'framer-motion'
 import { Card } from '../../features/profile/Card'
+import { resolveAppIcon } from '../../features/dictation/usePinAppSources'
 import voiceosAppIcon from '../../assets/voiceos-app-icon.png'
 import { displayAppName } from '../../../../shared/app-name'
 import type { InsightsData } from './types'
 
 export interface AppUsageCardProps {
   data: InsightsData
+  appIcons?: Record<string, string>
   isDarkMode?: boolean
 }
 
-function ExplorerIcon(): JSX.Element {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className="w-5 h-5 flex-shrink-0" aria-hidden="true">
-      <rect width="20" height="16" x="2" y="4" rx="2" fill="#FFA000" />
-      <path d="M2 8h20v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8z" fill="#FFCA28" />
-      <path d="M2 6a2 2 0 0 1 2-2h4l2 2h10a2 2 0 0 1 2 2v2H2V6z" fill="#FFA000" />
-    </svg>
-  )
+const OWN_APP_NAMES = new Set(['voicedesk', 'voiceos', 'voice os', 'kestrel'])
+
+function isOwnAppName(rawName: string): boolean {
+  const trimmed = rawName.trim().toLowerCase()
+  return trimmed === '' || OWN_APP_NAMES.has(trimmed)
 }
 
-function AntigravityIcon(): JSX.Element {
-  return (
-    <div className="w-5 h-5 rounded-[5px] bg-[#1E1E24] border border-white/10 flex items-center justify-center flex-shrink-0">
-      <svg viewBox="0 0 24 24" fill="none" stroke="#60A5FA" strokeWidth="2.2" className="w-3.5 h-3.5" aria-hidden="true">
-        <polyline points="16 18 22 12 16 6" />
-        <polyline points="8 6 2 12 8 18" />
-      </svg>
-    </div>
-  )
-}
+function AppIcon({
+  rawName,
+  displayName,
+  icon,
+  isDarkMode
+}: {
+  rawName: string
+  displayName: string
+  icon?: string
+  isDarkMode: boolean
+}): JSX.Element {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const candidateSrc = icon || (isOwnAppName(rawName) ? voiceosAppIcon : undefined)
 
-function EdgeIcon(): JSX.Element {
-  return (
-    <div className="w-5 h-5 rounded-[5px] bg-[#0078D7]/20 border border-[#0078D7]/30 flex items-center justify-center flex-shrink-0">
-      <svg viewBox="0 0 24 24" fill="none" stroke="#38BDF8" strokeWidth="2" className="w-3.5 h-3.5" aria-hidden="true">
-        <circle cx="12" cy="12" r="10" />
-        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-        <path d="M2 12h20" />
-      </svg>
-    </div>
-  )
-}
-
-function AppIcon({ name }: { name: string }): JSX.Element {
-  const lower = name.toLowerCase()
-  if (lower.includes('voicedesk') || lower.includes('voiceos')) {
+  if (candidateSrc && failedSrc !== candidateSrc) {
     return (
       <img
-        src={voiceosAppIcon}
+        src={candidateSrc}
         alt=""
-        className="w-5 h-5 rounded-[5px] flex-shrink-0 object-contain"
+        className="w-5 h-5 rounded-[5px] flex-shrink-0"
+        style={{ objectFit: 'contain' }}
+        onError={() => setFailedSrc(candidateSrc)}
       />
     )
   }
-  if (lower.includes('explorer')) {
-    return <ExplorerIcon />
-  }
-  if (lower.includes('antigravity')) {
-    return <AntigravityIcon />
-  }
-  if (lower.includes('edge')) {
-    return <EdgeIcon />
-  }
 
   return (
-    <div className="w-5 h-5 rounded-[5px] flex-shrink-0 flex items-center justify-center text-[10px] font-semibold bg-white/10 text-gray-300">
-      {name.charAt(0).toUpperCase()}
+    <div
+      className={`w-5 h-5 rounded-[5px] flex-shrink-0 flex items-center justify-center text-[10px] font-semibold ${
+        isDarkMode ? 'bg-white/10 text-gray-300' : 'bg-black/5 text-gray-500'
+      }`}
+    >
+      {displayName.charAt(0).toUpperCase()}
     </div>
   )
 }
 
-export function AppUsageCard({ data, isDarkMode = true }: AppUsageCardProps): JSX.Element {
+export function AppUsageCard({
+  data,
+  appIcons,
+  isDarkMode = true
+}: AppUsageCardProps): JSX.Element {
   const barColor = (index: number): string => {
     const alpha = Math.max(0.32, 1 - index * 0.16)
     return isDarkMode ? `rgba(10, 132, 255, ${alpha})` : `rgba(0, 122, 255, ${alpha})`
@@ -103,7 +93,12 @@ export function AppUsageCard({ data, isDarkMode = true }: AppUsageCardProps): JS
 
           return (
             <div key={app.appName} className="flex items-center gap-2.5">
-              <AppIcon name={appName} />
+              <AppIcon
+                rawName={app.appName}
+                displayName={appName}
+                icon={resolveAppIcon(appIcons, app.appName)}
+                isDarkMode={isDarkMode}
+              />
 
               <div className="flex-1 min-w-0 relative h-[22px]">
                 <div
