@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -12,7 +13,12 @@ import type {
   NotchStagedPrompt,
   PromptShotSummary
 } from '../../../shared/types'
-import { ShotTagImageGlyph, VoiceOsMarkdown } from './markdown'
+import {
+  ShotFadePreview,
+  ShotTagImageGlyph,
+  VoiceOsMarkdown,
+  useShotPreviewTrigger
+} from './markdown'
 
 const MIN_DRAFT_TEXTAREA_HEIGHT = 150
 const DRAFT_HEADER_AND_INSET_PX = 52
@@ -351,13 +357,35 @@ export function getStagedPromptShotLayout(
   }
 }
 
-/** Single screenshot thumbnail tile with blurred backdrop and corner badge. */
+/** Single screenshot thumbnail tile with blurred backdrop, corner badge, and hover/pin preview. */
 export function ShotTile({ shot }: { shot: PromptShotSummary }): ReactNode {
+  const tileRef = useRef<HTMLDivElement | null>(null)
+  const thumb = shot.thumb || null
+  const preview = useShotPreviewTrigger({ thumb, ref: tileRef })
+
   return (
     <div
+      ref={tileRef}
       className="agent-notch-prompt-shot"
-      role="img"
+      role={thumb ? 'button' : 'img'}
+      tabIndex={thumb ? 0 : undefined}
       aria-label={`Screenshot ${shot.badge}`}
+      aria-expanded={thumb ? preview.pinned : undefined}
+      onMouseEnter={preview.onMouseEnter}
+      onMouseLeave={preview.onMouseLeave}
+      onMouseDown={preview.onMouseDown}
+      onClick={preview.onClick}
+      onKeyDown={preview.onKeyDown}
+      style={{
+        cursor: thumb ? 'pointer' : undefined,
+        ...(preview.pinned
+          ? {
+              borderColor: 'rgba(255, 255, 255, 0.24)',
+              boxShadow:
+                'inset 0 1px 0 rgba(255, 255, 255, 0.17), 0 10px 28px rgba(0, 0, 0, 0.3), 0 0 24px rgba(103, 151, 255, 0.09)'
+            }
+          : undefined)
+      }}
     >
       <img
         className="agent-notch-prompt-shot-backdrop"
@@ -380,6 +408,14 @@ export function ShotTile({ shot }: { shot: PromptShotSummary }): ReactNode {
         <ShotTagImageGlyph />
         {shot.badge}
       </span>
+      {thumb ? (
+        <ShotFadePreview
+          thumb={thumb}
+          anchor={preview.anchor}
+          pinned={preview.pinned}
+          previewRef={preview.previewRef}
+        />
+      ) : null}
     </div>
   )
 }
@@ -483,6 +519,14 @@ export function StagedPromptCard({
     }
   }, [isEditing, exitEditMode])
 
+  const thumbsByBadge = useMemo(() => {
+    const map: Record<number, string> = {}
+    for (const shot of prompt.shots) {
+      if (shot.thumb) map[shot.badge] = shot.thumb
+    }
+    return map
+  }, [prompt.shots])
+
   const shotLayout = getStagedPromptShotLayout(
     prompt.shots.length,
     Math.min(112, Math.max(64, Math.floor(maxHeight * 0.38)))
@@ -544,7 +588,11 @@ export function StagedPromptCard({
             />
           ) : (
             <div className="agent-notch-prompt-markdown">
-              <VoiceOsMarkdown text={value} variant="prompt" />
+              <VoiceOsMarkdown
+                text={value}
+                variant="prompt"
+                thumbsByBadge={thumbsByBadge}
+              />
             </div>
           )}
         </div>
