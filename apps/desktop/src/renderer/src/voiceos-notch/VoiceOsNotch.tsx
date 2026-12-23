@@ -22,6 +22,7 @@
  */
 
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -30,7 +31,6 @@ import {
   type ReactNode
 } from "react";
 import {
-  AGENT_ERROR_GLOW_COLOR,
   EXPANDED_SURFACE_CONTENT_BOTTOM_INSET_PX,
   EXPANDED_SURFACE_CONTENT_INSET_PX,
   EXPANDED_SURFACE_CONTENT_TOP_INSET_PX,
@@ -68,6 +68,12 @@ import {
 } from "./sound";
 import { getAgentVoiceCustomIcon, getAgentVoiceOptionById } from "./voices";
 import { AgentActivityFooter } from "./AgentActivitySteps";
+import {
+  ShotPreviewBoundsContext,
+  ShotPreviewExtentContext,
+  ShotPreviewInteractiveRectContext,
+  type ShotPreviewInteractiveRect
+} from "./markdown";
 import type { NotchActivityStep } from "../../../shared/types";
 
 const useIsomorphicLayoutEffect =
@@ -118,6 +124,11 @@ export interface VoiceOsNotchProps {
   bandAccessory?: ReactNode;
   /** Reports the rendered surface size so the host can set its hit region. */
   onGeometryChange?: (geometry: { width: number; height: number }) => void;
+  /** Reports below-placed shot preview extent and pinned interactive rects without resizing the notch card. */
+  onShotPreviewChange?: (state: {
+    bottomPx: number | null;
+    interactiveRects: ShotPreviewInteractiveRect[];
+  }) => void;
   /** Live progress tags shown in thinking mode, oldest first. */
   activitySteps?: NotchActivityStep[];
   /** Whether the bottom composer footer is rendered (drives 8px vs 12px bottom inset). */
@@ -239,6 +250,7 @@ export function VoiceOsNotch({
   remainingSeconds = null,
   bandAccessory,
   onGeometryChange,
+  onShotPreviewChange,
   activitySteps = [],
   hasBottomComposer = false,
   children
@@ -354,7 +366,7 @@ export function VoiceOsNotch({
 
   const agentVoice = getAgentVoiceOptionById(voiceId);
   const customIcon = voiceId ? getAgentVoiceCustomIcon(voiceId) : undefined;
-  const glowColor = isError ? AGENT_ERROR_GLOW_COLOR : agentVoice.glowColor;
+  const glowColor = agentVoice.glowColor;
   /** VoiceOS pulses the orb while the agent is speaking (bundle ~253784). */
   const isSpeaking = isResponding || Boolean(speaking);
   const orbActive = isSpeaking;
@@ -388,6 +400,74 @@ export function VoiceOsNotch({
    * feedback loop), then add the column's own vertical padding back in.
    */
   const expandedBodyContentRef = useRef<HTMLDivElement | null>(null);
+  const onShotPreviewChangeRef = useRef(onShotPreviewChange);
+  onShotPreviewChangeRef.current = onShotPreviewChange;
+  const shotPreviewExtentsRef = useRef<Map<string, number>>(new Map());
+  const shotPreviewRectsRef = useRef<Map<string, ShotPreviewInteractiveRect>>(
+    new Map()
+  );
+  const lastShotPreviewSummaryRef = useRef<{
+    bottomPx: number | null;
+    interactiveRects: ShotPreviewInteractiveRect[];
+  }>({ bottomPx: null, interactiveRects: [] });
+
+  const emitShotPreviewChange = useCallback((): void => {
+    let bottomPx: number | null = null;
+    for (const value of shotPreviewExtentsRef.current.values()) {
+      if (bottomPx === null || value > bottomPx) bottomPx = value;
+    }
+    const interactiveRects = Array.from(shotPreviewRectsRef.current.values());
+    const prev = lastShotPreviewSummaryRef.current;
+    const sameRects =
+      prev.interactiveRects.length === interactiveRects.length &&
+      prev.interactiveRects.every(
+        (r, index) =>
+          r.left === interactiveRects[index].left &&
+          r.top === interactiveRects[index].top &&
+          r.width === interactiveRects[index].width &&
+          r.height === interactiveRects[index].height
+      );
+    if (prev.bottomPx === bottomPx && sameRects) return;
+    const next = { bottomPx, interactiveRects };
+    lastShotPreviewSummaryRef.current = next;
+    onShotPreviewChangeRef.current?.(next);
+  }, []);
+
+  const reportShotPreviewExtent = useCallback(
+    (id: string, bottomPx: number | null): void => {
+      if (bottomPx !== null && Number.isFinite(bottomPx) && bottomPx > 0) {
+        shotPreviewExtentsRef.current.set(id, Math.ceil(bottomPx));
+      } else {
+        shotPreviewExtentsRef.current.delete(id);
+      }
+      emitShotPreviewChange();
+    },
+    [emitShotPreviewChange]
+  );
+
+  const reportShotPreviewInteractiveRect = useCallback(
+    (id: string, rect: ShotPreviewInteractiveRect | null): void => {
+      if (rect && rect.width > 0 && rect.height > 0) {
+        shotPreviewRectsRef.current.set(id, rect);
+      } else {
+        shotPreviewRectsRef.current.delete(id);
+      }
+      emitShotPreviewChange();
+    },
+    [emitShotPreviewChange]
+  );
+
+  const getShotPreviewBounds = useCallback(() => {
+    const rect = expandedBodyContentRef.current?.getBoundingClientRect();
+    return rect
+      ? {
+          left: rect.left,
+          right: rect.right,
+          bottom: notchViewportMaxHeight - EXPANDED_SURFACE_CONTENT_INSET_PX
+        }
+      : null;
+  }, [notchViewportMaxHeight]);
+
   useIsomorphicLayoutEffect(() => {
     const node = expandedBodyContentRef.current;
     const measure = (): void => {
@@ -718,22 +798,19 @@ export function VoiceOsNotch({
                       borderRadius: "50%",
                       background: `radial-gradient(circle at center, ${rgbaWithAlpha(
                         glowColor,
-                        isError ? 0.55 : orbActive ? 0.28 : 0.2
+                        orbActive ? 0.28 : 0.2
                       )} 0%, ${rgbaWithAlpha(
                         glowColor,
-                        isError ? 0.32 : orbActive ? 0.16 : 0.11
+                        orbActive ? 0.16 : 0.11
                       )} 30%, ${rgbaWithAlpha(
                         glowColor,
-                        isError ? 0.13 : orbActive ? 0.07 : 0.04
+                        orbActive ? 0.07 : 0.04
                       )} 55%, transparent 78%)`,
                       filter: `blur(${orbActive ? 4 : 3}px)`,
-                      opacity:
-                        indicator === "orb" && (orbActive || isError) ? 1 : 0,
+                      opacity: indicator === "orb" && orbActive ? 1 : 0,
                       animation:
-                        indicator === "orb" && (orbActive || isError)
-                          ? orbActive
-                            ? "agent-notch-voice-avatar-pulse-speaking 2.6s ease-in-out infinite"
-                            : "agent-notch-voice-avatar-pulse 2.6s ease-in-out infinite"
+                        indicator === "orb" && orbActive
+                          ? "agent-notch-voice-avatar-pulse-speaking 2.6s ease-in-out infinite"
                           : "none",
                       transition: "opacity 180ms ease",
                       pointerEvents: "none"
@@ -831,7 +908,15 @@ export function VoiceOsNotch({
                 maxWidth: "100%"
               }}
             >
-              {children}
+              <ShotPreviewBoundsContext.Provider value={getShotPreviewBounds}>
+                <ShotPreviewExtentContext.Provider value={reportShotPreviewExtent}>
+                  <ShotPreviewInteractiveRectContext.Provider
+                    value={reportShotPreviewInteractiveRect}
+                  >
+                    {children}
+                  </ShotPreviewInteractiveRectContext.Provider>
+                </ShotPreviewExtentContext.Provider>
+              </ShotPreviewBoundsContext.Provider>
               {isThinking && activitySteps.length > 0 && (
                 <AgentActivityFooter steps={activitySteps} />
               )}
