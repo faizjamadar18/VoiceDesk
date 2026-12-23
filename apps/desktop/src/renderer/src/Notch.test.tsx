@@ -858,6 +858,10 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
         width: 176,
         height: 4
       })
+      const restingVoiceControl = findNode(container, (n) =>
+        hasClass(n, 'agent-notch-voice-control')
+      )
+      expect((getProps(restingVoiceControl!)?.style as Record<string, unknown>)?.opacity).toBe(0)
 
       // Hover entry within 2px bottom pad (x=360, y=5) widens & grows with hysteresis
       await act(async () => {
@@ -874,6 +878,10 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
         width: 192,
         height: 10
       })
+      const hoveredVoiceControl = findNode(container, (n) =>
+        hasClass(n, 'agent-notch-voice-control')
+      )
+      expect((getProps(hoveredVoiceControl!)?.style as Record<string, unknown>)?.opacity).toBe(0)
 
       // Stays hovered inside 8px exit hysteresis (y=12), then exits at y=15
       await act(async () => {
@@ -907,6 +915,10 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
       expect(
         findNode(container, (n) => (n.tagName || n.nodeName || '').toLowerCase() === 'textarea')
       ).not.toBeNull()
+      const expandedVoiceControl = findNode(container, (n) =>
+        hasClass(n, 'agent-notch-voice-control')
+      )
+      expect((getProps(expandedVoiceControl!)?.style as Record<string, unknown>)?.opacity).toBe(1)
 
       await act(async () => {
         callbacks.onCollapse?.()

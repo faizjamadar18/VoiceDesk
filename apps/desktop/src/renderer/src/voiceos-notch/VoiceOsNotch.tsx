@@ -377,8 +377,9 @@ export function VoiceOsNotch({
     : isThinking
       ? "loading"
       : "orb";
+  // Match VoiceOS: hover affordance grows the resting pill without revealing the orb.
   const showLeftOrb =
-    !effectiveCollapsedNotchHidden && (!isIdle || hovered || isExpanded);
+    !effectiveCollapsedNotchHidden && (!isIdle || isExpanded);
   const canToggleAgentVoice = Boolean(
     onToggleVoice && isExpanded && showLeftOrb && indicator === "orb"
   );
