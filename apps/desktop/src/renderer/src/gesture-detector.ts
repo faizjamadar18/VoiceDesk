@@ -64,7 +64,30 @@ export function detectGesture(
     angles[i] = Math.atan2(dy, dx)
   }
 
-  // Circle: closure scan from newest point backwards
+  // Circle: closure scan from newest point backwards over coalesced >= G_DECIMATE_PX
+  // anchors so tiny 1-2px mouse micro-jitter segments cannot trip G_SHARP_RAD.
+  const smoothIdx: number[] = [0]
+  for (let i = 1; i < n; i += 1) {
+    const prev = points[smoothIdx[smoothIdx.length - 1]]
+    if (Math.hypot(points[i].x - prev.x, points[i].y - prev.y) >= G_DECIMATE_PX) {
+      smoothIdx.push(i)
+    }
+  }
+  if (smoothIdx[smoothIdx.length - 1] !== n - 1) {
+    if (smoothIdx.length > 1) {
+      smoothIdx[smoothIdx.length - 1] = n - 1
+    } else {
+      smoothIdx.push(n - 1)
+    }
+  }
+
+  const smoothAngles = new Array<number>(smoothIdx.length).fill(Number.NaN)
+  for (let k = 1; k < smoothIdx.length; k += 1) {
+    const prev = points[smoothIdx[k - 1]]
+    const cur = points[smoothIdx[k]]
+    smoothAngles[k] = Math.atan2(cur.y - prev.y, cur.x - prev.x)
+  }
+
   const last = points[n - 1]
   let acc = 0
   let cMinX = last.x
@@ -73,17 +96,22 @@ export function detectGesture(
   let cMaxY = last.y
   let lapCapIdx = -1
 
-  for (let i = n - 2; i >= 0; i -= 1) {
-    const prevAngle = Number.isNaN(angles[i]) ? angles[i + 1] : angles[i]
-    const turnIn = normalizeAngleDelta(angles[i + 1] - prevAngle)
+  for (let k = smoothIdx.length - 2; k >= 0; k -= 1) {
+    const prevAngle = Number.isNaN(smoothAngles[k]) ? smoothAngles[k + 1] : smoothAngles[k]
+    const turnIn = normalizeAngleDelta(smoothAngles[k + 1] - prevAngle)
     if (Number.isFinite(turnIn) && Math.abs(turnIn) >= G_SHARP_RAD) break
     if (Number.isFinite(turnIn)) acc += turnIn
 
+    const i = smoothIdx[k]
+    const upper = smoothIdx[k + 1]
+    for (let j = upper - 1; j >= i; j -= 1) {
+      const p = points[j]
+      if (p.x < cMinX) cMinX = p.x
+      if (p.y < cMinY) cMinY = p.y
+      if (p.x > cMaxX) cMaxX = p.x
+      if (p.y > cMaxY) cMaxY = p.y
+    }
     const p = points[i]
-    if (p.x < cMinX) cMinX = p.x
-    if (p.y < cMinY) cMinY = p.y
-    if (p.x > cMaxX) cMaxX = p.x
-    if (p.y > cMaxY) cMaxY = p.y
 
     if (Math.abs(acc) < G_CLOSE_RAD) continue
     if (lapCapIdx < 0 && Math.abs(acc) >= G_LAP_CAP) lapCapIdx = i
