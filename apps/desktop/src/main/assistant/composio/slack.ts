@@ -771,6 +771,46 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
     return exact.length > 1 ? exact : [...channels]
   }
 
+  async function openDmForUser(
+    user: {
+      id: string
+      label: string
+      avatar?: string | null
+      handle?: string | null
+      email?: string | null
+    },
+    action: string
+  ): Promise<TargetResult> {
+    const opened = await invoke(SLUG.openDm, { users: user.id }, action)
+    if (!opened.ok) {
+      return {
+        ok: false,
+        outcome: slackFailure(opened.outcome, action)
+      }
+    }
+    const code = dataErrorCode(opened.data)
+    if (code !== null) return { ok: false, outcome: failure(code, action) }
+
+    const id = dmId(opened.data)
+    if (id === null) {
+      const message = `I couldn't open a direct message with ${user.label}.`
+      return {
+        ok: false,
+        outcome: { status: 'error', action, message, spokenResponse: message }
+      }
+    }
+    return {
+      ok: true,
+      target: {
+        id,
+        label: user.label,
+        avatar: user.avatar,
+        handle: user.handle,
+        email: user.email
+      }
+    }
+  }
+
   async function resolvePerson(
     raw: string,
     action: string
@@ -809,34 +849,16 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
       }
     }
 
-    const opened = await invoke(SLUG.openDm, { users: chosen.id }, action)
-    if (!opened.ok) {
-      return {
-        ok: false,
-        outcome: slackFailure(opened.outcome, action)
-      }
-    }
-    const code = dataErrorCode(opened.data)
-    if (code !== null) return { ok: false, outcome: failure(code, action) }
-
-    const id = dmId(opened.data)
-    if (id === null) {
-      const message = `I couldn't open a direct message with ${chosen.name}.`
-      return {
-        ok: false,
-        outcome: { status: 'error', action, message, spokenResponse: message }
-      }
-    }
-    return {
-      ok: true,
-      target: {
-        id,
+    return openDmForUser(
+      {
+        id: chosen.id,
         label: chosen.name,
         avatar: chosen.avatar,
         handle: chosen.handle,
         email: chosen.email
-      }
-    }
+      },
+      action
+    )
   }
 
   async function resolveTarget(
@@ -917,16 +939,29 @@ export function createSlackTools(options: SlackToolOptions): Tool[] {
     resolveOptions: ResolveOptions
   ): Promise<TargetResult> {
     const prepared = optionalString(args, 'channel')
-    if (prepared !== null && CHANNEL_ID.test(prepared.trim())) {
+    if (prepared !== null) {
       const id = prepared.trim()
-      const label = optionalString(args, 'target_label') ?? id
-      const handle = optionalString(args, 'target_handle')
-      const email = optionalString(args, 'target_email')
-      return { ok: true, target: { id, label, handle, email } }
+      if (CHANNEL_ID.test(id)) {
+        const label = optionalString(args, 'target_label') ?? id
+        const handle = optionalString(args, 'target_handle')
+        const email = optionalString(args, 'target_email')
+        return { ok: true, target: { id, label, handle, email } }
+      }
+      if (USER_ID.test(id)) {
+        const label = optionalString(args, 'target_label') ?? id
+        const handle = optionalString(args, 'target_handle')
+        const email = optionalString(args, 'target_email')
+        return openDmForUser({ id, label, handle, email }, action)
+      }
     }
     const recipient =
       optionalString(args, 'recipient') ?? optionalString(args, 'target') ?? ''
-    return resolveTarget(recipient, action, resolveOptions)
+    const targetType = optionalString(args, 'target_type')
+    const options: ResolveOptions =
+      targetType === 'dm'
+        ? { ...resolveOptions, personOnly: true }
+        : resolveOptions
+    return resolveTarget(recipient, action, options)
   }
 
   /** One send call, with Slack's own error codes turned into speech. */
@@ -1546,14 +1581,49 @@ function applySlackEdits(
     next['text'] = message
   }
 
+  const rawChannelId = stringOf(edits['channelId']) ?? stringOf(edits['channel'])
+  const channelId = rawChannelId !== null ? rawChannelId.trim() : null
   const target = stringOf(edits['target']) ?? stringOf(edits['recipient'])
-  if (target !== null) {
+  const rawTargetType = stringOf(edits['targetType']) ?? stringOf(edits['target_type'])
+  const explicitTargetType =
+    rawTargetType === 'dm' || rawTargetType === 'channel' ? rawTargetType : null
+
+  if (channelId !== null && (CHANNEL_ID.test(channelId) || USER_ID.test(channelId))) {
+    const previousChannel = stringOf(args['channel'])?.trim() ?? null
+    next['channel'] = channelId
+    delete next['recipient']
+    if (previousChannel !== channelId) {
+      delete next['thread_ts']
+      delete next['target_handle']
+      delete next['target_email']
+    }
+    if (target !== null) {
+      next['target_label'] = target
+    } else {
+      delete next['target_label']
+    }
+    if (explicitTargetType !== null) {
+      next['target_type'] = explicitTargetType
+    } else if (USER_ID.test(channelId) || channelId.startsWith('D')) {
+      next['target_type'] = 'dm'
+    } else {
+      next['target_type'] = 'channel'
+    }
+  } else if (target !== null) {
     next['recipient'] = target
     // A new target must be resolved again before sending.
     delete next['channel']
     delete next['target_label']
     delete next['target_handle']
     delete next['target_email']
+    delete next['thread_ts']
+    if (explicitTargetType !== null) {
+      next['target_type'] = explicitTargetType
+    } else {
+      delete next['target_type']
+    }
+  } else if (explicitTargetType !== null) {
+    next['target_type'] = explicitTargetType
   }
 
   const when = stringOf(edits['when'])
