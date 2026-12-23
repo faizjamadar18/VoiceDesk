@@ -39,7 +39,6 @@ body {
 
 /* Shared card chrome, matching `.agent-notch-prompt-content`. */
 .kestrel-weather-card,
-.kestrel-file-results,
 .kestrel-decision,
 .kestrel-email-list {
   width: 100%;
@@ -110,90 +109,14 @@ body {
   color: rgba(255, 255, 255, 0.7);
 }
 
-/* ---- File results ---- */
-.kestrel-file-results {
-  padding: 12px 12px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+/* ---- File results gallery scroll ---- */
+.voiceos-files-gallery-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-.kestrel-file-results-label {
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.5);
-}
-
-.kestrel-file-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.kestrel-file-row {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border: none;
-  border-radius: 10px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background 140ms ease;
-}
-
-.kestrel-file-row:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.kestrel-file-row:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.kestrel-file-badge {
-  flex-shrink: 0;
-  min-width: 34px;
-  padding: 3px 6px;
-  border-radius: 6px;
-  background: rgba(116, 154, 229, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: rgba(215, 229, 255, 0.95);
-  font-size: 10px;
-  font-weight: 600;
-  text-align: center;
-  letter-spacing: 0.03em;
-}
-
-.kestrel-file-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13.5px;
-  color: rgba(248, 250, 255, 0.92);
-}
-
-.kestrel-file-meta {
-  flex-shrink: 0;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.5);
-}
-
-.kestrel-file-error {
-  margin: 0;
-  font-size: 12px;
-  color: #ffd0cb;
+.voiceos-files-gallery-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 /* ---- Write decision ---- */
