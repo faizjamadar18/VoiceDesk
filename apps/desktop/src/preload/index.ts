@@ -26,6 +26,7 @@ import {
   type NativeActionsToggleResult,
   type NotchActivity,
   type NotchAudioPayload,
+  type NotchBrowseFolderResult,
   type NotchCancelPayload,
   type NotchOpenResult,
   type NotchPointerPayload,
@@ -54,8 +55,6 @@ import {
   type SystemPermissionSnapshot,
   type TimeLimitWarningPayload,
   type AuthState,
-  type AuthTokens,
-  type AuthUser,
   type DeleteAccountResult,
   type EffectiveTheme,
   type HistoryRecord,
@@ -150,6 +149,12 @@ const api: KestrelApi = {
   notifyNotchReady: () => ipcRenderer.send(IPC.notchReady),
   openNotchResult: (id) =>
     ipcRenderer.invoke(IPC.openNotchResult, id) as Promise<NotchOpenResult>,
+  browseNotchFolder: (id) =>
+    ipcRenderer.invoke(IPC.browseNotchFolder, id) as Promise<NotchBrowseFolderResult>,
+  openNotchFolder: (folderId) =>
+    ipcRenderer.invoke(IPC.openNotchFolder, folderId) as Promise<NotchOpenResult>,
+  showNotchResultContextMenu: (id) =>
+    ipcRenderer.send(IPC.notchResultContextMenu, id),
   dismissNotchResult: () => ipcRenderer.send(IPC.dismissNotchResult),
   cancelNotchActive: () => ipcRenderer.send(IPC.notchCancelActive),
   decideNotch: (action, edits) => ipcRenderer.send(IPC.notchDecide, { action, edits }),
@@ -173,8 +178,6 @@ const api: KestrelApi = {
   onAuthStateChanged: (callback) => subscribe<AuthState>(IPC.authStateChanged, callback),
   signOut: () => ipcRenderer.invoke(IPC.authSignOut) as Promise<void>,
   openOAuthUrl: (url) => ipcRenderer.invoke(IPC.authOpenOAuthUrl, url) as Promise<void>,
-  setAuthSession: (tokens: AuthTokens, user: AuthUser) =>
-    ipcRenderer.invoke(IPC.authSetSession, tokens, user) as Promise<void>,
   getIntegrationsStatus: () =>
     ipcRenderer.invoke(IPC.integrationsGetStatus) as Promise<IntegrationsStatus>,
   setIntegrationsKey: (key) =>
@@ -303,6 +306,8 @@ const api: KestrelApi = {
     subscribe<ParakeetDownloadCompletePayload>(IPC.parakeetDownloadComplete, callback),
   onParakeetDownloadError: (callback) =>
     subscribe<ParakeetDownloadErrorPayload>(IPC.parakeetDownloadError, callback),
+  ensureKokoro: () => ipcRenderer.invoke(IPC.ensureKokoro) as Promise<void>,
+  cancelKokoro: () => ipcRenderer.invoke(IPC.cancelKokoro) as Promise<void>,
   startLocalSpeechDownload: (modelId: LocalSpeechModelId) =>
     ipcRenderer.invoke(IPC.speechLocalStartDownload, modelId) as Promise<SpeechActionResult>,
   cancelLocalSpeechDownload: (modelId: LocalSpeechModelId) =>
