@@ -76,7 +76,10 @@ import {
   type PillStatePayload,
   type ScheduledItemSummary,
   type SchedulingActionResult,
-  type SidebarPointerPayload
+  type SidebarForceOpenPayload,
+  type SidebarPointerPayload,
+  type SpotlightEndedPayload,
+  type SpotlightStatePayload
 } from '../shared/types'
 
 function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
@@ -224,6 +227,19 @@ const api: KestrelApi = {
   onSidebarCollapse: (callback) => subscribeEvent(IPC.sidebarCollapse, callback),
   onSidebarPointer: (callback) =>
     subscribe<SidebarPointerPayload>(IPC.sidebarPointer, callback),
+  onSidebarForceOpen: (callback) =>
+    subscribe<SidebarForceOpenPayload>(IPC.sidebarForceOpen, callback),
+  notifySidebarExpandedChanged: (expanded) =>
+    ipcRenderer.send(IPC.sidebarExpandedChanged, expanded),
+  startHistorySpotlight: () =>
+    ipcRenderer.invoke(IPC.spotlightStartHistory) as Promise<boolean>,
+  spotlightOpenHistory: () => ipcRenderer.send(IPC.spotlightOpenHistory),
+  spotlightFinish: () => ipcRenderer.send(IPC.spotlightFinish),
+  spotlightDismiss: () => ipcRenderer.send(IPC.spotlightDismiss),
+  onSpotlightState: (callback) =>
+    subscribe<SpotlightStatePayload>(IPC.spotlightState, callback),
+  onSpotlightEnded: (callback) =>
+    subscribe<SpotlightEndedPayload>(IPC.spotlightEnded, callback),
   synthesizeSpeech: (text: string, options?: SpeechSynthesizeOptions) =>
     ipcRenderer.invoke(IPC.speechSynthesize, text, options) as Promise<Uint8Array | null>,
   startSpeechStream: (requestId, text, options?: SpeechSynthesizeOptions) =>
