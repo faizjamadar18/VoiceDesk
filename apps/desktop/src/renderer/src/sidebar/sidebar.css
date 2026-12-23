@@ -691,6 +691,38 @@ body,
   color: #91c3ff;
 }
 
+@keyframes agent-history-notch-attention-pulse {
+  0%, 100% {
+    opacity: 0.82;
+    filter: drop-shadow(0 0 3px rgba(221, 231, 244, 0.38))
+      drop-shadow(0 0 12px rgba(112, 143, 184, 0.20));
+    transform: scaleX(0.94);
+  }
+  50% {
+    opacity: 0.98;
+    filter: drop-shadow(0 0 4px rgba(232, 239, 249, 0.56))
+      drop-shadow(0 0 18px rgba(120, 153, 198, 0.30));
+    transform: scaleX(1);
+  }
+}
+.agent-history-notch-attention-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(3, 5, 9, 0.99) 0%,
+    rgba(10, 15, 23, 0.98) 62%,
+    rgba(41, 52, 68, 0.96) 86%,
+    rgba(188, 202, 221, 0.78) 100%
+  );
+  box-shadow: inset -1px 0 0 rgba(244, 248, 255, 0.30);
+  transform-origin: left center;
+  animation: agent-history-notch-attention-pulse 2200ms ease-in-out infinite;
+  will-change: opacity, filter, transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .agent-history-notch-silhouette,
   .agent-history-notch-sliver,
