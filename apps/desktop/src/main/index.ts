@@ -36,8 +36,6 @@ import {
   shortcutTokens,
   shouldToolRequireConfirmation,
   type AuthState,
-  type AuthTokens,
-  type AuthUser,
   type DeleteAccountResult,
   type EffectiveTheme,
   type IntegrationConnectResult,
@@ -47,6 +45,7 @@ import {
   type NativeActionToggles,
   type NotchActivity,
   type NotchAudioPayload,
+  type NotchBrowseFolderResult,
   type NotchOpenResult,
   type NotchSlackRecentMessage,
   type NotchSlackTargetItem,
@@ -56,6 +55,7 @@ import {
 } from '../shared/types'
 import { normalizeDictationSettings } from '../shared/dictation'
 import { deleteAccount } from './account/delete-account'
+import { KokoroDownloader } from './speech/kokoro-downloader'
 import { HttpActionClient } from './action-client'
 import { migrateUserData } from './app-data-migration'
 import { loadOrCreateUserId } from './assistant/composio/identity'
@@ -72,10 +72,13 @@ import type { McpClient, McpTool } from './assistant/mcp/types'
 import { ComposioKeyStore } from './assistant/composio/key'
 import { loadEnvFiles } from './assistant/env'
 import { AssistantServer, parseApiAddress } from './assistant/server'
-import { AssistantService, emptyIntegrationsStatus } from './assistant/service'
+import { FileOps } from './assistant/files'
+import { AssistantService, defaultFileRoots, emptyIntegrationsStatus } from './assistant/service'
 import { WindowsActionExecutor } from './assistant/actions'
 import { PromptInsertService } from './assistant/prompt-insert'
-import { AuthService, syncUserToBackend } from './auth/auth-service'
+import { AuthService } from './auth/auth-service'
+import { verifySupabaseUser } from './auth/supabase'
+import { supabaseConfig } from '../shared/supabase-config'
 import { FileAuthStore } from './auth/file-store'
 import { closeDatabase, getDatabase, initializeDatabase } from './db'
 import { importLegacyHistory } from './history/legacy-import'
@@ -205,7 +208,7 @@ import {
   type LoginItemContext
 } from './startup-tray'
 
-const APP_ID = 'com.kestrel.desktop'
+const APP_ID = 'app.voicedesk.desktop'
 const DEFAULT_API_URL = 'http://127.0.0.1:8765'
 const DEFAULT_FAKE_TRANSCRIPT = 'open notepad'
 
@@ -263,6 +266,7 @@ let composioIntegration: ComposioIntegration | null = null
 let composioKeyStore: ComposioKeyStore | null = null
 let assistantServer: AssistantServer | null = null
 let speechSynthesizer: SpeechSynthesizer | null = null
+let kokoroDownloader: KokoroDownloader
 let speechEngine: WorkerSpeechEngine | null = null
 let speechStreamBridge: SpeechStreamBridge | null = null
 let unregisterSpeechIpc: (() => void) | null = null
@@ -322,6 +326,8 @@ function plainRecord(value: unknown): Record<string, unknown> | undefined {
 /** Used when a stream request arrives before the synthesizer is ready. */
 async function* emptySpeechChunks(): AsyncIterable<SpeechChunk> {}
 
+const notchFileOps = new FileOps()
+
 /**
  * The controller's filesystem seam. Paths stay in this process; the renderer
  * only ever sees row ids.
@@ -331,6 +337,14 @@ const notchFileService = {
     if (!isAbsolute(path)) return false
     try {
       return statSync(path).isFile()
+    } catch {
+      return false
+    }
+  },
+  isDirectory(path: string): boolean {
+    if (!isAbsolute(path)) return false
+    try {
+      return statSync(path).isDirectory()
     } catch {
       return false
     }
@@ -350,6 +364,71 @@ const notchFileService = {
     } catch (error) {
       return { ok: false, message: shellErrorMessage(error) }
     }
+  },
+  async listFolder(path: string) {
+    return notchFileOps.listFolder(path, { roots: defaultFileRoots() })
+  },
+  async getThumbnail(path: string, _kind: 'file' | 'folder'): Promise<string | null> {
+    if (!isAbsolute(path)) return null
+    if (typeof nativeImage.createThumbnailFromPath === 'function') {
+      let timer: NodeJS.Timeout | undefined
+      try {
+        const thumb = await Promise.race([
+          nativeImage.createThumbnailFromPath(path, { width: 64, height: 64 }),
+          new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), 1500)
+          })
+        ])
+        if (thumb && !thumb.isEmpty()) {
+          return thumb.toDataURL()
+        }
+      } catch {
+        // Fall back to app.getFileIcon below.
+      } finally {
+        if (timer !== undefined) clearTimeout(timer)
+      }
+    }
+    try {
+      const icon = await app.getFileIcon(path, { size: 'small' })
+      return icon && !icon.isEmpty() ? icon.toDataURL() : null
+    } catch {
+      return null
+    }
+  },
+  copyPath(path: string): void {
+    clipboard.writeText(path)
+  },
+  showContextMenu(
+    path: string,
+    _kind: 'file' | 'folder',
+    onOpen: () => Promise<void>
+  ): void {
+    const revealLabel = process.platform === 'darwin' ? 'Show in Finder' : 'Show in Explorer'
+    const menu = Menu.buildFromTemplate([
+      {
+        label: 'Open',
+        click: () => {
+          void onOpen()
+        }
+      },
+      {
+        label: revealLabel,
+        click: () => {
+          void notchFileService.reveal(path)
+        }
+      },
+      { type: 'separator' },
+      {
+        label: 'Copy Path',
+        click: () => {
+          notchFileService.copyPath(path)
+        }
+      }
+    ])
+    const popupWindow =
+      BrowserWindow.getFocusedWindow() ??
+      (notchWindow && !notchWindow.isDestroyed() ? notchWindow : undefined)
+    menu.popup(popupWindow ? { window: popupWindow } : undefined)
   }
 }
 
@@ -1051,9 +1130,16 @@ async function ensureUnifiedKeyHook(): Promise<boolean> {
             }
             shortcutEngine?.handleKeyEvent(event)
           },
-          onMouseDown: () => {
+          onMouseDown: (event) => {
             if (shortcutCaptureEnabled) return
-            screenService?.setPointerDown(true)
+            const isLeftButton = event.button === undefined || event.button === 1
+            if (isLeftButton) {
+              screenService?.setPointerDown(true)
+            }
+            const drawCaptureActive = Boolean(
+              screenService?.isActive() || screenService?.hasDrawing()
+            )
+            if (drawCaptureActive) return
             const cursor = screen.getCursorScreenPoint()
             const insideNotch = notchPresenter?.isPointInside(cursor.x, cursor.y) ?? false
             const insideSidebar = sidebarWindow?.isPointInside(cursor.x, cursor.y) ?? false
@@ -1070,8 +1156,11 @@ async function ensureUnifiedKeyHook(): Promise<boolean> {
               }
             }
           },
-          onMouseUp: () => {
-            screenService?.setPointerDown(false)
+          onMouseUp: (event) => {
+            const isLeftButton = event.button === undefined || event.button === 1
+            if (isLeftButton) {
+              screenService?.setPointerDown(false)
+            }
           },
           onPasteChord: (capturedAtMs) => {
             if (shortcutCaptureEnabled || selectionCapture.isInjecting()) return
@@ -1755,7 +1844,14 @@ function resolveActiveAppContext(targetWindow: WindowInfo | null | undefined): {
   return { appName, appIcon }
 }
 
+async function ensureKokoro(): Promise<void> {
+  await kokoroDownloader.ensure()
+  speechSynthesizer?.warmup()
+}
+
 function registerIpc(): void {
+  ipcMain.handle(IPC.ensureKokoro, ensureKokoro)
+  ipcMain.handle(IPC.cancelKokoro, () => kokoroDownloader.cancel())
   const permissionService = createSystemPermissionService({
     platform: process.platform,
     getMediaAccessStatus: (kind) => systemPreferences.getMediaAccessStatus(kind),
@@ -1936,6 +2032,44 @@ function registerIpc(): void {
       ({ ok: false, message: 'That file is no longer available.' } satisfies NotchOpenResult)
     )
   })
+  ipcMain.handle(IPC.browseNotchFolder, (_event, id: unknown) => {
+    if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
+      return {
+        ok: false,
+        message: 'That folder is no longer available.'
+      } satisfies NotchBrowseFolderResult
+    }
+    return (
+      notchController?.browseFolder(id) ??
+      ({
+        ok: false,
+        message: 'That folder is no longer available.'
+      } satisfies NotchBrowseFolderResult)
+    )
+  })
+  ipcMain.handle(IPC.openNotchFolder, (_event, folderId: unknown) => {
+    if (
+      folderId !== undefined &&
+      folderId !== null &&
+      (typeof folderId !== 'number' || !Number.isInteger(folderId) || folderId <= 0)
+    ) {
+      return {
+        ok: false,
+        message: 'That folder is no longer available.'
+      } satisfies NotchOpenResult
+    }
+    return (
+      notchController?.openFolder(folderId as number | null | undefined) ??
+      ({
+        ok: false,
+        message: 'That folder is no longer available.'
+      } satisfies NotchOpenResult)
+    )
+  })
+  ipcMain.on(IPC.notchResultContextMenu, (_event, id: unknown) => {
+    if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) return
+    notchController?.showContextMenu(id)
+  })
   ipcMain.on(IPC.dismissNotchResult, () => {
     notchController?.dismissResults()
     attentionArbiter.setSignal('agentVoiceSpeaking', false)
@@ -2020,13 +2154,6 @@ function registerIpc(): void {
     if (typeof url === 'string') {
       authService?.startLogin()
       await shell.openExternal(url)
-    }
-  })
-  ipcMain.handle(IPC.authSetSession, async (_event, tokens: AuthTokens, user: AuthUser) => {
-    await authService?.setSession(tokens, user)
-    const claimed = historyStore?.adoptOrphanSessions(user.id) ?? 0
-    if (claimed > 0) {
-      broadcastHistoryAndInsights()
     }
   })
   ipcMain.handle(IPC.integrationsGetStatus, () =>
@@ -2147,6 +2274,7 @@ function registerIpc(): void {
     const result = await deleteAccount({
       userId,
       auth,
+      supabase: supabaseConfig,
       beforeLocalDelete: async () => {
         schedulingStore?.tombstoneUserScheduling(userId)
         await stopSchedulingForDataDeletion()
@@ -2541,8 +2669,7 @@ function createNotch(): void {
       }
     },
     windowAtPoint: (x, y) => windowAtPoint(x, y, process.pid),
-    cropDisplayImage,
-    canShieldCapture: () => true
+    cropDisplayImage
   })
 
   const nativePaste = ensureNativePasteService()
@@ -2722,7 +2849,7 @@ async function initialize(): Promise<void> {
   loadEnvFiles([
     join(app.getAppPath(), '.env.local'),
     join(app.getAppPath(), '.env')
-  ])
+  ], app.isPackaged)
 
   // Warm the native selection reader so an Agent capture is not delayed by a
   // process spawn (VoiceOS starts it alongside its accessibility services).
@@ -2857,11 +2984,9 @@ async function initialize(): Promise<void> {
   })
   authService = new AuthService({
     store: new FileAuthStore(authStorePath),
+    tokenVerifier: verifySupabaseUser,
     onStateChanged: (state: AuthState) => {
       accountScope.handleAuthStateChanged(state)
-    },
-    userSyncCallback: (user) => {
-      void syncUserToBackend(user)
     }
   })
 
@@ -2878,9 +3003,13 @@ async function initialize(): Promise<void> {
     console.error('[history] legacy import failed', error)
   }
 
+  // Resolve KESTREL_HOME after local environment settings have loaded, just like the worker.
+  kokoroDownloader = new KokoroDownloader()
   speechEngine = new WorkerSpeechEngine({ fallback: new KokoroSynthesizerEngine() })
   speechSynthesizer = new SpeechSynthesizer({ engine: speechEngine })
-  speechSynthesizer.warmup()
+  if (settings.onboardingCompleted) {
+    void ensureKokoro().catch((error) => console.warn('[kokoro] Could not prepare speech synthesis', error))
+  }
 
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     callback(permission === 'media')
@@ -2994,6 +3123,7 @@ if (!app.requestSingleInstanceLock() || !shouldStartDesktop(app.isPackaged, proc
   })
 
   app.on('before-quit', (event) => {
+    kokoroDownloader.cancel()
     isQuitting = true
     const pendingCleanup: Array<Promise<void>> = []
 
