@@ -19,6 +19,7 @@ import {
   finalizeExtractedDirectory,
   formatMB,
   resolveHuggingFaceSpeechUrl,
+  resolveSpeechModelSha256,
   resolveModelsRoot,
   verifyFileSha256,
   type ActiveDownloadState,
@@ -39,9 +40,10 @@ export const PARAKEET_MODEL_ID = 'parakeet-tdt-0.6b-v2' as const
 export const PARAKEET_ONNX_FOLDER = 'parakeet-tdt-0.6b-v2-int8'
 export const PARAKEET_ONNX_ARCHIVE_FILE = 'parakeet-tdt-0.6b-v2-int8.tar.gz'
 export const PARAKEET_ONNX_URL = ''
-export const PARAKEET_ONNX_SIZE = 473_166_028
+export const PARAKEET_ONNX_SIZE = 473_187_124
+const PARAKEET_EXTRACTED_BYTES = 661_331_545
 export const PARAKEET_ONNX_SIZE_MB = Math.round(PARAKEET_ONNX_SIZE / 1024 / 1024)
-export const PARAKEET_ONNX_SHA256 = ''
+export const PARAKEET_ONNX_SHA256 = 'f0d4d8f0cae72f78010e4f2c71e2b1f0efb934104833db11a13b9bac41dcd1c7'
 
 export interface ParakeetDownloadConfig {
   url: string
@@ -57,9 +59,9 @@ export function resolveParakeetDownloadConfig(
     directEnvVar: 'KESTREL_PARAKEET_MODEL_URL',
     fallbackUrl: PARAKEET_ONNX_URL
   })
-  const expectedSha256 = (
-    env.KESTREL_PARAKEET_MODEL_SHA256?.trim() || PARAKEET_ONNX_SHA256
-  ).toLowerCase()
+  const expectedSha256 = resolveSpeechModelSha256(
+    url, PARAKEET_ONNX_ARCHIVE_FILE, PARAKEET_ONNX_SHA256, env.KESTREL_PARAKEET_MODEL_SHA256
+  )
   const rawSize = env.KESTREL_PARAKEET_MODEL_SIZE?.trim()
   const parsedSize = rawSize ? Number(rawSize) : Number.NaN
   const expectedSize =
@@ -236,6 +238,7 @@ export class ParakeetDownloader {
           url: this.url,
           partPath,
           expectedSize: this.expectedSize,
+          extractionBytes: this.expectedSha256 === PARAKEET_ONNX_SHA256 ? PARAKEET_EXTRACTED_BYTES : 0,
           label: 'Parakeet ONNX model',
           authToken: this.authToken,
           maxRedirects: this.maxRedirects,
