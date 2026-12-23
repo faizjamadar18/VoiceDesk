@@ -70,11 +70,30 @@ let tagDone = false
 let prevBox: BoundingBox | null = null
 let animationFrameId: number | null = null
 let pointerDown = false
+let strokeNotified = false
+let strokeNotifySeq = 0
 let gestureSeq = 0
 let lastPathTime = 0
 let rejectWrap: HTMLDivElement | null = null
 let rejectFadeTimer: number | null = null
 let rejectRemoveTimer: number | null = null
+
+function notifyStrokeStartedOnce(): void {
+  if (strokeNotified) return
+  strokeNotified = true
+  const seq = ++strokeNotifySeq
+  const emit = (): void => {
+    if (!strokeNotified || seq !== strokeNotifySeq) return
+    document.title = `stroke:${seq}`
+  }
+  if (typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(emit)
+    })
+  } else {
+    emit()
+  }
+}
 
 function pathNow(sampleTime?: number): number {
   const candidate = sampleTime ?? performance.timeOrigin + performance.now()
@@ -83,15 +102,18 @@ function pathNow(sampleTime?: number): number {
 }
 
 function applySize(width: number, height: number): void {
-  const pixelRatio = window.devicePixelRatio || 1
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
   frameWidth = Math.max(1, Math.round(width))
   frameHeight = Math.max(1, Math.round(height))
-  canvas.width = Math.max(1, Math.round(frameWidth * pixelRatio))
-  canvas.height = Math.max(1, Math.round(frameHeight * pixelRatio))
+  const targetWidth = Math.max(1, Math.round(frameWidth * pixelRatio))
+  const targetHeight = Math.max(1, Math.round(frameHeight * pixelRatio))
+  if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+    canvas.width = targetWidth
+    canvas.height = targetHeight
+  }
   canvas.style.width = `${frameWidth}px`
   canvas.style.height = `${frameHeight}px`
   context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
-  context.clearRect(0, 0, frameWidth, frameHeight)
   gestureRecognizer.setMaxDiag(Math.hypot(frameWidth, frameHeight))
 }
 
@@ -169,33 +191,39 @@ function paintPointingTrail(): void {
   }
 
   if (trailPoints.length >= 2) {
+    const n = trailPoints.length
     const tail = trailPoints[0]
-    const head = trailPoints[trailPoints.length - 1]
+    const head = trailPoints[n - 1]
+    const dx = head.x - tail.x
+    const dy = head.y - tail.y
 
     context.save()
+    context.globalCompositeOperation = 'source-over'
     context.lineCap = 'round'
     context.lineJoin = 'round'
 
+    let grad: string | CanvasGradient
+    if (dx === 0 && dy === 0) {
+      const headAlpha = Math.max(0, 1 - (now - head.t) / TRAIL_LIFE_MS)
+      grad = `hsla(${HUE},100%,60%,${headAlpha})`
+    } else {
+      const linear = context.createLinearGradient(tail.x, tail.y, head.x, head.y)
+      for (let i = 0; i < n; i += 1) {
+        const p = trailPoints[i]
+        const k = Math.max(0, 1 - (now - p.t) / TRAIL_LIFE_MS)
+        linear.addColorStop(i / (n - 1), `hsla(${HUE},100%,60%,${k})`)
+      }
+      grad = linear
+    }
+
     context.beginPath()
     context.moveTo(trailPoints[0].x, trailPoints[0].y)
-    for (let i = 1; i < trailPoints.length - 1; i += 1) {
+    for (let i = 1; i < n - 1; i += 1) {
       const midX = (trailPoints[i].x + trailPoints[i + 1].x) / 2
       const midY = (trailPoints[i].y + trailPoints[i + 1].y) / 2
       context.quadraticCurveTo(trailPoints[i].x, trailPoints[i].y, midX, midY)
     }
     context.lineTo(head.x, head.y)
-
-    const dx = head.x - tail.x
-    const dy = head.y - tail.y
-    let grad: string | CanvasGradient
-    if (dx === 0 && dy === 0) {
-      grad = `hsl(${HUE}, 100%, 65%)`
-    } else {
-      const linear = context.createLinearGradient(tail.x, tail.y, head.x, head.y)
-      linear.addColorStop(0, `hsla(${HUE}, 100%, 65%, 0)`)
-      linear.addColorStop(1, `hsla(${HUE}, 100%, 65%, 1)`)
-      grad = linear
-    }
 
     context.strokeStyle = grad
 
@@ -718,7 +746,10 @@ function handleStart(payload: ScreenOverlayStart): void {
   strokes = []
   currentStroke = null
   trailPoints = []
+  pointerDown = false
+  strokeNotified = false
   gestureStrokes.clear()
+  gestureRecognizer.setPointerDown(false)
   gestureRecognizer.reset()
   gestureSeq = 0
   tagTravel = 0
@@ -726,6 +757,7 @@ function handleStart(payload: ScreenOverlayStart): void {
   prevBox = null
 
   applySize(payload.width, payload.height)
+  context.clearRect(0, 0, frameWidth, frameHeight)
   gestureRecognizer.setGestures(Boolean(payload.gestures))
 
   if (tagElement) {
@@ -767,11 +799,12 @@ function handlePoint(point: ScreenOverlayPoint): void {
   const t = pathNow()
   if (!currentStroke) {
     hideTagImmediately()
+    notifyStrokeStartedOnce()
     currentStroke = [{ x: next.x, y: next.y, t }]
     strokes.push(currentStroke)
   } else {
     const last = currentStroke[currentStroke.length - 1]
-    if (Math.abs(next.x - last.x) < 1 && Math.abs(next.y - last.y) < 1) {
+    if (next.x === last.x && next.y === last.y) {
       return
     }
     currentStroke.push({ x: next.x, y: next.y, t })
@@ -790,7 +823,9 @@ function handlePoint(point: ScreenOverlayPoint): void {
       closed: detected.kind === 'circle',
       capturedAtMs
     })
-    gestureStrokes.delete(seq - 8)
+    for (const key of gestureStrokes.keys()) {
+      if (key <= seq - 8) gestureStrokes.delete(key)
+    }
     window.kestrelOverlay.sendGestureDetected({
       seq,
       kind: detected.kind,
@@ -832,7 +867,10 @@ function handleCancel(): void {
   strokes = []
   currentStroke = null
   trailPoints = []
+  pointerDown = false
+  strokeNotified = false
   gestureStrokes.clear()
+  gestureRecognizer.setPointerDown(false)
   gestureRecognizer.reset()
   prevBox = null
   context.clearRect(0, 0, frameWidth, frameHeight)
@@ -892,17 +930,17 @@ async function handleCompose(payload: ScreenOverlayCompose): Promise<void> {
 async function handleCaptureGesture(
   payload: ScreenOverlayGestureCaptureRequest
 ): Promise<void> {
-  const stroke = gestureStrokes.get(payload.seq) ?? null
-  gestureStrokes.delete(payload.seq)
-  if (!stroke) {
-    window.kestrelOverlay.sendGestureCaptureError(
-      payload.seq,
-      'Gesture stroke was not found.'
-    )
-    return
-  }
-
   try {
+    const stroke = gestureStrokes.get(payload.seq) ?? null
+    gestureStrokes.delete(payload.seq)
+    if (!stroke) {
+      window.kestrelOverlay.sendGestureCaptureError(
+        payload.seq,
+        'Gesture stroke was not found.'
+      )
+      return
+    }
+
     let paths = cursorPathsForCapture(payload.afterCaptureAtMs || 0, stroke.capturedAtMs)
     if (paths.length === 0 && stroke.pts.length >= 2) {
       paths = [stroke.pts]
