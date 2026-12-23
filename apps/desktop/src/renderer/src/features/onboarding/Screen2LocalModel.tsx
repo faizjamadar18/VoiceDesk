@@ -15,6 +15,7 @@ import {
   GlobeIcon
 } from '../../components/dashboard-icons'
 import nvidiaLogo from '../../assets/model-logos/nvidia.svg'
+import { LocalSetup } from './local-setup'
 import { LiquidGlassButton } from './LiquidGlassButton'
 import { OnboardingLayout } from './OnboardingLayout'
 
@@ -72,6 +73,7 @@ export function Screen2LocalModel({
   const [status, setStatus] = useState<SpeechProviderStatus | null>(null)
   const [isDownloading, setIsDownloading] = useState(false)
   const [progress, setProgress] = useState(0)
+  const [setup] = useState(() => new LocalSetup())
   const [downloadError, setDownloadError] = useState<string | null>(null)
   const advanceTimerRef = useRef<number | null>(null)
   const hasAdvancedRef = useRef(false)
@@ -95,7 +97,42 @@ export function Screen2LocalModel({
     }, 450)
   }, [])
 
+  const startSetup = useCallback(() => {
+    if (setup.active || hasAdvancedRef.current) return
+    void setup.start(
+      () => {
+        const pending = window.kestrel?.ensureKokoro?.()
+        if (!pending) throw new Error('Voice setup is unavailable.')
+        return pending
+      },
+      () => {
+        setProgress(100)
+        advanceToNext()
+      },
+      (error) => {
+        setIsDownloading(false)
+        const message = error instanceof Error ? error.message : 'Could not prepare Kokoro voices.'
+        setDownloadError(`${message} Please try again.`)
+        void window.kestrel?.cancelLocalSpeechDownload?.(selectedSpeechModelId).catch((reason) => {
+          console.warn('Failed to cancel speech model download:', reason)
+        })
+      }
+    )
+  }, [advanceToNext, selectedSpeechModelId, setup])
+
+  const stopSetup = useCallback(() => {
+    setup.cancel()
+    void window.kestrel?.cancelKokoro?.().catch((error) => {
+      console.warn('Failed to cancel voice setup:', error)
+    })
+  }, [setup])
+
+  useEffect(() => () => {
+    if (setup.active) stopSetup()
+  }, [setup, stopSetup])
+
   const cancelDownload = useCallback(async (): Promise<void> => {
+    stopSetup()
     if (advanceTimerRef.current !== null) {
       window.clearTimeout(advanceTimerRef.current)
       advanceTimerRef.current = null
@@ -120,7 +157,7 @@ export function Screen2LocalModel({
     } catch (error) {
       console.warn('Failed to cancel speech model download:', error)
     }
-  }, [selectedSpeechModelId])
+  }, [selectedSpeechModelId, stopSetup])
 
   useEffect(() => {
     if (!backHandlerRef) return undefined
@@ -147,6 +184,7 @@ export function Screen2LocalModel({
         if (current?.downloading) {
           setIsDownloading(true)
           setProgress(Math.max(1, Math.round(current.progress)))
+          startSetup()
         } else if (current?.downloaded) {
           setProgress(100)
         }
@@ -158,7 +196,7 @@ export function Screen2LocalModel({
     return () => {
       cancelled = true
     }
-  }, [selectedSpeechModelId])
+  }, [selectedSpeechModelId, startSetup])
 
   useEffect(() => {
     const api = window.kestrel
@@ -168,21 +206,21 @@ export function Screen2LocalModel({
       modelId === selectedSpeechModelId
 
     const handleProgress = (payload: LocalSpeechDownloadProgressPayload): void => {
-      if (!matches(payload.modelId)) return
+      if (!setup.active || !matches(payload.modelId)) return
       setIsDownloading(true)
       setProgress(Math.max(1, Math.round(payload.progress)))
     }
 
     const handleComplete = (payload: LocalSpeechDownloadCompletePayload): void => {
-      if (!matches(payload.modelId)) return
+      if (!setup.active || !matches(payload.modelId)) return
       setStatus(payload.status)
       setProgress(100)
-      setIsDownloading(true)
-      advanceToNext()
+      setup.speechReady()
     }
 
     const handleError = (payload: LocalSpeechDownloadErrorPayload): void => {
-      if (!matches(payload.modelId)) return
+      if (!setup.active || !matches(payload.modelId)) return
+      stopSetup()
       setStatus(payload.status)
       setIsDownloading(false)
       setProgress(0)
@@ -209,7 +247,7 @@ export function Screen2LocalModel({
         unsubscribe?.()
       }
     }
-  }, [advanceToNext, selectedSpeechModelId])
+  }, [selectedSpeechModelId, setup, stopSetup])
 
   useEffect(() => {
     return () => {
@@ -228,21 +266,14 @@ export function Screen2LocalModel({
   const handleDownload = async (): Promise<void> => {
     if (isDownloading) return
 
-    if (isInstalled) {
-      try {
-        await window.kestrel?.selectSpeechModel?.(selectedSpeechModelId)
-      } catch (error) {
-        console.warn('Failed to select installed speech model:', error)
-      }
-      onNext()
-      return
-    }
-
     setDownloadError(null)
     setProgress(1)
     setIsDownloading(true)
     hasAdvancedRef.current = false
 
+    startSetup()
+    const attempt = setup.attempt
+    if (!attempt) return
     try {
       const api = window.kestrel
       let result: SpeechActionResult | undefined
@@ -258,6 +289,7 @@ export function Screen2LocalModel({
         throw new Error('Model downloading is unavailable in this build.')
       }
 
+      if (setup.attempt !== attempt) return
       if (!result) {
         throw new Error('Model download did not start.')
       }
@@ -269,13 +301,16 @@ export function Screen2LocalModel({
       const nextStatus = statusForModel(result.status, selectedSpeechModelId)
       if (nextStatus?.downloaded) {
         setProgress(100)
-        advanceToNext()
+        setup.speechReady()
       } else if (!nextStatus?.downloading) {
+        stopSetup()
         setProgress(0)
         setIsDownloading(false)
         setDownloadError(nextStatus?.error || 'Model download did not start.')
       }
     } catch (error) {
+      if (setup.attempt !== attempt) return
+      stopSetup()
       setProgress(0)
       setIsDownloading(false)
       setDownloadError(
@@ -300,7 +335,8 @@ export function Screen2LocalModel({
               style={{ marginBottom: 16 }}
               className="max-w-[380px] text-[15px] font-normal leading-[1.6] text-black/60"
             >
-              This model runs entirely on your device. Nothing is sent to a server.
+              Speech recognition and voices run on your device. Setup downloads the shared
+              Kokoro voice model once (92 MB).
             </p>
 
             {isDownloading ? (
@@ -318,7 +354,9 @@ export function Screen2LocalModel({
                     style={{ width: `${progress}%` }}
                   />
                 </div>
-                <p className="text-[13px] text-black/30">Downloading {progress}%</p>
+                <p className="text-[13px] text-black/30">
+                  {progress >= 100 ? 'Preparing voices…' : `Downloading speech recognition ${progress}%`}
+                </p>
               </div>
             ) : (
               <>
