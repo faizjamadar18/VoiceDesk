@@ -729,7 +729,9 @@ function buildPromptSections(
     parts.push('When asked to create a prompt on a given topic, stage it with create_prompt. A topic is sufficient for a general prompt; leave optional details for later edits.')
   }
   if (includes('local_files')) {
-    parts.push('To create a folder or directory use create_folder. To create an empty document or file use create_file. Keep the requested name and location.')
+    parts.push(
+      'To list or show the contents of a folder use list_folder. To find files or folders by name use search_files. To create a folder or directory use create_folder. To create an empty document or file use create_file. Keep the requested name and location.'
+    )
   }
   if (includes('information')) {
     parts.push('Choose by what the user wants to know. Weather now or today: call get_weather with the location. Only call current_time for a clock reading or current_date for a calendar date.')
