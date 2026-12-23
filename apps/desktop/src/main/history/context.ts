@@ -50,6 +50,14 @@ export function formatAge(createdAt: string, now: Date): string {
   })
 }
 
+/** Matches confirmation prompts that belong with a card, not plain chat text. */
+const APPROVAL_PROMPT_PATTERN = /(?:^|[.?]\s*)approval\s+needed[.!]?$/i
+
+/** True when a reply ends with an "Approval needed." confirmation prompt. */
+export function isApprovalPromptText(text: string): boolean {
+  return APPROVAL_PROMPT_PATTERN.test(text.trim())
+}
+
 /** The newest `limit` usable saved turns, oldest first, as replayable chat turns. */
 export function buildRecentContext(
   records: HistoryRecord[],
@@ -61,7 +69,12 @@ export function buildRecentContext(
   }
 
   const chronological = [...records]
-    .filter((record) => record.prompt.trim() && record.reply.trim())
+    .filter(
+      (record) =>
+        record.prompt.trim() &&
+        record.reply.trim() &&
+        !isApprovalPromptText(record.reply)
+    )
     .sort((a, b) =>
       a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0
     )

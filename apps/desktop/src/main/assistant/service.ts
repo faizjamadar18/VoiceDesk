@@ -33,6 +33,7 @@ import {
   type ScreenAnswerResponse,
   type ScreenAskInput
 } from '../../shared/types'
+import type { SpellingEntry } from '../../shared/dictation'
 import { buildRecentContext } from '../history/context'
 import type { SqliteHistoryStore } from '../history/sqlite-store'
 import { WindowsActionExecutor } from './actions'
@@ -197,6 +198,8 @@ export interface AssistantServiceOptions {
   providerFetch?: FetchLike
   /** Dynamic Agent Mode user identity & preferences markdown resolver. */
   getMemoryContext?: () => AgentMemoryContext | null
+  /** Dynamic custom dictionary spelling entries for Agent Mode planning. */
+  getDictionary?: () => readonly SpellingEntry[]
   /** Fire-and-forget callback invoked after an Agent Mode turn completes cleanly. */
   onAgentTurnCompleted?: (turn: AgentTurnCompletedEvent) => void | Promise<void>
   /** Optional runtime policy override determining whether a tool needs confirmation. */
@@ -636,6 +639,7 @@ export class AssistantService {
         : undefined
     const activeNotificationContext = this.currentActiveNotificationContext()
     const activeApp = this.options.getActiveAppContext?.()?.appName ?? null
+    const dictionary = this.currentDictionary()
     // Account changes can refresh Composio outside the service. Use the current snapshot.
     this.applyIntegrationTools()
     const integrationSession = this.integrations?.status().sessionId
@@ -652,6 +656,7 @@ export class AssistantService {
       ...(activeNotificationContext ? { activeNotificationContext } : {}),
       ...(images ? { images } : {}),
       ...(activeApp ? { activeApp } : {}),
+      ...(dictionary.length > 0 ? { dictionary } : {}),
       onStage: (stage) => this.emitStage(stage)
     })
 
@@ -1425,6 +1430,19 @@ export class AssistantService {
     if (!this.scheduling?.getVisibleNotification) return null
     const nowMs = (this.scheduling.now ?? (() => this.clock().getTime()))()
     return getActiveNotificationContext(this.scheduling.getVisibleNotification, nowMs)
+  }
+
+  private currentDictionary(): Array<{ text: string; description?: string }> {
+    const entries = this.options.getDictionary?.() ?? []
+    const filtered: Array<{ text: string; description?: string }> = []
+    for (const entry of entries) {
+      const text = typeof entry?.text === 'string' ? entry.text.trim() : ''
+      if (!text) continue
+      const description =
+        typeof entry.description === 'string' ? entry.description.trim() : ''
+      filtered.push(description ? { text, description } : { text })
+    }
+    return filtered
   }
 
   /** Push a progress stage to the host UI; a host callback never breaks a turn. */

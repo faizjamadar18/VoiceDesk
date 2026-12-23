@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs'
 import { mkdir, rename, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import {
@@ -93,6 +94,18 @@ export class KokoroDownloader {
     if (this.active) cancelActiveDownload(this.active.state)
   }
 
+  /** Lightweight existence/size check without hashing or network access. */
+  hasModel(): boolean {
+    return this.files.every((file) => {
+      try {
+        const info = statSync(join(this.root, file.path))
+        return info.isFile() && info.size === file.size
+      } catch {
+        return false
+      }
+    })
+  }
+
   private async install(state: DownloadState): Promise<string> {
     for (const file of this.files) {
       checkCancelled(state)
@@ -133,4 +146,31 @@ export class KokoroDownloader {
     checkCancelled(state)
     return this.root
   }
+}
+
+export interface KokoroStartupDeps {
+  onboardingCompleted: boolean
+  hasModel: () => boolean
+  ensureKokoro: () => Promise<void> | void
+  warmup: () => void
+  onError?: (error: unknown) => void
+}
+
+/**
+ * Match VoiceOS startup prewarm: always warm up Kokoro if already on disk,
+ * only download/ensure automatically when onboarding is completed.
+ */
+export function prepareKokoroOnStartup(deps: KokoroStartupDeps): 'ensure' | 'warmup' | 'skip' {
+  if (deps.onboardingCompleted) {
+    const result = deps.ensureKokoro()
+    if (result && typeof (result as Promise<void>).catch === 'function') {
+      void (result as Promise<void>).catch((error) => deps.onError?.(error))
+    }
+    return 'ensure'
+  }
+  if (deps.hasModel()) {
+    deps.warmup()
+    return 'warmup'
+  }
+  return 'skip'
 }

@@ -27,7 +27,11 @@ import {
 } from './assistant/prompt-insert'
 import { transcriptMentionsPrompt } from './assistant/registry'
 import type { PasteService } from './dictation/paste'
-import type { DictationCoordinator, NotchAudioCaptureProvider } from './dictation/coordinator'
+import {
+  shortcutsFor,
+  type DictationCoordinator,
+  type NotchAudioCaptureProvider
+} from './dictation/coordinator'
 import type { TranscriptPolisher } from './dictation/llm-polish'
 import { polishTranscript } from './dictation/polish'
 import { DEFAULT_POLISH_STYLE, type DictationSettings } from '../shared/dictation'
@@ -1451,18 +1455,18 @@ export class NotchController {
   }
 
   /**
-   * Polish the final transcript for the notch only. The agent still receives
-   * the raw text. A missing or failing LLM client degrades to the rule pass,
-   * which itself falls back to the raw text rather than blocking the turn.
+   * Polish the final transcript for the notch display only. The agent receives
+   * raw phrasing with deterministic spellings and shortcuts applied (no LLM
+   * rewrite). A missing or failing LLM client degrades to the rule pass, which
+   * itself falls back to the raw text rather than blocking the turn.
    */
   private async polishForDisplay(raw: string): Promise<string> {
     if (!raw.trim()) return raw
 
     const settings = this.options.getDictationSettings?.()
     const style = settings?.polishStyle ?? DEFAULT_POLISH_STYLE
-    // Taught spellings reach the echo too, but personal replacements stay out:
-    // a replacement can expand into a whole paragraph the notch must not show.
     const dictionary = settings?.spellingEntries
+    const shortcuts = settings ? shortcutsFor(settings.replacementEntries) : undefined
     let draft = raw
 
     if (style !== 'none' && this.options.polishLlm) {
@@ -1471,7 +1475,8 @@ export class NotchController {
           text: raw,
           contextType: 'other',
           style,
-          ...(dictionary ? { dictionary } : {})
+          ...(dictionary ? { dictionary } : {}),
+          ...(settings ? { replacements: settings.replacementEntries } : {})
         })
         if (candidate && candidate.trim()) draft = candidate
       } catch {
@@ -1481,7 +1486,8 @@ export class NotchController {
 
     const polished = polishTranscript(draft, {
       style,
-      ...(dictionary ? { dictionary } : {})
+      ...(dictionary ? { dictionary } : {}),
+      ...(shortcuts ? { shortcuts } : {})
     })
     return polished.trim() ? polished : raw
   }
@@ -1564,11 +1570,23 @@ export class NotchController {
     const toggles = this.currentActionToggles()
     const rawGestureShots = screenTurn?.gestureShots ?? []
 
-    // Display only. The action client below still receives the raw transcript.
+    // Apply deterministic spellings and shortcut expansions without LLM
+    // rewriting so the agent stays on raw phrasing.
+    const settings = this.options.getDictationSettings?.()
+    const dictionary = settings?.spellingEntries
+    const shortcuts = settings ? shortcutsFor(settings.replacementEntries) : undefined
+    const normalized = polishTranscript(transcript, {
+      style: 'none',
+      ...(dictionary ? { dictionary } : {}),
+      ...(shortcuts ? { shortcuts } : {})
+    })
+    const normalizedTranscript = normalized.trim() ? normalized : transcript
+
+    // Display polish for the notch only. The action client receives normalizedTranscript.
     let displayTranscript = await this.polishForDisplay(transcript)
     if (this.session !== session) return
 
-    let actionTranscript = transcript
+    let actionTranscript = normalizedTranscript
     let turnShots: ActTurnShot[] | undefined
     let images: ActTurnImage[] | undefined
 
@@ -1578,9 +1596,9 @@ export class NotchController {
         endedAtMs: 0,
         totalVoicedMs: 0
       }
-      actionTranscript = insertGestureMarkers(transcript, rawGestureShots, speech)
+      actionTranscript = insertGestureMarkers(normalizedTranscript, rawGestureShots, speech)
       displayTranscript =
-        displayTranscript === transcript
+        displayTranscript === normalizedTranscript
           ? actionTranscript
           : migrateGestureMarkers(actionTranscript, displayTranscript)
       const thumbs: Record<number, string> = {}
@@ -1617,7 +1635,7 @@ export class NotchController {
 
     const voiceCtx: ActionTurnContext = {
       source: 'voice',
-      rawTranscript: transcript,
+      rawTranscript: normalizedTranscript,
       displayTranscript,
       isCurrent: () => !this.disposed && this.session === session,
       completeSession: () => {
@@ -1632,8 +1650,8 @@ export class NotchController {
     if (marked) {
       if (
         rawGestureShots.length === 0 &&
-        (!this.selectedText.length || !transcript.trim()) &&
-        !isPointingPromptOrDraftIntent(transcript, toggles)
+        (!this.selectedText.length || !normalizedTranscript.trim()) &&
+        !isPointingPromptOrDraftIntent(normalizedTranscript, toggles)
       ) {
         if (!toggles.insertText) {
           await this.fail(session, SCREEN_ACTION_DISABLED_MESSAGE, displayTranscript || null)
@@ -1648,7 +1666,7 @@ export class NotchController {
       rawGestureShots.length === 0 &&
       !this.selectedText.length &&
       !session.panelReply &&
-      isScreenQuestion(transcript)
+      isScreenQuestion(normalizedTranscript)
     ) {
       await this.captureAndAskScreen(voiceCtx)
       return

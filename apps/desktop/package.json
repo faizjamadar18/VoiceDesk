@@ -18,6 +18,7 @@
   "dependencies": {
     "@nut-tree-fork/nut-js": "^4.2.6",
     "@supabase/supabase-js": "^2.119.0",
+    "electron-updater": "^6.8.11",
     "kokoro-js": "^1.2.1",
     "uiohook-napi": "^1.5.5"
   },

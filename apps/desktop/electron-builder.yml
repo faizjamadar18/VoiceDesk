@@ -38,8 +38,13 @@ protocols:
   - name: VoiceDesk
     schemes:
       - voicedesk
+publish:
+  provider: github
+  owner: faizjamadar18
+  repo: VoiceDesk
+  releaseType: release
 win:
-  icon: resources/icon.png
+  icon: resources/icon.ico
   target:
     - target: nsis
       arch:

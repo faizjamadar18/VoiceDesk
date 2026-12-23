@@ -76,7 +76,8 @@ export class SpeechStreamBridge {
           requestId: state.requestId,
           index: chunk.index,
           text: chunk.text,
-          audio: chunk.audio
+          audio: chunk.audio,
+          ...(chunk.mimeType ? { mimeType: chunk.mimeType } : {})
         } satisfies SpeechChunkPayload)
       }
 

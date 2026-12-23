@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
+import { createPortal } from 'react-dom'
 import { useSystemTheme } from '../context/ThemeContext'
 import { CloseIcon, ExternalLinkIcon, MailIcon } from '../features/profile/icons'
 import { DashboardButton } from './ui/DashboardButton'
@@ -146,9 +147,9 @@ export function SendFeedbackModal({ isOpen, onClose }: SendFeedbackModalProps): 
       : 'linear-gradient(180deg, #ffffff 0%, #f1f4f9 100%)'
   }
 
-  return (
+  const modalElement = (
     <div
-      className="send-feedback-overlay fixed inset-0 z-[100] flex items-center justify-center"
+      className="send-feedback-overlay fixed inset-0 z-[300] flex items-center justify-center"
       role="dialog"
       aria-modal="true"
       aria-labelledby="feedback-support-title"
@@ -367,4 +368,8 @@ export function SendFeedbackModal({ isOpen, onClose }: SendFeedbackModalProps): 
       </div>
     </div>
   )
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalElement, document.body)
+    : modalElement
 }

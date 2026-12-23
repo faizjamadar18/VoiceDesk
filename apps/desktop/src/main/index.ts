@@ -55,7 +55,9 @@ import {
 } from '../shared/types'
 import { normalizeDictationSettings } from '../shared/dictation'
 import { deleteAccount } from './account/delete-account'
-import { KokoroDownloader } from './speech/kokoro-downloader'
+import { autoUpdater } from 'electron-updater'
+import { AppUpdater } from './app-updater'
+import { KokoroDownloader, prepareKokoroOnStartup } from './speech/kokoro-downloader'
 import { HttpActionClient } from './action-client'
 import { migrateUserData } from './app-data-migration'
 import { loadOrCreateUserId } from './assistant/composio/identity'
@@ -1850,6 +1852,46 @@ async function ensureKokoro(): Promise<void> {
 }
 
 function registerIpc(): void {
+  const updater = app.isPackaged && process.platform === 'win32'
+    ? new AppUpdater(
+        autoUpdater,
+        (state) => sendToMain(IPC.updateState, state),
+        () => { isQuitting = true }
+      )
+    : null
+
+  const requireMainFrame = (event: Electron.IpcMainInvokeEvent): void => {
+    if (mainWindow?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('Updates are only available in the main window.')
+    }
+  }
+  ipcMain.handle(IPC.updateGetState, (event) => {
+    requireMainFrame(event)
+    return updater?.state ?? { phase: 'unavailable' }
+  })
+  ipcMain.handle(IPC.updateCheck, (event) => {
+    requireMainFrame(event)
+    if (!updater) {
+      sendToMain(IPC.updateState, { phase: 'unavailable' })
+      return
+    }
+    return updater.check()
+  })
+  ipcMain.handle(IPC.updateDownload, (event) => {
+    requireMainFrame(event)
+    return updater?.download()
+  })
+  ipcMain.handle(IPC.updateInstall, (event) => {
+    requireMainFrame(event)
+    updater?.install()
+  })
+  if (updater) {
+    void updater.check()
+    const updateTimer = setInterval(() => void updater.check(), 10 * 60 * 1000)
+    updateTimer.unref()
+    app.once('will-quit', () => clearInterval(updateTimer))
+  }
+
   ipcMain.handle(IPC.ensureKokoro, ensureKokoro)
   ipcMain.handle(IPC.cancelKokoro, () => kokoroDownloader.cancel())
   const permissionService = createSystemPermissionService({
@@ -2943,6 +2985,10 @@ async function initialize(): Promise<void> {
       ),
     getLanguageModelConfig: () => languageModelService?.getActiveConfig() ?? null,
     getMemoryContext: () => agentMemoryService?.getPromptContext() ?? null,
+    getDictionary: () =>
+      settingsStore?.load().dictation?.spellingEntries ??
+      settings.dictation?.spellingEntries ??
+      [],
     onAgentTurnCompleted: (turn) => {
       void agentMemoryService?.learnFromInteraction(turn)
     },
@@ -3007,9 +3053,13 @@ async function initialize(): Promise<void> {
   kokoroDownloader = new KokoroDownloader()
   speechEngine = new WorkerSpeechEngine({ fallback: new KokoroSynthesizerEngine() })
   speechSynthesizer = new SpeechSynthesizer({ engine: speechEngine })
-  if (settings.onboardingCompleted) {
-    void ensureKokoro().catch((error) => console.warn('[kokoro] Could not prepare speech synthesis', error))
-  }
+  prepareKokoroOnStartup({
+    onboardingCompleted: Boolean(settings.onboardingCompleted),
+    hasModel: () => kokoroDownloader.hasModel(),
+    ensureKokoro,
+    warmup: () => speechSynthesizer?.warmup(),
+    onError: (error) => console.warn('[kokoro] Could not prepare speech synthesis', error)
+  })
 
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     callback(permission === 'media')

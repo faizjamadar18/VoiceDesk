@@ -258,6 +258,12 @@ export type Directive =
   | NoDirective
   | ScreenDirective
 
+/** Custom dictionary spelling entry passed into the Agent planner context. */
+export interface PlanDictionaryEntry {
+  text: string
+  description?: string
+}
+
 /** What the planner knows beyond the spoken transcript itself. */
 export interface PlanContext {
   panelReply?: string
@@ -279,6 +285,8 @@ export interface PlanContext {
   images?: readonly AssistantTurnImage[]
   /** Name of the app the user is looking at, when known. */
   activeApp?: string | null
+  /** Non-empty custom dictionary spelling entries (never replacement shortcuts). */
+  dictionary?: readonly PlanDictionaryEntry[]
   /** Progress callback for the turn (routing, chosen categories, tool stages). */
   onStage?: (stage: TurnStage) => void
 }

@@ -7,6 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SpellingEntry } from '../../shared/dictation'
 import {
   DEFAULT_NATIVE_ACTION_TOGGLES,
   type AgentContactEvidence,
@@ -717,6 +718,55 @@ describe('AssistantService history', () => {
 
     expect(recorded).toEqual(history.entries())
     expect(recorded[0]).toBe(history.entries()[0])
+  })
+
+  it('does not replay prior Approval needed. turns from history into planner context', async () => {
+    const history = new FakeHistory()
+    history.record(
+      {
+        prompt: 'open Slack',
+        reply: 'Opened Slack.',
+        tool: 'open_app'
+      },
+      new Date('2026-12-23T11:57:00.000Z')
+    )
+    history.record(
+      {
+        prompt: 'Vaibhav',
+        reply: 'Send "faizjamadar18@gmail.com" to Vaibhav? Approval needed.',
+        tool: 'slack_send_message'
+      },
+      new Date('2026-12-23T11:58:00.000Z')
+    )
+    const seenHistory: ChatTurn[][] = []
+    const routerPrompts: string[] = []
+    const client: LlmClient = {
+      async complete(prompt) {
+        routerPrompts.push(prompt)
+        return '{"categories":["chat"]}'
+      },
+      async choose(_transcript, _specs, turns = []) {
+        seenHistory.push(turns)
+        return { calls: [], content: 'How can I help?' }
+      }
+    }
+    const registry = new ToolRegistry()
+    registry.register(new OpenAppTool())
+    const service = new AssistantService({
+      registry,
+      client,
+      history: history as unknown as SqliteHistoryStore,
+      clock: () => new Date('2026-12-23T12:00:00.000Z')
+    })
+
+    await service.act('hello')
+
+    expect(routerPrompts[0]).toContain('previous action: Opened Slack.')
+    expect(routerPrompts[0]).not.toMatch(/approval\s+needed/i)
+    expect(seenHistory[0]).toEqual([
+      { role: 'user', content: '[3 minutes ago] open Slack' },
+      { role: 'assistant', content: 'Opened Slack.' }
+    ])
   })
 
   it('does not record a turn without a reply', async () => {
@@ -1571,6 +1621,36 @@ describe('AssistantService agent memory injection & turn completion', () => {
     })
     expect(seenSystemPrompts[2]).toContain('User name: Grace Hopper')
     expect(seenSystemPrompts[2]).toContain('Agent knowledge:\n## Goals\n- Finish compiler')
+  })
+
+  it('forwards filtered non-empty getDictionary entries into planner context and omits when empty', async () => {
+    const seenContexts: Array<Parameters<Planner['plan']>[1]> = []
+    let dictionary: SpellingEntry[] = [
+      { id: '1', text: ' Kanuel ', description: ' kay null ' },
+      { id: '2', text: '   ', description: 'ignored' },
+      { id: '3', text: 'Kestrel', description: '   ' }
+    ]
+    const fakePlanner: Planner = {
+      async plan(_transcript, context) {
+        seenContexts.push(context)
+        return { kind: 'answer', message: 'ok' }
+      }
+    }
+    const service = new AssistantService({
+      registry: new ToolRegistry(),
+      planner: fakePlanner,
+      getDictionary: () => dictionary
+    })
+
+    await service.act('hello Kanuel')
+    expect(seenContexts[0]?.dictionary).toEqual([
+      { text: 'Kanuel', description: 'kay null' },
+      { text: 'Kestrel' }
+    ])
+
+    dictionary = [{ id: '4', text: '   ' }]
+    await service.act('hello again')
+    expect(seenContexts[1]).not.toHaveProperty('dictionary')
   })
 
   it('fires onAgentTurnCompleted on completed act, confirm, and askScreen turns, and skips errors, pending confirmations, look_at_screen, and empty transcripts', async () => {

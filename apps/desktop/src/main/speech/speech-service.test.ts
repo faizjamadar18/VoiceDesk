@@ -866,7 +866,7 @@ describe('SpeechService local Whisper models lifecycle, download, and transcript
     expect(svc.isModelReady('small.en')).toBe(true)
     expect(startWhisperSpy).toHaveBeenCalledWith(smallDl.getModelPath())
 
-    // Transcribe turn routes to WhisperRunner
+    // Transcribe turn routes to WhisperRunner (omits prompt when spellingEntries is empty)
     const transcriber = svc.createLiveTranscriber()
     expect(transcriber.isReady()).toBe(true)
     const turn = transcriber.startTurn()
@@ -878,6 +878,29 @@ describe('SpeechService local Whisper models lifecycle, download, and transcript
     expect(transcribeWhisperSpy).toHaveBeenCalledWith(expect.any(Uint8Array), {
       modelId: 'small.en',
       modelPath: smallDl.getModelPath()
+    })
+    expect(transcribeWhisperSpy.mock.calls.at(-1)?.[1]).not.toHaveProperty('prompt')
+
+    // Local Whisper forwards prompt built from dictation.spellingEntries
+    h.settingsStore.save({
+      dictation: normalizeDictationSettings({
+        spellingEntries: [
+          { id: '1', text: 'Kanuel', description: 'kay null' },
+          { id: '2', text: 'Kestrel' }
+        ]
+      })
+    })
+    transcribeWhisperSpy.mockClear()
+    const promptedTurn = transcriber.startTurn()
+    promptedTurn.push(new Float32Array(1600).fill(0.1), 16_000)
+    await expect(promptedTurn.finish()).resolves.toMatchObject({
+      text: 'whisper local result',
+      provider: 'small.en'
+    })
+    expect(transcribeWhisperSpy).toHaveBeenCalledWith(expect.any(Uint8Array), {
+      modelId: 'small.en',
+      modelPath: smallDl.getModelPath(),
+      prompt: '. Kanuel, Kestrel'
     })
 
     // Switching to another Whisper model restarts WhisperRunner with new model path

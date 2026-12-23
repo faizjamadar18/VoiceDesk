@@ -1,0 +1,100 @@
+name: Windows release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: apps/desktop
+    shell: pwsh
+
+jobs:
+  release:
+    if: github.repository == 'faizjamadar18/VoiceDesk'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - run: npm ci
+      - name: Prepare the Windows Electron runtime
+        run: node node_modules/electron/install.js
+      - run: node --test scripts/windows-version.test.cjs
+      - run: npm test -- src/main/app-updater.test.ts src/renderer/src/components/UpdateButton.test.tsx src/main/kokoro-package.test.ts
+      - run: npm run typecheck
+
+      - name: Set the Windows build version
+        run: |
+          $version = node scripts/windows-version.cjs
+          if ($LASTEXITCODE -ne 0 -or $version -isnot [string] -or $version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
+            throw 'Expected a stable Windows version in major.minor.patch format.'
+          }
+          npm version $version --no-git-tag-version --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { throw 'Could not set the Windows build version.' }
+          "WINDOWS_VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Build the Windows installer
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          if (!$env:VITE_SUPABASE_URL -or !$env:VITE_SUPABASE_PUBLISHABLE_KEY) {
+            throw 'Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in the repository Actions variables.'
+          }
+          npm run dist:win
+
+      - name: Verify installer and update metadata
+        run: |
+          foreach ($path in 'dist/VoiceDesk-Setup.exe', 'dist/VoiceDesk-Setup.exe.blockmap', 'dist/latest.yml', 'dist/win-unpacked/resources/app-update.yml') {
+            if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
+              throw "Missing or empty release file $path"
+            }
+          }
+          $metadata = Get-Content -Raw dist/latest.yml
+          $version = [regex]::Escape($env:WINDOWS_VERSION)
+          if ($metadata -notmatch "(?m)^version: +$version\s*$" -or $metadata -notmatch '(?m)^path: +VoiceDesk-Setup\.exe\s*$') {
+            throw 'The version or installer name in latest.yml does not match the build.'
+          }
+          $hex = (Get-FileHash dist/VoiceDesk-Setup.exe -Algorithm SHA512).Hash
+          $digest = [Convert]::ToBase64String([Convert]::FromHexString($hex))
+          $hashes = [regex]::Matches($metadata, '(?m)^ *sha512: +(\S+)')
+          if (!$hashes.Count) { throw 'Missing SHA-512 in latest.yml.' }
+          foreach ($hash in $hashes) {
+            if ($hash.Groups[1].Value -cne $digest) { throw 'Installer SHA-512 mismatch in latest.yml.' }
+          }
+
+      - name: Publish the latest Windows release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+          $version = $env:WINDOWS_VERSION
+          $targets = gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[].target_commitish'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check existing releases.' }
+          if ($targets -contains $env:GITHUB_SHA) {
+            Write-Host 'This commit already has a release.'
+            exit 0
+          }
+          $main = gh api "repos/$repo/commits/main" --jq '.sha'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify the current main commit.' }
+          if ($main -ne $env:GITHUB_SHA) {
+            Write-Host 'A newer commit is on main. Skipping this release.'
+            exit 0
+          }
+          gh release create "v$version" dist/VoiceDesk-Setup.exe dist/VoiceDesk-Setup.exe.blockmap dist/latest.yml --target $env:GITHUB_SHA --latest --repo $env:GITHUB_REPOSITORY --generate-notes

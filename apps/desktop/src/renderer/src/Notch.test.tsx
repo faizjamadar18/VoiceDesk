@@ -53,6 +53,12 @@ let latestProcessor: {
   disconnect: ReturnType<typeof vi.fn>
 } | null = null
 
+let audioSinkHooks: {
+  onCreateBuffer?: (channels: number, length: number, sampleRate: number) => void
+  onDecodeAudioData?: () => void
+  onStart?: (triggerEnd: () => void) => void
+} | null = null
+
 const windowListeners = new Map<string, Set<(event: Record<string, unknown>) => void>>()
 const documentListeners = new Map<string, Set<(event: Record<string, unknown>) => void>>()
 
@@ -248,7 +254,18 @@ function setupMockEnvironment(): void {
       async resume(): Promise<void> {}
       async close(): Promise<void> {}
       async decodeAudioData(): Promise<{ duration: number }> {
+        audioSinkHooks?.onDecodeAudioData?.()
         return { duration: 0.35 }
+      }
+      createBuffer(channels: number, length: number, sampleRate: number) {
+        audioSinkHooks?.onCreateBuffer?.(channels, length, sampleRate)
+        return {
+          numberOfChannels: channels,
+          length,
+          sampleRate,
+          duration: length / sampleRate,
+          getChannelData: () => new Float32Array(length)
+        }
       }
       createMediaStreamSource() {
         return { connect: vi.fn(), disconnect: vi.fn() }
@@ -271,14 +288,17 @@ function setupMockEnvironment(): void {
         }
       }
       createBufferSource() {
-        return {
+        const source = {
           buffer: null,
-          onended: null,
+          onended: null as (() => void) | null,
           connect: vi.fn(),
           disconnect: vi.fn(),
-          start: vi.fn(),
+          start: vi.fn(() => {
+            audioSinkHooks?.onStart?.(() => source.onended?.())
+          }),
           stop: vi.fn()
         }
+        return source
       }
       createGain() {
         return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }
@@ -495,6 +515,7 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
     soundSpies.playSound.mockClear()
     soundSpies.preloadSounds.mockClear()
     latestProcessor = null
+    audioSinkHooks = null
 
     const doc = globalThis.document as unknown as {
       body: { appendChild: (n: MockDomNode) => void; removeChild: (n: MockDomNode) => void }
@@ -2313,6 +2334,124 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
       } finally {
         globalThis.AudioContext = OrigAudioContext
       }
+    })
+
+    it('waits past 10s before chunk 0 on a live mainStreamId without cancelling or restarting, and clears state on genuine stream-error', async () => {
+      const { api, callbacks } = installFakeKestrelApi()
+      const startSpeechStream = vi.fn()
+      const cancelSpeechStream = vi.fn()
+      let onSpeechChunkCb:
+        | ((payload: { requestId: string; index: number; text: string; audio: Uint8Array; mimeType?: string }) => void)
+        | undefined
+      let onSpeechDoneCb: ((payload: { requestId: string }) => void) | undefined
+      let onSpeechErrorCb: ((payload: { requestId: string; message: string }) => void) | undefined
+
+      ;(api as Record<string, unknown>).startSpeechStream = startSpeechStream
+      ;(api as Record<string, unknown>).cancelSpeechStream = cancelSpeechStream
+      ;(api as Record<string, unknown>).onSpeechChunk = vi.fn((cb) => {
+        onSpeechChunkCb = cb
+        return () => {}
+      })
+      ;(api as Record<string, unknown>).onSpeechStreamDone = vi.fn((cb) => {
+        onSpeechDoneCb = cb
+        return () => {}
+      })
+      ;(api as Record<string, unknown>).onSpeechStreamError = vi.fn((cb) => {
+        onSpeechErrorCb = cb
+        return () => {}
+      })
+
+      const decodeAudioData = vi.fn()
+      let scheduledEnd: (() => void) | null = null
+      const createBuffer = vi.fn()
+      audioSinkHooks = {
+        onCreateBuffer: createBuffer,
+        onDecodeAudioData: decodeAudioData,
+        onStart: (triggerEnd) => {
+          scheduledEnd = triggerEnd
+        }
+      }
+
+      await act(async () => {
+        root.render(createElement(Notch))
+        await flushMicrotasks()
+      })
+
+      // 1. Live mainStreamId starts during acting; wait 12s before chunk 0 arrives
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'acting',
+          transcript: 'summarize my inbox',
+          message: 'Writing the reply…',
+          speechStreamId: 'main-speech-slow-1',
+          steps: [{ id: 'gmail-1', toolName: 'gmail_read', label: 'Running Gmail…', state: 'done' }],
+          at: Date.now()
+        })
+        vi.advanceTimersByTime(12_000)
+        await flushMicrotasks()
+      })
+
+      expect(cancelSpeechStream).not.toHaveBeenCalled()
+      expect(startSpeechStream).not.toHaveBeenCalled()
+
+      // Even if result text arrives after 12s before chunk 0, do NOT restart a duplicate stream
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'result',
+          transcript: 'summarize my inbox',
+          message: 'Here is your inbox summary.',
+          spoken: 'Here is your inbox summary.',
+          speechStreamId: 'main-speech-slow-1',
+          at: Date.now()
+        })
+        await flushMicrotasks()
+      })
+      expect(cancelSpeechStream).not.toHaveBeenCalled()
+      expect(startSpeechStream).not.toHaveBeenCalled()
+
+      // Chunk 0 (short PCM16 < 300ms) finally arrives and stream-done flushes it via createBuffer
+      await act(async () => {
+        onSpeechChunkCb?.({
+          requestId: 'main-speech-slow-1',
+          index: 0,
+          text: 'Here is your inbox summary.',
+          audio: new Uint8Array(400),
+          mimeType: 'audio/pcm;rate=24000'
+        })
+        onSpeechDoneCb?.({ requestId: 'main-speech-slow-1' })
+        await flushMicrotasks()
+      })
+      expect(decodeAudioData).not.toHaveBeenCalled()
+      expect(createBuffer).toHaveBeenCalledWith(1, 200, 24_000)
+      expect(scheduledEnd).not.toBeNull()
+
+      await act(async () => {
+        scheduledEnd?.()
+        await flushMicrotasks()
+      })
+      expect(api.notifyNotchSpeech).toHaveBeenLastCalledWith(false)
+
+      // 2. Genuine stream-error before chunk 0 still cancels and clears speaking/synthesizing state
+      cancelSpeechStream.mockClear()
+      await act(async () => {
+        callbacks.onState?.({
+          phase: 'acting',
+          transcript: 'next question',
+          message: 'Thinking…',
+          speechStreamId: 'main-speech-err-2',
+          at: Date.now()
+        })
+        await flushMicrotasks()
+      })
+      await act(async () => {
+        onSpeechErrorCb?.({
+          requestId: 'main-speech-err-2',
+          message: 'worker crashed'
+        })
+        await flushMicrotasks()
+      })
+      expect(cancelSpeechStream).toHaveBeenCalledWith('main-speech-err-2')
+      expect(api.notifyNotchSpeech).toHaveBeenLastCalledWith(false)
     })
 
     it('deriveShowBottomHint renders across idle-focused, result, and error screens and hides on collapse/acting/dismiss/edit', () => {

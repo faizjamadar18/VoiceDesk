@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { JSX } from 'react'
+import type { CSSProperties, JSX } from 'react'
+import { createPortal } from 'react-dom'
 
 interface LanguageOption {
   code: string
@@ -186,8 +187,12 @@ export function LanguageSelector({
         />
       </button>
 
-      {isOpen && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+      {isOpen && (() => {
+        const selectorModal = (
+          <div
+            className="fixed inset-0 z-[120] flex items-center justify-center p-4"
+            style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
+          >
           <button
             type="button"
             aria-label="Close languages"
@@ -349,8 +354,12 @@ export function LanguageSelector({
               )}
             </div>
           </div>
-        </div>
-      )}
+          </div>
+        )
+        return typeof document !== 'undefined' && document.body
+          ? createPortal(selectorModal, document.body)
+          : selectorModal
+      })()}
     </>
   )
 }

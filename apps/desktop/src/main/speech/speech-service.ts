@@ -1247,9 +1247,11 @@ export class SpeechService {
     signal: AbortSignal
   ): Promise<string> {
     if (isWhisperLocalSpeechModelId(modelId)) {
+      const prompt = buildWhisperPrompt(this.settingsStore.load().dictation?.spellingEntries)
       return this.whisperRunner.transcribeWav(wavBuffer, {
         modelId,
-        modelPath: this.whisperDownloaders[modelId].getModelPath()
+        modelPath: this.whisperDownloaders[modelId].getModelPath(),
+        ...(prompt ? { prompt } : {})
       })
     }
     if (isCloudByokSpeechModelId(modelId)) {

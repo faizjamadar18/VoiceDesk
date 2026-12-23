@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { UpdateButton } from '../../components/UpdateButton'
 import type { JSX } from 'react'
 import {
   DEFAULT_DICTATION_HOTKEY,
@@ -344,6 +345,8 @@ export function TroubleshootModal({
                   />
                 </div>
               </button>
+
+              <UpdateButton placement="troubleshoot" />
 
               <div
                 className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 bg-white p-4 transition-all duration-200"

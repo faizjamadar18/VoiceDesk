@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { JSX } from 'react'
+import type { CSSProperties, JSX } from 'react'
+import { createPortal } from 'react-dom'
 import type { KestrelSettings } from '../../../../shared/types'
 import { XIcon } from '../../components/dashboard-icons'
 import { DashboardButton } from '../../components/ui/DashboardButton'
@@ -116,8 +117,12 @@ export function Screen3DictationIntro({
         }
       />
 
-      {isSkipConfirmOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center">
+      {isSkipConfirmOpen && (() => {
+        const skipConfirmModal = (
+          <div
+            className="onboarding-force-light fixed inset-0 z-[100] flex items-center justify-center"
+            style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
+          >
           <div
             className="absolute inset-0 transition-all duration-300"
             style={{
@@ -211,8 +216,12 @@ export function Screen3DictationIntro({
               </div>
             </div>
           </div>
-        </div>
-      )}
+          </div>
+        )
+        return typeof document !== 'undefined' && document.body
+          ? createPortal(skipConfirmModal, document.body)
+          : skipConfirmModal
+      })()}
     </>
   )
 }

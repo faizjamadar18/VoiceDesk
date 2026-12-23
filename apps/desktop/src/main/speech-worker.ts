@@ -54,7 +54,14 @@ async function handleStream(message: Extract<InboundMessage, { type: 'stream' }>
       if (state.cancelled) {
         return
       }
-      post({ type: 'chunk', id: message.id, index: index++, text: chunk.text, audio: chunk.audio })
+      post({
+        type: 'chunk',
+        id: message.id,
+        index: index++,
+        text: chunk.text,
+        audio: chunk.audio,
+        ...(chunk.mimeType ? { mimeType: chunk.mimeType } : {})
+      })
     }
 
     if (state.cancelled) {

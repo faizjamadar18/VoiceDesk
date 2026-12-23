@@ -867,6 +867,156 @@ describe('OverlayScreenService toggles, gesture capture, dedupe, and cropping', 
     expect(points).toContainEqual({ x: 130, y: 320 })
     service.cancel()
   })
+
+  it('defers emitting the initial anchor until cursor moves, then replays origin + moved point without losing the stroke start', async () => {
+    vi.useFakeTimers()
+    const points: ScreenOverlayPoint[] = []
+    const cursor = { x: 400, y: 300 }
+    const captureDisplay = vi.fn(async () => new Uint8Array(20_000).fill(1))
+    const mockOverlay = createMockOverlay()
+    mockOverlay.controller.point = (p) => points.push(p)
+
+    const service = new OverlayScreenService({
+      overlay: mockOverlay.controller,
+      cursorPoint: () => cursor,
+      displayUnderCursor: () => PRIMARY_DISPLAY,
+      captureDisplay,
+      sleep: async () => {}
+    })
+
+    service.begin()
+    // Stationary cursor at begin() must not emit a stroke point or fire clean capture
+    await vi.advanceTimersByTimeAsync(16)
+    expect(points).toEqual([])
+    expect(captureDisplay).not.toHaveBeenCalled()
+
+    // Once cursor moves >= MIN_POINT_DISTANCE_DIP, both origin and new point emit in order
+    cursor.x = 408
+    cursor.y = 306
+    await vi.advanceTimersByTimeAsync(8)
+    expect(points).toEqual([
+      { x: 400, y: 300 },
+      { x: 408, y: 306 }
+    ])
+    service.cancel()
+  })
+
+  it('invalidates cachedCleanFrame when setPointerDown(true) runs mid-session so post-click circles re-capture', async () => {
+    let nowMs = 1000
+    let strokeListener: (() => void) | null = null
+    const mockOverlay = createMockOverlay()
+    mockOverlay.controller.onStrokeStarted = (cb) => {
+      strokeListener = cb
+      return () => {
+        strokeListener = null
+      }
+    }
+    const emitStroke = (): void => {
+      strokeListener?.()
+    }
+    const captureDisplay = vi.fn(async () => new Uint8Array(20_000).fill(7))
+
+    const service = new OverlayScreenService({
+      overlay: mockOverlay.controller,
+      cursorPoint: () => ({ x: 200, y: 200 }),
+      displayUnderCursor: () => PRIMARY_DISPLAY,
+      captureDisplay,
+      windowAtPoint: async () => ({ found: false }),
+      cropDisplayImage: async () => ({ imageBytes: new Uint8Array([1, 2]), scale: 1 }),
+      canShieldCapture: () => true,
+      now: () => nowMs,
+      sleep: async () => {}
+    })
+
+    service.begin()
+    emitStroke()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(captureDisplay).toHaveBeenCalledTimes(1)
+
+    // User clicks UI mid-hold (changing in-app state without changing OS active window)
+    nowMs = 1200
+    service.setPointerDown(true)
+    service.setPointerDown(false)
+
+    // Next circle must capture a fresh clean frame instead of reusing the pre-click cache
+    nowMs = 1300
+    const shot = await service.handleGestureDetected({
+      seq: 1,
+      kind: 'circle',
+      centerX: 300,
+      centerY: 300,
+      minX: 250,
+      minY: 250,
+      width: 100,
+      height: 100,
+      capturedAtMs: nowMs
+    })
+    expect(shot?.badge).toBe(1)
+    expect(captureDisplay).toHaveBeenCalledTimes(2)
+    service.cancel()
+  })
+
+  it('completes a 2nd circle queued right before finish() instead of dropping it', async () => {
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    let captureCount = 0
+    const mockOverlay = createMockOverlay({
+      captureGesture: async (req) => {
+        captureCount += 1
+        if (captureCount === 1) await firstGate
+        return {
+          seq: req.seq,
+          full: new Uint8Array([0xff, 0xd8, req.badge, 0xd9]),
+          thumbDataUrl: `data:image/png;base64,thumb-${req.badge}`,
+          capturedAtMs: 5000 + req.badge
+        }
+      }
+    })
+    const service = new OverlayScreenService({
+      overlay: mockOverlay.controller,
+      cursorPoint: () => ({ x: 100, y: 100 }),
+      displayUnderCursor: () => PRIMARY_DISPLAY,
+      captureDisplay: async () => new Uint8Array(20_000).fill(5),
+      windowAtPoint: async () => ({ found: false }),
+      cropDisplayImage: async () => ({ imageBytes: new Uint8Array([1, 2]), scale: 1 }),
+      canShieldCapture: () => true,
+      sleep: async () => {}
+    })
+
+    service.begin()
+    void service.handleGestureDetected({
+      seq: 1,
+      kind: 'circle',
+      centerX: 200,
+      centerY: 200,
+      minX: 150,
+      minY: 150,
+      width: 100,
+      height: 100,
+      capturedAtMs: 1100
+    })
+    void service.handleGestureDetected({
+      seq: 2,
+      kind: 'circle',
+      centerX: 1200,
+      centerY: 600,
+      minX: 1150,
+      minY: 550,
+      width: 100,
+      height: 100,
+      capturedAtMs: 1200
+    })
+
+    // User immediately releases hotkey while circle 1 is finishing and circle 2 is queued
+    const finishPromise = service.finish()
+    releaseFirst()
+    const turn = await finishPromise
+    expect(turn.gestureShots).toHaveLength(2)
+    expect(turn.gestureShots?.map((s) => s.badge)).toEqual([1, 2])
+  })
 })
 
 describe('gesture-detector jitter resilience', () => {

@@ -4,8 +4,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { createServer, type RequestListener } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
-import { KokoroDownloader } from './kokoro-downloader'
+import { describe, expect, it, vi } from 'vitest'
+import { KokoroDownloader, prepareKokoroOnStartup } from './kokoro-downloader'
 
 const bytes = Buffer.from('kokoro')
 
@@ -79,5 +79,82 @@ it('cancels a shared transfer without publishing an unfinished model and permits
     expect(existsSync(join(root, 'onnx', 'model.onnx'))).toBe(false)
     expect(await downloader.ensure()).toBe(root)
     expect(requests).toBe(2)
+  })
+})
+
+describe('KokoroDownloader.hasModel and prepareKokoroOnStartup', () => {
+  it('checks cached file presence and sizes without making HTTP requests', async () => {
+    let requests = 0
+    await withModel((_request, response) => {
+      requests += 1
+      response.end(bytes)
+    }, async (downloader, root) => {
+      expect(downloader.hasModel()).toBe(false)
+      expect(requests).toBe(0)
+
+      const path = join(root, 'onnx', 'model.onnx')
+      await downloader.ensure()
+      expect(requests).toBe(1)
+      expect(downloader.hasModel()).toBe(true)
+      expect(requests).toBe(1)
+
+      writeFileSync(path, 'bad')
+      expect(downloader.hasModel()).toBe(false)
+      expect(requests).toBe(1)
+    })
+  })
+
+  it('ensures Kokoro when onboardingCompleted is true', async () => {
+    const ensureKokoro = vi.fn(async () => {})
+    const warmup = vi.fn()
+    const hasModel = vi.fn(() => false)
+
+    expect(
+      prepareKokoroOnStartup({
+        onboardingCompleted: true,
+        hasModel,
+        ensureKokoro,
+        warmup
+      })
+    ).toBe('ensure')
+    expect(ensureKokoro).toHaveBeenCalledTimes(1)
+    expect(warmup).not.toHaveBeenCalled()
+    expect(hasModel).not.toHaveBeenCalled()
+  })
+
+  it('warms up without downloading when onboardingCompleted is false and model is on disk', () => {
+    const ensureKokoro = vi.fn(async () => {})
+    const warmup = vi.fn()
+    const hasModel = vi.fn(() => true)
+
+    expect(
+      prepareKokoroOnStartup({
+        onboardingCompleted: false,
+        hasModel,
+        ensureKokoro,
+        warmup
+      })
+    ).toBe('warmup')
+    expect(hasModel).toHaveBeenCalledTimes(1)
+    expect(warmup).toHaveBeenCalledTimes(1)
+    expect(ensureKokoro).not.toHaveBeenCalled()
+  })
+
+  it('does neither download nor warm up when onboardingCompleted is false and model is missing', () => {
+    const ensureKokoro = vi.fn(async () => {})
+    const warmup = vi.fn()
+    const hasModel = vi.fn(() => false)
+
+    expect(
+      prepareKokoroOnStartup({
+        onboardingCompleted: false,
+        hasModel,
+        ensureKokoro,
+        warmup
+      })
+    ).toBe('skip')
+    expect(hasModel).toHaveBeenCalledTimes(1)
+    expect(ensureKokoro).not.toHaveBeenCalled()
+    expect(warmup).not.toHaveBeenCalled()
   })
 })

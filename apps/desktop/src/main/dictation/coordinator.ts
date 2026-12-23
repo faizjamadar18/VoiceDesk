@@ -34,7 +34,7 @@ function targetAppName(context: WindowInfo | null): string {
 }
 
 /** Personal replacements reach the rule layer as spoken-title shortcuts. */
-function shortcutsFor(entries: ReplacementEntry[]): Record<string, string> {
+export function shortcutsFor(entries: ReplacementEntry[]): Record<string, string> {
   const shortcuts: Record<string, string> = {}
   for (const entry of entries) {
     const title = entry.title.trim()

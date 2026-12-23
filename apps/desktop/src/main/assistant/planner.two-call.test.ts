@@ -58,6 +58,7 @@ interface WorkerRecord {
   selectedText?: string | null
   activeNotificationContext?: string | null
   images?: readonly AssistantTurnImage[] | null
+  requireTool?: boolean
 }
 
 type CallRecord = RouterRecord | WorkerRecord
@@ -84,7 +85,9 @@ class TwoCallClient implements LlmClient {
     history: ChatTurn[] = [],
     selectedText?: string | null,
     activeNotificationContext?: string | null,
-    images?: readonly AssistantTurnImage[] | null
+    images?: readonly AssistantTurnImage[] | null,
+    requireTool = false,
+    onTextDelta?: (delta: string) => void
   ): Promise<LlmReply> {
     this.records.push({
       kind: 'worker',
@@ -93,12 +96,16 @@ class TwoCallClient implements LlmClient {
       history,
       selectedText,
       activeNotificationContext,
-      images
+      images,
+      requireTool
     })
     this.workerCalls += 1
     const next = this.workerReplies.shift()
     const reply = next ?? { calls: [], content: null }
     if (reply instanceof Error) throw reply
+    if (reply.content && onTextDelta) {
+      onTextDelta(reply.content)
+    }
     return reply
   }
 
@@ -470,7 +477,7 @@ describe('GroqPlanner two-call selection', () => {
     const client = new TwoCallClient()
     client.routeReply = '{"categories":["slack"]}'
     client.workerReplies = [
-      { calls: [], content: 'Which channel should I post in?' }
+      { calls: [], content: 'What should the message say?' }
     ]
     const planner = new GroqPlanner(
       registryWith(fakeTool('slack_send_message', 'slack')),
@@ -481,8 +488,122 @@ describe('GroqPlanner two-call selection', () => {
 
     expect(directive).toEqual({
       kind: 'answer',
-      message: 'Which channel should I post in?'
+      message: 'What should the message say?'
     })
+    expect(client.workerCalls).toBe(1)
+    expect(client.workerRecords[0].requireTool).toBe(false)
+  })
+
+  it('retries once with requireTool when a slack route emits plain-text Approval needed.', async () => {
+    const client = new TwoCallClient()
+    client.routeReply = '{"categories":["slack"]}'
+    client.workerReplies = [
+      {
+        calls: [],
+        content: 'Send "faizjamadar18@gmail.com" to Vaibhav? Approval needed.'
+      },
+      {
+        calls: [
+          {
+            name: 'slack_send_message',
+            arguments: { target: 'Vaibhav', text: 'faizjamadar18@gmail.com' }
+          }
+        ],
+        content: null
+      }
+    ]
+    const stages: TurnStage[] = []
+    const planner = new GroqPlanner(
+      registryWith(fakeTool('slack_send_message', 'slack')),
+      client
+    )
+
+    const directive = await planner.plan('Vaibhav', {
+      onStage: (stage) => stages.push(stage)
+    })
+
+    expect(client.workerCalls).toBe(2)
+    expect(client.workerRecords[0].requireTool).toBe(false)
+    expect(client.workerRecords[1].requireTool).toBe(true)
+    expect(client.workerRecords[1].activeNotificationContext ?? '').toMatch(
+      /approval needed/i
+    )
+    expect(stages.some((stage) => stage.kind === 'speech_ready')).toBe(false)
+    expect(directive).toEqual({
+      kind: 'tool',
+      call: {
+        name: 'slack_send_message',
+        arguments: { target: 'Vaibhav', text: 'faizjamadar18@gmail.com' }
+      }
+    })
+  })
+
+  it('returns an honest fallback when the retry still emits Approval needed. without a tool call', async () => {
+    const client = new TwoCallClient()
+    client.routeReply = '{"categories":["slack"]}'
+    client.workerReplies = [
+      { calls: [], content: 'Send "hello" to Vaibhav? Approval needed.' },
+      { calls: [], content: 'Send "hello" to Vaibhav? Approval needed.' }
+    ]
+    const planner = new GroqPlanner(
+      registryWith(fakeTool('slack_send_message', 'slack')),
+      client
+    )
+
+    const directive = await planner.plan('message Vaibhav')
+
+    expect(client.workerCalls).toBe(2)
+    expect(client.workerRecords[1].requireTool).toBe(true)
+    expect(directive).toEqual({
+      kind: 'answer',
+      message: "I couldn't prepare that confirmation card. Please try asking again."
+    })
+    expect(
+      directive.kind === 'answer' ? directive.message : ''
+    ).not.toMatch(/approval\s+needed/i)
+  })
+
+  it('leaves a chat reply mentioning approval needed mid-sentence untouched', async () => {
+    const client = new TwoCallClient()
+    client.routeReply = '{"categories":["chat"]}'
+    client.workerReplies = [
+      {
+        calls: [],
+        content: 'Is approval needed for this expense report?'
+      }
+    ]
+    const planner = new GroqPlanner(registryWith(new OpenAppTool()), client)
+
+    const directive = await planner.plan('expense question')
+
+    expect(client.workerCalls).toBe(1)
+    expect(directive).toEqual({
+      kind: 'answer',
+      message: 'Is approval needed for this expense report?'
+    })
+  })
+
+  it('does not leak fake Approval needed. text on a chat/no-tools route', async () => {
+    const client = new TwoCallClient()
+    client.routeReply = '{"categories":["chat"]}'
+    client.workerReplies = [
+      {
+        calls: [],
+        content: 'Send "faizjamadar18@gmail.com" to Vaibhav? Approval needed.'
+      }
+    ]
+    const planner = new GroqPlanner(registryWith(new OpenAppTool()), client)
+
+    const directive = await planner.plan('Vaibhav')
+
+    expect(client.workerCalls).toBe(1)
+    expect(directive).toEqual({
+      kind: 'answer',
+      message: "I couldn't prepare that confirmation card. Please try asking again."
+    })
+    expect(
+      directive.kind === 'answer' ? directive.message : ''
+    ).not.toMatch(/approval\s+needed/i)
   })
 
   it('retries an oversized worker request once with a smaller body', async () => {
@@ -549,6 +670,39 @@ describe('GroqPlanner two-call selection', () => {
 
     expect(directive).toEqual({ kind: 'answer', message: 'Hello.' })
     expect(client.seen.map((spec) => spec.name)).toContain('open_app')
+  })
+
+  it('includes custom dictionary terms and descriptions in the worker context and omits them when empty', async () => {
+    const registry = registryWith(new OpenAppTool())
+    const client = new TwoCallClient()
+    client.routeReply = '{"categories":["chat"]}'
+    client.workerReplies = [
+      { calls: [], content: 'Got it.' },
+      { calls: [], content: 'Got it.' }
+    ]
+    const planner = new GroqPlanner(registry, client)
+
+    await planner.plan('email Kanuel', {
+      dictionary: [
+        { text: 'Kanuel', description: 'kay null' },
+        { text: 'Kestrel' },
+        { text: '   ', description: 'skip me' }
+      ]
+    })
+
+    expect(client.routerRecords[0].prompt).not.toContain('kay null')
+    expect(client.routerRecords[0].prompt).not.toContain('Kestrel')
+    expect(client.routerRecords[0].prompt).not.toContain('Custom dictionary')
+    const workerContext = client.workerRecords[0].activeNotificationContext ?? ''
+    expect(workerContext).toContain('Kanuel')
+    expect(workerContext).toContain('kay null')
+    expect(workerContext).toContain('Kestrel')
+    expect(workerContext).not.toContain('skip me')
+
+    await planner.plan('hello', { dictionary: [] })
+    expect(client.workerRecords[1].activeNotificationContext ?? '').not.toContain(
+      'Custom dictionary'
+    )
   })
 
   it('logs an estimate of the token cost of each call', async () => {

@@ -11,6 +11,7 @@ import {
   ResilientLlmClient,
   resilientForConfig
 } from './groq'
+import { chooseProviderTools, type ProviderRuntimeConfig } from '../language-providers'
 
 const FIXED_CLOCK = () => new Date(2026, 11, 5, 11, 30, 0)
 
@@ -654,5 +655,188 @@ describe('LLM SSE text streaming', () => {
 
     expect(deltas).toEqual([])
     expect(reply.calls).toEqual([{ name: 'gmail_read', arguments: { query: 'inbox' } }])
+  })
+})
+
+describe('requireTool forwarding across providers', () => {
+  const sampleTool = {
+    name: 'slack_send_message',
+    description: 'Send a Slack message',
+    parameters: { type: 'object', properties: { text: { type: 'string' } } },
+    risk: 'write' as const,
+    requiresConfirmation: true
+  }
+
+  function okResponseFor(provider: ProviderRuntimeConfig['provider'], format?: string): Response {
+    if (provider === 'anthropic') {
+      return new Response(
+        JSON.stringify({
+          content: [{ type: 'text', text: 'ok' }],
+          stop_reason: 'end_turn'
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }
+    if (provider === 'gemini') {
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            { finishReason: 'STOP', content: { parts: [{ text: 'ok' }] } }
+          ]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }
+    if (format === 'responses') {
+      return new Response(
+        JSON.stringify({
+          output: [
+            {
+              type: 'message',
+              content: [{ type: 'output_text', text: 'ok' }]
+            }
+          ]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: 'ok' } }] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )
+  }
+
+  it.each<{
+    label: string
+    config: ProviderRuntimeConfig
+    expectedRequired: unknown
+    expectedDefault: unknown
+    key: 'tool_choice' | 'toolConfig'
+  }>([
+    {
+      label: 'openai chat',
+      config: { provider: 'openai', apiKey: 'sk-test', model: 'gpt-4o' },
+      key: 'tool_choice',
+      expectedRequired: 'required',
+      expectedDefault: 'auto'
+    },
+    {
+      label: 'openai responses',
+      config: { provider: 'openai', apiKey: 'sk-test', model: 'gpt-5.4-pro' },
+      key: 'tool_choice',
+      expectedRequired: 'required',
+      expectedDefault: 'auto'
+    },
+    {
+      label: 'groq',
+      config: { provider: 'groq', apiKey: 'gsk-test', model: 'qwen/qwen3.8-27b' },
+      key: 'tool_choice',
+      expectedRequired: 'required',
+      expectedDefault: 'auto'
+    },
+    {
+      label: 'deepseek',
+      config: { provider: 'deepseek', apiKey: 'ds-test', model: 'deepseek-chat' },
+      key: 'tool_choice',
+      expectedRequired: 'required',
+      expectedDefault: 'auto'
+    },
+    {
+      label: 'openrouter',
+      config: { provider: 'openrouter', apiKey: 'or-test', model: 'openai/gpt-4o-mini' },
+      key: 'tool_choice',
+      expectedRequired: 'required',
+      expectedDefault: 'auto'
+    },
+    {
+      label: 'custom completions',
+      config: {
+        provider: 'custom',
+        apiKey: 'c-test',
+        model: 'my-model',
+        baseUrl: 'https://example.com/v1',
+        customApiFormat: 'completions'
+      },
+      key: 'tool_choice',
+      expectedRequired: 'required',
+      expectedDefault: 'auto'
+    },
+    {
+      label: 'custom responses',
+      config: {
+        provider: 'custom',
+        apiKey: 'c-test',
+        model: 'my-model',
+        baseUrl: 'https://example.com/v1',
+        customApiFormat: 'responses'
+      },
+      key: 'tool_choice',
+      expectedRequired: 'required',
+      expectedDefault: 'auto'
+    },
+    {
+      label: 'mistral',
+      config: { provider: 'mistral', apiKey: 'm-test', model: 'mistral-large-latest' },
+      key: 'tool_choice',
+      expectedRequired: 'any',
+      expectedDefault: 'auto'
+    },
+    {
+      label: 'sarvam stays auto on v1 endpoint',
+      config: { provider: 'sarvam', apiKey: 'sv-test', model: 'sarvam-105b' },
+      key: 'tool_choice',
+      expectedRequired: 'auto',
+      expectedDefault: 'auto'
+    },
+    {
+      label: 'anthropic',
+      config: { provider: 'anthropic', apiKey: 'ant-test', model: 'claude-3-5-sonnet-latest' },
+      key: 'tool_choice',
+      expectedRequired: { type: 'any' },
+      expectedDefault: undefined
+    },
+    {
+      label: 'gemini',
+      config: { provider: 'gemini', apiKey: 'gm-test', model: 'gemini-2.5-flash' },
+      key: 'toolConfig',
+      expectedRequired: { functionCallingConfig: { mode: 'ANY' } },
+      expectedDefault: undefined
+    }
+  ])('maps requireTool for $label', async ({ config, key, expectedRequired, expectedDefault }) => {
+    const bodies: Array<Record<string, unknown>> = []
+    const format =
+      config.customApiFormat === 'responses' || config.model === 'gpt-5.4-pro'
+        ? 'responses'
+        : 'completions'
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+      return okResponseFor(config.provider, format)
+    })
+
+    const client = new ProviderLlmClient(config, {
+      fetch: fetchMock as unknown as typeof fetch,
+      clock: FIXED_CLOCK
+    })
+    await client.choose('Vaibhav', [sampleTool], [], null, null, null, true)
+    await client.choose('Vaibhav', [sampleTool], [], null, null, null, false)
+    await chooseProviderTools(
+      config,
+      {
+        systemPrompt: 'sys',
+        userPrompt: 'Vaibhav',
+        tools: [
+          {
+            name: sampleTool.name,
+            description: sampleTool.description,
+            parameters: sampleTool.parameters
+          }
+        ]
+      },
+      fetchMock as unknown as typeof fetch
+    )
+
+    expect(bodies[0][key]).toEqual(expectedRequired)
+    expect(bodies[1][key]).toEqual(expectedDefault)
+    expect(bodies[2][key]).toEqual(expectedDefault)
   })
 })

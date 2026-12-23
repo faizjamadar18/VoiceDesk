@@ -158,6 +158,59 @@ export function trimTrailingSilence(wav: Uint8Array, options: TrimSilenceOptions
   return output
 }
 
+export const DEFAULT_KOKORO_SAMPLE_RATE = 24_000
+
+export function pcmMimeType(sampleRate = DEFAULT_KOKORO_SAMPLE_RATE): string {
+  return `audio/pcm;rate=${Math.round(sampleRate)}`
+}
+
+export function trimTrailingSilencePcm(
+  samples: Float32Array,
+  sampleRate: number,
+  options: TrimSilenceOptions = {}
+): Float32Array {
+  if (samples.length === 0 || !Number.isFinite(sampleRate) || sampleRate <= 0) {
+    return samples
+  }
+
+  const keepSilenceMs = nonNegative(options.keepSilenceMs, 100)
+  const threshold = nonNegative(options.threshold, 0.004)
+
+  let lastAudible = -1
+  for (let index = samples.length - 1; index >= 0; index -= 1) {
+    if (Math.abs(samples[index]) > threshold) {
+      lastAudible = index
+      break
+    }
+  }
+
+  if (lastAudible < 0) return samples
+
+  const keepFrames = Math.ceil((keepSilenceMs / 1000) * sampleRate)
+  const keep = clamp(lastAudible + 1 + keepFrames, 1, samples.length)
+  if (keep >= samples.length) return samples
+
+  return samples.subarray(0, keep)
+}
+
+export function float32ToPcm16Le(samples: Float32Array): Uint8Array {
+  const output = new Uint8Array(samples.length * 2)
+  const view = new DataView(output.buffer, output.byteOffset, output.byteLength)
+  for (let index = 0; index < samples.length; index += 1) {
+    const raw = samples[index]
+    const clamped = Number.isFinite(raw) ? clamp(raw, -1, 1) : 0
+    const scaled = clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff)
+    view.setInt16(index * 2, clamp(scaled, -0x8000, 0x7fff), true)
+  }
+  return output
+}
+
+export function pcm16DurationMs(bytes: Uint8Array, sampleRate: number): number | null {
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0 || bytes.byteLength < 2) return null
+  const sampleCount = Math.floor(bytes.byteLength / 2)
+  return (sampleCount / sampleRate) * 1000
+}
+
 export function wavDurationMs(wav: Uint8Array): number | null {
   const parsed = parseWav(wav)
   if (!parsed) return null

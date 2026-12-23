@@ -13,6 +13,7 @@ import { planAction } from './actions'
 import { AGENT_REPLY_INSTRUCTION, createSpeechReadyDeltaHandler } from './agent-reply'
 import { chooseCategories, PANEL_FOCUS_NOTE } from './category-router'
 import { GroqRequestTooLargeError } from './groq'
+import { isApprovalPromptText } from '../history/context'
 import { ToolRegistry } from './registry'
 import { buildToolMenu } from './tool-menu'
 import type {
@@ -30,6 +31,12 @@ import type {
 /** The rule planner cannot rewrite, so it asks for the model to be configured. */
 const MODEL_NEEDED_FOR_REWRITE =
   'I need the AI model configured to rewrite your selection.'
+
+const APPROVAL_PROMPT_RETRY_NOTE =
+  'Never write "Approval needed." as plain text. Call the appropriate tool now so the real confirmation card can be shown, or ask the user for the missing detail without claiming approval is needed.'
+
+const APPROVAL_PROMPT_FALLBACK =
+  "I couldn't prepare that confirmation card. Please try asking again."
 
 /** One short question when the category router cannot place the request. */
 const ROUTER_CLARIFY =
@@ -178,6 +185,25 @@ function separateReply(call: ToolCall): ToolCall {
   return clean
 }
 
+function formatDictionaryContext(
+  entries: PlanContext['dictionary']
+): string | null {
+  if (!entries || entries.length === 0) return null
+  const lines: string[] = []
+  for (const entry of entries) {
+    const text = typeof entry?.text === 'string' ? entry.text.trim() : ''
+    if (!text) continue
+    const description =
+      typeof entry.description === 'string' ? entry.description.trim() : ''
+    lines.push(description ? `- ${text} (spoken as "${description}")` : `- ${text}`)
+  }
+  if (lines.length === 0) return null
+  return (
+    'Custom dictionary (preferred spellings for names, terms, and spoken aliases):\n' +
+    lines.join('\n')
+  )
+}
+
 export class GroqPlanner implements Planner {
   private readonly registry: ToolRegistry
   readonly client: LlmClient
@@ -284,23 +310,30 @@ export class GroqPlanner implements Planner {
     const speechStream = mayAnswerDirectly
       ? createSpeechReadyDeltaHandler(transcript, (text) => {
           if (
-            routedCategories !== null &&
-            !routedCategories.includes('chat') &&
-            claimsCompletedAction(text)
+            isApprovalPromptText(text) ||
+            (routedCategories !== null &&
+              !routedCategories.includes('chat') &&
+              claimsCompletedAction(text))
           ) {
             return
           }
           context?.onStage?.({ kind: 'speech_ready', text })
         })
       : null
+    const dictionaryContext = formatDictionaryContext(context?.dictionary)
+    const workerContextParts = [
+      activeNotification,
+      panelReply && PANEL_FOCUS_NOTE,
+      dictionaryContext,
+      !forceTool && AGENT_REPLY_INSTRUCTION,
+      replyTools.size > 0 && TOOL_REPLY_INSTRUCTION
+    ].filter((part): part is string => Boolean(part))
     const reply = await this.chooseWithRetry(
       transcript,
       workerSpecs,
       history,
       context?.selectedText,
-      [activeNotification, panelReply && PANEL_FOCUS_NOTE, !forceTool && AGENT_REPLY_INSTRUCTION,
-        replyTools.size > 0 && TOOL_REPLY_INSTRUCTION]
-        .filter(Boolean).join('\n') || undefined,
+      workerContextParts.join('\n') || undefined,
       images,
       forceTool,
       speechStream?.onDelta,
@@ -309,27 +342,66 @@ export class GroqPlanner implements Planner {
 
     const offered = new Set(chosenSpecs.map((spec) => spec.name))
     const specsByName = new Map(chosenSpecs.map((spec) => [spec.name, spec]))
-    let missingDetailTool: string | null = null
-    for (const call of reply.calls) {
-      // Only a routed turn restricts calls to what call 2 offered. A client
-      // without the router method keeps the legacy registry-wide check.
-      if (canRoute && !offered.has(call.name)) {
-        continue
+    const pickCall = (
+      candidate: LlmReply
+    ): { directive: Directive } | { content: string; missingDetailTool: string | null } => {
+      let missingDetailTool: string | null = null
+      for (const call of candidate.calls) {
+        // Only a routed turn restricts calls to what call 2 offered. A client
+        // without the router method keeps the legacy registry-wide check.
+        if (canRoute && !offered.has(call.name)) {
+          continue
+        }
+        if (call.name === LOOK_AT_SCREEN_SPEC.name) {
+          return { directive: { kind: 'screen', question: transcript } }
+        }
+        const spec = specsByName.get(call.name) ?? this.registry.get(call.name)?.spec
+        if (spec === undefined) {
+          continue
+        }
+        if (!hasRequiredArguments(spec, call.arguments)) {
+          missingDetailTool = call.name
+          continue
+        }
+        return {
+          directive: {
+            kind: 'tool',
+            call: replyTools.has(call.name) ? separateReply(call) : call
+          }
+        }
       }
-      if (call.name === LOOK_AT_SCREEN_SPEC.name) {
-        return { kind: 'screen', question: transcript }
-      }
-      const spec = specsByName.get(call.name) ?? this.registry.get(call.name)?.spec
-      if (spec === undefined) {
-        continue
-      }
-      if (!hasRequiredArguments(spec, call.arguments)) {
-        missingDetailTool = call.name
-        continue
-      }
-      return { kind: 'tool', call: replyTools.has(call.name) ? separateReply(call) : call }
+      return { content: (candidate.content ?? '').trim(), missingDetailTool }
     }
-    const content = (reply.content ?? '').trim()
+
+    let resolved = pickCall(reply)
+    if ('directive' in resolved) {
+      return resolved.directive
+    }
+    if (resolved.content && isApprovalPromptText(resolved.content)) {
+      if (workerSpecs.length === 0) {
+        return { kind: 'answer', message: APPROVAL_PROMPT_FALLBACK }
+      }
+      const retryReply = await this.chooseWithRetry(
+        transcript,
+        workerSpecs,
+        history,
+        context?.selectedText,
+        [...workerContextParts, APPROVAL_PROMPT_RETRY_NOTE].join('\n'),
+        images,
+        true
+      )
+      resolved = pickCall(retryReply)
+      if ('directive' in resolved) {
+        return resolved.directive
+      }
+      if (!resolved.content && resolved.missingDetailTool === null) {
+        return { kind: 'answer', message: APPROVAL_PROMPT_FALLBACK }
+      }
+      if (resolved.content && isApprovalPromptText(resolved.content)) {
+        return { kind: 'answer', message: APPROVAL_PROMPT_FALLBACK }
+      }
+    }
+    const { content, missingDetailTool } = resolved
     if (content) {
       if (
         routedCategories !== null &&

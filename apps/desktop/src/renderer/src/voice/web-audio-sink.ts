@@ -19,6 +19,18 @@ export class WebAudioSink implements SpeechAudioSink {
     return { handle: buffer, duration: buffer.duration }
   }
 
+  async decodePcm16(bytes: Uint8Array, sampleRate: number): Promise<DecodedSpeechAudio> {
+    const context = await this.ensureRunningContext()
+    const sampleCount = Math.floor(bytes.byteLength / 2)
+    const buffer = context.createBuffer(1, sampleCount, sampleRate)
+    const channel = buffer.getChannelData(0)
+    const view = new DataView(bytes.buffer, bytes.byteOffset, sampleCount * 2)
+    for (let i = 0; i < sampleCount; i += 1) {
+      channel[i] = view.getInt16(i * 2, true) / 32768
+    }
+    return { handle: buffer, duration: buffer.duration }
+  }
+
   schedule(handle: unknown, at: number, onEnded: () => void): void {
     const context = this.ensureContext()
     if (context.state === 'suspended') {

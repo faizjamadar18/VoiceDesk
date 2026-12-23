@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import type { VoiceTypeData, VoiceTypeStat } from './types'
 
 export interface VoiceTypeModalProps {
@@ -388,9 +390,10 @@ export function VoiceTypeModal({ isOpen, onClose, data = DEFAULT_VOICE_TYPE_DATA
     window.open(`https://twitter.com/intent/tweet?text=${text}`, '_blank')
   }
 
-  return (
+  const modalElement = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-md p-4 animate-in fade-in duration-200"
+      style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
       onClick={onClose}
     >
       <div
@@ -497,4 +500,8 @@ export function VoiceTypeModal({ isOpen, onClose, data = DEFAULT_VOICE_TYPE_DATA
       </div>
     </div>
   )
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalElement, document.body)
+    : modalElement
 }

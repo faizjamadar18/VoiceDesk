@@ -110,9 +110,7 @@ function formatAudioError(error: unknown): string {
 const SPEECH_WATCHDOG_MIN_MS = 4_000
 const SPEECH_WATCHDOG_MS_PER_WORD = 420
 const SPEECH_WATCHDOG_PAD_MS = 5_000
-/** How long to wait for the first streamed sentence before falling back. */
-const SPEECH_STREAM_START_MS = 10_000
-/** How long a gap between chunks is tolerated before giving up on the stream. */
+/** How long a gap between chunks is tolerated before ending after audio already received. */
 const SPEECH_STREAM_STALL_MS = 15_000
 /** Hard cap on waiting for the player to drain, in case onended never fires. */
 const SPEECH_STREAM_DRAIN_MS = 60_000
@@ -561,7 +559,6 @@ function runSpeechStream({
   let settled = false
   let doneSeen = false
   let chunkCount = 0
-  let watchdog: ReturnType<typeof setTimeout> | null = null
   let stallTimer: ReturnType<typeof setTimeout> | null = null
   let drainTimer: ReturnType<typeof setTimeout> | null = null
   let offChunk: () => void = () => undefined
@@ -572,11 +569,6 @@ function runSpeechStream({
     if (ready) return
     ready = true
     onReady?.()
-  }
-
-  const clearWatchdog = (): void => {
-    if (watchdog !== null) clearTimeout(watchdog)
-    watchdog = null
   }
 
   const clearStall = (): void => {
@@ -590,7 +582,6 @@ function runSpeechStream({
   }
 
   const unsubscribe = (): void => {
-    clearWatchdog()
     clearStall()
     clearDrain()
     offChunk()
@@ -628,6 +619,7 @@ function runSpeechStream({
   }
 
   const finishPlayback = (): void => {
+    player.finish()
     const drain = (): void => {
       clearDrain()
       complete()
@@ -652,11 +644,11 @@ function runSpeechStream({
 
   offChunk = listenerApi.onSpeechChunk((payload) => {
     if (settled || doneSeen || run !== speechRun || payload.requestId !== requestId) return
-    clearWatchdog()
     armStall()
     chunkCount += 1
     // VoiceOS flips speaking only once decoded audio is genuinely scheduled for playback.
     player.enqueue(payload.audio, {
+      mimeType: payload.mimeType,
       onScheduled: () => {
         if (settled || run !== speechRun) return
         safeReady()
@@ -676,7 +668,6 @@ function runSpeechStream({
 
   offDone = listenerApi.onSpeechStreamDone((payload) => {
     if (settled || doneSeen || run !== speechRun || payload.requestId !== requestId) return
-    clearWatchdog()
     clearStall()
     doneSeen = true
     if (chunkCount === 0) {
@@ -701,11 +692,6 @@ function runSpeechStream({
       if (nextText && nextText.trim()) fallbackText = nextText.trim()
     }
   }
-
-  watchdog = setTimeout(() => {
-    watchdog = null
-    fallToWebSpeech(`no speech chunk within ${SPEECH_STREAM_START_MS / 1000}s`)
-  }, SPEECH_STREAM_START_MS)
 
   if (startRemote && api) {
     try {

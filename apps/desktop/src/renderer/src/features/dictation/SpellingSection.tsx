@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import type { JSX } from 'react'
+import type { CSSProperties, JSX } from 'react'
+import { createPortal } from 'react-dom'
 import {
   BookOpenIcon,
   PlusIcon,
@@ -243,14 +244,16 @@ export function SpellingSection({
         </div>
       )}
 
-      {isAddModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="add-word-title"
-          onClick={() => setIsAddModalOpen(false)}
-        >
+      {isAddModalOpen && (() => {
+        const addModal = (
+          <div
+            className="fixed inset-0 z-[300] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-word-title"
+            style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
+            onClick={() => setIsAddModalOpen(false)}
+          >
           <div
             className={`w-full max-w-sm rounded-2xl p-5 shadow-2xl ${
               isDarkMode
@@ -352,17 +355,23 @@ export function SpellingSection({
               </div>
             </div>
           </div>
-        </div>
-      )}
+          </div>
+        )
+        return typeof document !== 'undefined' && document.body
+          ? createPortal(addModal, document.body)
+          : addModal
+      })()}
 
-      {isImportModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="import-keywords-title"
-          onClick={() => setIsImportModalOpen(false)}
-        >
+      {isImportModalOpen && (() => {
+        const importModal = (
+          <div
+            className="fixed inset-0 z-[300] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="import-keywords-title"
+            style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
+            onClick={() => setIsImportModalOpen(false)}
+          >
           <div
             className={`w-full max-w-sm rounded-2xl p-5 shadow-2xl ${
               isDarkMode
@@ -435,8 +444,12 @@ export function SpellingSection({
               </div>
             </div>
           </div>
-        </div>
-      )}
+          </div>
+        )
+        return typeof document !== 'undefined' && document.body
+          ? createPortal(importModal, document.body)
+          : importModal
+      })()}
     </Card>
   )
 }

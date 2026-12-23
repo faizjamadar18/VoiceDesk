@@ -428,6 +428,7 @@ export class OverlayScreenService implements ScreenService {
   private captureContextRevision = 0
   private cachedCleanFrame: CachedCleanFrame | null = null
   private inFlightCleanFrame: InFlightCleanFrame | null = null
+  private pendingOriginPoint: ScreenOverlayPoint | null = null
   private bootSamples: BootSample[] | null = null
   private gestureShots: GestureShot[] = []
   private gestureRegions: RecordedGestureRegion[] = []
@@ -550,13 +551,41 @@ export class OverlayScreenService implements ScreenService {
       displayWatchTimer,
       createPromptEnabled: toggles.createPrompt
     }
-    this.sampleCursor(this.active)
+
+    if (
+      initialCursor &&
+      this.isOverlayReady() &&
+      initialCursor.x >= 0 &&
+      initialCursor.y >= 0 &&
+      initialCursor.x < display.bounds.width &&
+      initialCursor.y < display.bounds.height
+    ) {
+      this.tracker.add(initialCursor)
+      this.pendingOriginPoint = initialCursor
+    } else if (this.isOverlayReady()) {
+      this.sampleCursor(this.active)
+    }
   }
 
   setPointerDown(down: boolean): void {
-    this.pointerDown = Boolean(down)
-    if (this.pointerDown && this.bootSamples) {
-      this.bootSamples.length = 0
+    const next = Boolean(down)
+    const becameDown = next && !this.pointerDown
+    this.pointerDown = next
+    if (next) {
+      if (this.bootSamples) {
+        this.bootSamples.length = 0
+      }
+      if (this.pendingOriginPoint !== null) {
+        this.pendingOriginPoint = null
+        this.tracker.reset()
+      }
+    }
+    if (becameDown && this.active) {
+      this.captureContextRevision += 1
+      if (this.cachedCleanFrame) {
+        this.cachedCleanFrame.stale = true
+      }
+      this.inFlightCleanFrame = null
     }
     this.safeSetPointerDown(this.pointerDown)
   }
@@ -607,7 +636,7 @@ export class OverlayScreenService implements ScreenService {
       .catch(() => null)
       .then(async (): Promise<GestureShot | null> => {
         const current = this.active
-        if (!current || current.id !== sessionId || this.finalizingSessionId === sessionId) {
+        if (!current || current.id !== sessionId) {
           return null
         }
         if (!current.createPromptEnabled || !this.readActionToggles().createPrompt) {
@@ -746,6 +775,7 @@ export class OverlayScreenService implements ScreenService {
     this.captureContextRevision = 0
     this.cachedCleanFrame = null
     this.inFlightCleanFrame = null
+    this.pendingOriginPoint = null
     this.bootSamples = null
     this.gestureShots = []
     this.gestureRegions = []
@@ -777,10 +807,23 @@ export class OverlayScreenService implements ScreenService {
     }
     this.bootSamples = null
     const replay = filterBootSamplesForReplay(samples, active.display.bounds, this.now())
+    const accepted: ScreenOverlayPoint[] = []
+    const wasMarked = this.tracker.marked
     for (const point of replay) {
       if (this.pointerDown) break
       if (this.tracker.add(point)) {
+        accepted.push(point)
+      }
+    }
+    if (accepted.length === 1) {
+      this.pendingOriginPoint = accepted[0]
+    } else if (accepted.length >= 2) {
+      this.pendingOriginPoint = null
+      for (const point of accepted) {
         this.options.overlay.point(point)
+      }
+      if (!wasMarked && this.tracker.marked) {
+        this.handleStrokeStarted()
       }
     }
   }
@@ -1228,6 +1271,10 @@ export class OverlayScreenService implements ScreenService {
 
     const wasMarked = this.tracker.marked
     if (this.tracker.add(relative)) {
+      if (this.pendingOriginPoint) {
+        this.options.overlay.point(this.pendingOriginPoint)
+        this.pendingOriginPoint = null
+      }
       this.options.overlay.point(relative)
       if (!wasMarked && this.tracker.marked) {
         this.handleStrokeStarted()

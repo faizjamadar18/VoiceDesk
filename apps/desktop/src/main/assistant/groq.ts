@@ -1300,7 +1300,7 @@ export class ProviderLlmClient implements LlmClient {
     selectedText?: string | null,
     activeNotificationContext?: string | null,
     images?: readonly AssistantTurnImage[] | null,
-    _requireTool = false,
+    requireTool = false,
     onTextDelta?: (delta: string) => void
   ): Promise<LlmReply> {
     const systemPrompt = buildAssistantSystemPrompt(
@@ -1377,6 +1377,7 @@ export class ProviderLlmClient implements LlmClient {
           tools: requestTools,
           history: requestHistory,
           ...(requestImages.length > 0 ? { images: requestImages } : {}),
+          ...(requireTool && requestTools.length > 0 ? { requireTool: true } : {}),
           temperature: 0.1,
           timeoutMs,
           onTextDelta

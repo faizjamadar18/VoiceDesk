@@ -658,11 +658,11 @@ describe('VoiceOS Onboarding Screens & Shortcut Wiring', () => {
       expect(skipTriggerBtn).toBeTruthy()
       await clickNode(skipTriggerBtn!)
 
-      expect(getText(container)).toContain('Skip dictation setup?')
-      expect(getText(container)).toContain('alt (left)')
+      expect(getText(doc.body)).toContain('Skip dictation setup?')
+      expect(getText(doc.body)).toContain('alt (left)')
 
       const confirmSkipBtn = findAllNodes(
-        container,
+        doc.body,
         (n) => isTag(n, 'button') && getText(n) === 'Skip'
       )[0]
       expect(confirmSkipBtn).toBeTruthy()
@@ -716,7 +716,7 @@ describe('VoiceOS Onboarding Screens & Shortcut Wiring', () => {
       )[0]
       await clickNode(skipBtn!)
       const confirmSkipBtn = findAllNodes(
-        container,
+        doc.body,
         (n) => isTag(n, 'button') && getText(n) === 'Skip'
       )[0]
       await clickNode(confirmSkipBtn!)

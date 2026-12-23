@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
-import type { JSX } from 'react'
+import { useEffect, useState } from 'react'
+import type { CSSProperties, JSX } from 'react'
+import { createPortal } from 'react-dom'
 import voiceDeskLogo from '../../../../../../../assets/logo.svg'
 import type { DeleteAccountResult } from '../../../../shared/types'
-import { useToast } from '../../components/Toast'
+import { UpdateButton } from '../../components/UpdateButton'
 import { DashboardButton } from '../../components/ui/DashboardButton'
 import { Loader2Icon } from '../agent/icons'
 import { Card } from './Card'
@@ -75,7 +76,6 @@ export function AccountSettingsTab({
   userName = 'Faiz .',
   onSignOut
 }: AccountSettingsTabProps): JSX.Element {
-  const { showToast } = useToast()
   const initialFirst = userName.split(' ')[0] || 'Faiz'
   const initialLast = userName.split(' ').slice(1).join(' ') || ''
   const [firstName, setFirstName] = useState(initialFirst)
@@ -83,13 +83,11 @@ export function AccountSettingsTab({
   const [isEditingName, setIsEditingName] = useState(false)
   const [editFirstName, setEditFirstName] = useState(initialFirst)
   const [editLastName, setEditLastName] = useState(initialLast)
-  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [appVersion, setAppVersion] = useState('0.1.0')
-  const updateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     let disposed = false
@@ -107,9 +105,6 @@ export function AccountSettingsTab({
     }
     return () => {
       disposed = true
-      if (updateTimerRef.current) {
-        clearTimeout(updateTimerRef.current)
-      }
     }
   }, [])
 
@@ -123,18 +118,6 @@ export function AccountSettingsTab({
     setFirstName(editFirstName)
     setLastName(editLastName)
     setIsEditingName(false)
-  }
-
-  const handleCheckUpdate = () => {
-    if (updateTimerRef.current) {
-      clearTimeout(updateTimerRef.current)
-    }
-    setIsCheckingUpdate(true)
-    updateTimerRef.current = setTimeout(() => {
-      updateTimerRef.current = null
-      setIsCheckingUpdate(false)
-      showToast("You're up to date.", 'success', 3000)
-    }, 1200)
   }
 
   const handleDeleteAccount = (): void => {
@@ -263,26 +246,7 @@ export function AccountSettingsTab({
             <div className={`px-3 py-1.5 rounded-lg text-sm ${valueColor}`}>{appVersion}</div>
           </div>
 
-          {/* Update control */}
-          <div
-            className="mt-4 flex items-center justify-between gap-4 pt-4"
-            style={{ borderTop: `1px solid ${isDarkMode ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.06)'}` }}
-          >
-            <p className={`text-xs leading-relaxed ${descColor}`}>
-              Check for a new version. Downloads start only when you click Update.
-            </p>
-            <DashboardButton
-              type="button"
-              variant="primary"
-              size="sm"
-              isDarkMode={isDarkMode}
-              onClick={handleCheckUpdate}
-              disabled={isCheckingUpdate}
-              className="px-3 py-1 h-8 flex-shrink-0 whitespace-nowrap"
-            >
-              {isCheckingUpdate ? 'Checking…' : 'Check updates'}
-            </DashboardButton>
-          </div>
+          <UpdateButton placement="settings" isDarkMode={isDarkMode} />
         </Card>
 
         {/* 4. Bottom action buttons */}
@@ -315,19 +279,24 @@ export function AccountSettingsTab({
       </div>
 
       {/* Delete Confirmation Modal */}
-      {showDeleteModal && (
-        <>
-          <div
-            className="fixed inset-0 z-[100]"
-            style={{ backgroundColor: isDarkMode ? 'rgba(0, 0, 0, 0.75)' : 'rgba(0, 0, 0, 0.5)' }}
-            onClick={closeDeleteDialog}
-            role="presentation"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-account-title"
-            className={`fixed top-[50%] left-[50%] z-[110] grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border p-6 shadow-lg duration-200 sm:max-w-lg max-w-md focus:outline-none ${
+      {showDeleteModal && (() => {
+        const deleteModal = (
+          <>
+            <div
+              className="fixed inset-0 z-[120]"
+              style={{
+                backgroundColor: isDarkMode ? 'rgba(0, 0, 0, 0.75)' : 'rgba(0, 0, 0, 0.5)',
+                WebkitAppRegion: 'no-drag'
+              } as CSSProperties}
+              onClick={closeDeleteDialog}
+              role="presentation"
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-account-title"
+              style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
+              className={`fixed top-[50%] left-[50%] z-[130] grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border p-6 shadow-lg duration-200 sm:max-w-lg max-w-md focus:outline-none ${
               isDarkMode
                 ? 'bg-[var(--dark-modal-background)] border-[var(--dark-modal-border)] text-gray-100 shadow-[var(--dark-modal-shadow)]'
                 : 'bg-white border-gray-200 text-gray-900'
@@ -399,7 +368,11 @@ export function AccountSettingsTab({
             </button>
           </div>
         </>
-      )}
+        )
+        return typeof document !== 'undefined' && document.body
+          ? createPortal(deleteModal, document.body)
+          : deleteModal
+      })()}
     </>
   )
 }

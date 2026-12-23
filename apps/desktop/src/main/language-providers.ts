@@ -82,6 +82,7 @@ export interface ProviderToolChoiceRequest {
   tools: readonly ProviderToolDefinition[]
   history?: readonly ProviderToolTurn[]
   images?: readonly ProviderVisionImage[]
+  requireTool?: boolean
   maxTokens?: number
   temperature?: number
   timeoutMs?: number
@@ -801,6 +802,7 @@ export async function chooseProviderTools(
       images: request.images ?? [],
       tools: request.tools,
       history: request.history ?? [],
+      requireTool: request.requireTool,
       maxTokens: request.maxTokens,
       temperature: request.temperature,
       timeoutMs: request.timeoutMs ?? DEFAULT_TEXT_TIMEOUT_MS,
@@ -821,6 +823,7 @@ interface UnifiedRequestParams {
   images: readonly ProviderVisionImage[]
   tools: readonly ProviderToolDefinition[]
   history: readonly ProviderToolTurn[]
+  requireTool?: boolean
   maxTokens?: number
   temperature?: number
   topP?: number
@@ -893,7 +896,7 @@ async function executeOpenAIChatCompletions(
   }
   if (openAiTools.length > 0) {
     body.tools = openAiTools
-    body.tool_choice = 'auto'
+    body.tool_choice = req.requireTool ? 'required' : 'auto'
     const keepNone = /^gpt-6/i.test(model) && body.reasoning_effort === 'none'
     if ('reasoning_effort' in body && !keepNone) {
       delete body.reasoning_effort
@@ -957,7 +960,7 @@ async function executeOpenAIResponses(
   }
   if (mappedTools.length > 0) {
     body.tools = mappedTools
-    body.tool_choice = 'auto'
+    body.tool_choice = req.requireTool ? 'required' : 'auto'
   }
 
   const data = await postOpenAIResponses(
@@ -1029,6 +1032,9 @@ async function executeAnthropic(
   }
   if (anthropicTools.length > 0) {
     body.tools = anthropicTools
+    if (req.requireTool) {
+      body.tool_choice = { type: 'any' }
+    }
   }
 
   const data = await postJsonOrStream({
@@ -1169,6 +1175,9 @@ async function executeGemini(
         }))
       }
     ]
+    if (req.requireTool) {
+      body.toolConfig = { functionCallingConfig: { mode: 'ANY' } }
+    }
   }
 
   const data = await postJsonOrStream({
@@ -1264,7 +1273,7 @@ async function executeGroq(
     }
     if (openAiTools.length > 0) {
       body.tools = openAiTools
-      body.tool_choice = 'auto'
+      body.tool_choice = req.requireTool ? 'required' : 'auto'
     }
 
     const data = await postOpenAIChatCompletion(
@@ -1302,7 +1311,7 @@ async function executeDeepSeek(
     }
     if (openAiTools.length > 0) {
       body.tools = openAiTools
-      body.tool_choice = 'auto'
+      body.tool_choice = req.requireTool ? 'required' : 'auto'
     }
 
     const data = await postOpenAIChatCompletion(
@@ -1349,7 +1358,7 @@ async function executeOpenRouter(
   }
   if (openAiTools.length > 0) {
     body.tools = openAiTools
-    body.tool_choice = 'auto'
+    body.tool_choice = req.requireTool ? 'required' : 'auto'
   }
 
   const data = await postOpenAIChatCompletion(
@@ -1433,6 +1442,7 @@ async function executeSarvam(
     }
     if (openAiTools.length > 0) {
       body.tools = openAiTools
+      // Leave on 'auto': this endpoint is /v1/chat/completions while Sarvam documents 'required' on /v2.
       body.tool_choice = 'auto'
     }
 
@@ -1476,7 +1486,7 @@ async function executeMistral(
     }
     if (openAiTools.length > 0) {
       body.tools = openAiTools
-      body.tool_choice = 'auto'
+      body.tool_choice = req.requireTool ? 'any' : 'auto'
     }
 
     const data = await postOpenAIChatCompletion(
@@ -1534,7 +1544,7 @@ async function executeCustomProviderRequest(
     }
     if (mappedTools.length > 0) {
       body.tools = mappedTools
-      body.tool_choice = 'auto'
+      body.tool_choice = req.requireTool ? 'required' : 'auto'
     }
 
     const data = await postOpenAIResponses(
@@ -1562,7 +1572,7 @@ async function executeCustomProviderRequest(
   }
   if (openAiTools.length > 0) {
     body.tools = openAiTools
-    body.tool_choice = 'auto'
+    body.tool_choice = req.requireTool ? 'required' : 'auto'
   }
 
   const data = await postOpenAIChatCompletion(

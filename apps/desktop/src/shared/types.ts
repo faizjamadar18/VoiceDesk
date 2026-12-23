@@ -1146,6 +1146,11 @@ export const IPC = {
   parakeetDownloadProgress: 'kestrel:parakeet-download-progress',
   parakeetDownloadComplete: 'kestrel:parakeet-download-complete',
   parakeetDownloadError: 'kestrel:parakeet-download-error',
+  updateState: 'kestrel:update-state',
+  updateGetState: 'kestrel:update-get-state',
+  updateCheck: 'kestrel:update-check',
+  updateDownload: 'kestrel:update-download',
+  updateInstall: 'kestrel:update-install',
   ensureKokoro: 'kestrel:ensure-kokoro',
   cancelKokoro: 'kestrel:cancel-kokoro',
   speechLocalStartDownload: 'kestrel:speech-local-start-download',
@@ -1982,6 +1987,8 @@ export interface SpeechChunkPayload {
   index: number
   text: string
   audio: Uint8Array
+  /** Optional MIME type, e.g. 'audio/pcm;rate=24000'. Defaults to WAV when omitted. */
+  mimeType?: string
 }
 
 export interface SpeechStreamDonePayload {
@@ -2558,6 +2565,7 @@ export interface KestrelApi {
   onParakeetDownloadError?: (
     callback: (payload: ParakeetDownloadErrorPayload) => void
   ) => () => void
+  appUpdates?: import('./update').AppUpdates
   ensureKokoro?: () => Promise<void>
   cancelKokoro?: () => Promise<void>
   startLocalSpeechDownload?: (modelId: LocalSpeechModelId) => Promise<SpeechActionResult>

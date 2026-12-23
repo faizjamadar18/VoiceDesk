@@ -610,6 +610,196 @@ describe('NotchController', () => {
     controller.dispose()
   })
 
+  it('applies spellings and shortcuts to both notch display and actionClient without LLM-rewriting action text', async () => {
+    const requests: PolishRequest[] = []
+    const dictation: DictationSettings = {
+      ...DEFAULT_DICTATION_SETTINGS,
+      polishStyle: 'light',
+      spellingEntries: [{ id: 's1', text: 'Kanuel', description: 'kay null' }],
+      replacementEntries: [{ id: 'r1', title: 'my email', content: 'faiz@company.com' }]
+    }
+    const { presenter, controller, actionClient, transcriber } = setup({
+      dictation,
+      polishLlm: {
+        async polish(request) {
+          requests.push(request)
+          return 'Please send faiz@company.com to Kanuel right away!'
+        }
+      }
+    })
+    transcriber.finalText = 'um send my email to kay null'
+
+    controller.start()
+    controller.pushAudio(speech(1), 16_000)
+    controller.stop()
+    controller.audioEnded()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.replacements).toEqual(dictation.replacementEntries)
+    expect(requests[0]?.dictionary).toEqual(dictation.spellingEntries)
+    expect(actionClient.transcripts).toEqual(['um send faiz@company.com to Kanuel'])
+    expect(presenter.payloads.find((p) => p.phase === 'acting')?.transcript).toBe(
+      'Please send faiz@company.com to Kanuel right away!'
+    )
+    expect(presenter.states.at(-1)?.transcript).toBe(
+      'Please send faiz@company.com to Kanuel right away!'
+    )
+
+    controller.dispose()
+  })
+
+  it('applies spellings and shortcuts when polishStyle is none, when polishLlm is missing, or when it throws', async () => {
+    const baseDictation: DictationSettings = {
+      ...DEFAULT_DICTATION_SETTINGS,
+      spellingEntries: [{ id: 's1', text: 'Kanuel', description: 'kay null' }],
+      replacementEntries: [{ id: 'r1', title: 'my email', content: 'faiz@company.com' }]
+    }
+
+    const cases = [
+      {
+        dictation: { ...baseDictation, polishStyle: 'none' as const },
+        polishLlm: {
+          async polish() {
+            throw new Error('should not be called')
+          }
+        },
+        expectedDisplay: 'send faiz@company.com to Kanuel'
+      },
+      {
+        dictation: { ...baseDictation, polishStyle: 'light' as const },
+        polishLlm: undefined,
+        expectedDisplay: 'Send faiz@company.com to Kanuel'
+      },
+      {
+        dictation: { ...baseDictation, polishStyle: 'light' as const },
+        polishLlm: {
+          async polish() {
+            throw new Error('llm down')
+          }
+        },
+        expectedDisplay: 'Send faiz@company.com to Kanuel'
+      }
+    ]
+
+    for (const testCase of cases) {
+      const { presenter, controller, actionClient, transcriber } = setup({
+        dictation: testCase.dictation,
+        polishLlm: testCase.polishLlm
+      })
+      transcriber.finalText = 'send my email to kay null'
+
+      controller.start()
+      controller.pushAudio(speech(1), 16_000)
+      controller.stop()
+      controller.audioEnded()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(actionClient.transcripts).toEqual(['send faiz@company.com to Kanuel'])
+      expect(presenter.states.at(-1)?.transcript).toBe(testCase.expectedDisplay)
+      controller.dispose()
+    }
+  })
+
+  it('does not rewrite typed Agent input with spellings or shortcuts', async () => {
+    const dictation: DictationSettings = {
+      ...DEFAULT_DICTATION_SETTINGS,
+      polishStyle: 'light',
+      spellingEntries: [{ id: 's1', text: 'Kanuel', description: 'kay null' }],
+      replacementEntries: [{ id: 'r1', title: 'my email', content: 'faiz@company.com' }]
+    }
+    const { presenter, controller, actionClient } = setup({ dictation })
+
+    await controller.submitText('send my email to kay null')
+
+    expect(actionClient.transcripts).toEqual(['send my email to kay null'])
+    expect(presenter.states.at(-1)?.transcript).toBe('send my email to kay null')
+    controller.dispose()
+  })
+
+  it('normalizes spellings and shortcuts on screen-question and marked-screen voice turns', async () => {
+    const dictation: DictationSettings = {
+      ...DEFAULT_DICTATION_SETTINGS,
+      polishStyle: 'none',
+      spellingEntries: [{ id: 's1', text: 'Kanuel', description: 'kay null' }],
+      replacementEntries: [{ id: 'r1', title: 'my email', content: 'faiz@company.com' }]
+    }
+
+    const screenQuestion = new FakeScreenService()
+    const ctx1 = setup({ dictation, screen: screenQuestion })
+    ctx1.transcriber.finalText = 'is there any message from kay null or my email on my screen'
+    await completeTurn(ctx1)
+    expect(ctx1.actionClient.screenInputs).toEqual([
+      {
+        question: 'is there any message from Kanuel or faiz@company.com on my screen',
+        imageBase64: SCREEN_FRAME.imageBase64,
+        marked: false
+      }
+    ])
+    ctx1.controller.dispose()
+
+    const markedScreen = new FakeScreenService()
+    markedScreen.turn = { marked: true, frame: SCREEN_FRAME, error: null }
+    const ctx2 = setup({ dictation, screen: markedScreen })
+    ctx2.transcriber.finalText = 'explain kay null using my email'
+    await completeTurn(ctx2)
+    expect(ctx2.actionClient.screenInputs).toEqual([
+      {
+        question: 'explain Kanuel using faiz@company.com',
+        imageBase64: SCREEN_FRAME.imageBase64,
+        marked: true
+      }
+    ])
+    ctx2.controller.dispose()
+  })
+
+  it('preserves [img 1] gesture markers on both actionTranscript and displayTranscript when a shortcut expands', async () => {
+    const dictation: DictationSettings = {
+      ...DEFAULT_DICTATION_SETTINGS,
+      polishStyle: 'light',
+      spellingEntries: [{ id: 's1', text: 'Kanuel', description: 'kay null' }],
+      replacementEntries: [{ id: 'r1', title: 'my email', content: 'faiz@company.com' }]
+    }
+    const screen = new FakeScreenService()
+    screen.turn = {
+      marked: true,
+      frame: SCREEN_FRAME,
+      error: null,
+      gestureShots: [
+        {
+          badge: 1,
+          appName: 'VS Code',
+          windowTitle: 'App.tsx',
+          data: new Uint8Array([0xff, 0xd8, 0xff, 1]),
+          thumbDataUrl: 'data:image/jpeg;base64,thumb1',
+          voicedMsAtCapture: 500,
+          capturedAtMs: 1500
+        }
+      ],
+      speech: { startedAtMs: 1000, endedAtMs: 2000, totalVoicedMs: 1000 }
+    }
+    const ctx = setup({
+      dictation,
+      screen,
+      polishLlm: {
+        async polish() {
+          return 'Look at this and send faiz@company.com to Kanuel.'
+        }
+      }
+    })
+    ctx.transcriber.finalText = 'look at this and send my email to kay null'
+    await completeTurn(ctx)
+
+    expect(ctx.actionClient.transcripts[0]).toContain('[img 1]')
+    expect(ctx.actionClient.transcripts[0]).toContain('faiz@company.com')
+    expect(ctx.actionClient.transcripts[0]).toContain('Kanuel')
+    const display = ctx.presenter.states.at(-1)?.transcript ?? ''
+    expect(display).toContain('[img 1]')
+    expect(display).toContain('faiz@company.com')
+    expect(display).toContain('Kanuel')
+    ctx.controller.dispose()
+  })
+
   it('finalizes on release, runs the action, and hides after the result', async () => {
     const { presenter, controller, actionClient } = setup()
     controller.start()

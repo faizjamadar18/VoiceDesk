@@ -23,7 +23,7 @@ export interface WorkerSpeechEngineOptions {
 }
 
 interface PendingStream {
-  queue: Array<{ text: string; audio: Uint8Array }>
+  queue: Array<{ text: string; audio: Uint8Array; mimeType?: string }>
   receivedChunk: boolean
   done: boolean
   error: Error | null
@@ -137,7 +137,7 @@ export class WorkerSpeechEngine implements SpeechSynthesizerEngine {
   async *stream(
     text: string,
     options?: { voice?: string; speed?: number }
-  ): AsyncIterable<{ text: string; audio: Uint8Array }> {
+  ): AsyncIterable<{ text: string; audio: Uint8Array; mimeType?: string }> {
     let worker: WorkerLike
     try {
       worker = this.ensureWorker()
@@ -254,7 +254,13 @@ export class WorkerSpeechEngine implements SpeechSynthesizerEngine {
           return
         }
         pending.receivedChunk = true
-        pending.queue.push({ text: message.text as string, audio: message.audio as Uint8Array })
+        pending.queue.push({
+          text: message.text as string,
+          audio: message.audio as Uint8Array,
+          ...(typeof message.mimeType === 'string' && message.mimeType
+            ? { mimeType: message.mimeType }
+            : {})
+        })
         this.wake(pending)
         return
       }
@@ -355,7 +361,7 @@ export class WorkerSpeechEngine implements SpeechSynthesizerEngine {
   private async *streamFallback(
     text: string,
     options?: { voice?: string; speed?: number }
-  ): AsyncIterable<{ text: string; audio: Uint8Array }> {
+  ): AsyncIterable<{ text: string; audio: Uint8Array; mimeType?: string }> {
     const fallback = this.fallback
     if (!fallback || typeof fallback.stream !== 'function') {
       throw new Error('Speech worker failed and no streaming fallback engine is available')

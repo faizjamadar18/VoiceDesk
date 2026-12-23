@@ -39,6 +39,7 @@ import {
   MicIcon,
   SpeechModelsIcon
 } from './components/dashboard-icons'
+import { UpdateButton } from './components/UpdateButton'
 import { ThemeProvider, useSystemTheme } from './context/ThemeContext'
 import { DashboardToolbar, type DashboardView } from './components/DashboardToolbar'
 import { ToolbarActions } from './components/ToolbarActions'
@@ -535,6 +536,8 @@ export function DashboardApp(): JSX.Element {
             />
           ))}
         </nav>
+
+        {!isSidebarCollapsed && <UpdateButton placement="sidebar" isDarkMode={isDarkMode} />}
 
         <div
           className={`sidebar-account-container relative ${isSidebarCollapsed ? 'mx-4' : 'mx-3'} mb-3`}

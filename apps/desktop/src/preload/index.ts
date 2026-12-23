@@ -306,6 +306,13 @@ const api: KestrelApi = {
     subscribe<ParakeetDownloadCompletePayload>(IPC.parakeetDownloadComplete, callback),
   onParakeetDownloadError: (callback) =>
     subscribe<ParakeetDownloadErrorPayload>(IPC.parakeetDownloadError, callback),
+  appUpdates: {
+    getState: () => ipcRenderer.invoke(IPC.updateGetState) as Promise<import('../shared/update').UpdateState>,
+    onState: (cb) => subscribe<import('../shared/update').UpdateState>(IPC.updateState, cb),
+    check: () => ipcRenderer.invoke(IPC.updateCheck) as Promise<void>,
+    download: () => ipcRenderer.invoke(IPC.updateDownload) as Promise<void>,
+    install: () => ipcRenderer.invoke(IPC.updateInstall) as Promise<void>
+  },
   ensureKokoro: () => ipcRenderer.invoke(IPC.ensureKokoro) as Promise<void>,
   cancelKokoro: () => ipcRenderer.invoke(IPC.cancelKokoro) as Promise<void>,
   startLocalSpeechDownload: (modelId: LocalSpeechModelId) =>

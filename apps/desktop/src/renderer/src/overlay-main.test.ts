@@ -102,6 +102,8 @@ interface OverlayHarness {
   ctxState: ReturnType<typeof createFakeContext>
   doc: { title: string }
   setDpr: (dpr: number) => void
+  setViewport: (width: number, height: number) => void
+  emitResize: () => void
   rafQueue: FrameRequestCallback[]
 }
 
@@ -110,6 +112,9 @@ async function setupOverlay(options: { dpr?: number } = {}): Promise<OverlayHarn
 
   let nowMs = 1000
   let dpr = options.dpr ?? 1
+  let innerWidth = 1000
+  let innerHeight = 800
+  const resizeListeners: Array<() => void> = []
   const rafQueue: FrameRequestCallback[] = []
   const widthWrites: number[] = []
   const heightWrites: number[] = []
@@ -244,6 +249,15 @@ async function setupOverlay(options: { dpr?: number } = {}): Promise<OverlayHarn
     get devicePixelRatio() {
       return dpr
     },
+    get innerWidth() {
+      return innerWidth
+    },
+    get innerHeight() {
+      return innerHeight
+    },
+    addEventListener: vi.fn((ev: string, cb: () => void) => {
+      if (ev === 'resize') resizeListeners.push(cb)
+    }),
     kestrelOverlay,
     requestAnimationFrame: vi.fn((cb: FrameRequestCallback) => {
       rafQueue.push(cb)
@@ -297,6 +311,13 @@ async function setupOverlay(options: { dpr?: number } = {}): Promise<OverlayHarn
     doc,
     setDpr: (next) => {
       dpr = next
+    },
+    setViewport: (width, height) => {
+      innerWidth = width
+      innerHeight = height
+    },
+    emitResize: () => {
+      for (const cb of resizeListeners) cb()
     },
     rafQueue
   }
@@ -448,5 +469,40 @@ describe('overlay-main', () => {
     })
     await new Promise((r) => setTimeout(r, 0))
     expect(h.sentCaptureErrors.at(-1)).toEqual({ seq: 9, message: 'bitmap boom' })
+  })
+
+  it('resizes canvas backing store on window resize across monitors without wiping when unchanged', async () => {
+    const h = await setupOverlay({ dpr: 1 })
+    h.emitStart({ width: 1920, height: 1080, gestures: true })
+    expect(h.widthWrites).toEqual([1920])
+    expect(h.heightWrites).toEqual([1080])
+
+    // Same size resize must not reassign canvas dimensions
+    h.setViewport(1920, 1080)
+    h.emitResize()
+    expect(h.widthWrites).toEqual([1920])
+    expect(h.heightWrites).toEqual([1080])
+
+    // Moving onto a larger 2x monitor updates canvas backing store (capped at 2x)
+    h.setViewport(2560, 1440)
+    h.setDpr(2.5)
+    h.emitResize()
+    expect(h.widthWrites).toEqual([1920, 5120])
+    expect(h.heightWrites).toEqual([1080, 2880])
+  })
+
+  it('uses solid color fallback when head returns within 0.01px of tail', async () => {
+    const h = await setupOverlay()
+    h.emitStart({ width: 1000, height: 800, gestures: true })
+
+    h.setNow(1000)
+    h.emitPoint({ x: 100, y: 100 })
+    h.setNow(1060)
+    h.emitPoint({ x: 180, y: 100 })
+    h.setNow(1120)
+    h.emitPoint({ x: 100.005, y: 100 })
+    h.flushRaf()
+
+    expect(typeof h.ctxState.strokeStyles.at(-1)).toBe('string')
   })
 })

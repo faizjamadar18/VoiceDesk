@@ -149,7 +149,7 @@ export const DICTIONARY_EXAMPLES: Array<{ text: string; description?: string }> 
 export const REPLACEMENT_EXAMPLES: Array<{ title: string; content: string }> = [
   {
     title: 'my calendar link',
-    content: 'https://cal.com/jonah-dalan-y3igxi/15min'
+    content: 'https://cal.com/faiz-jamadar/15min'
   },
   {
     title: 'patent rewrite',

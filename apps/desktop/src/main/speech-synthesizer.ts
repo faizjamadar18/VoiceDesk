@@ -2,12 +2,21 @@ import { existsSync } from 'node:fs'
 import { kokoroModelPath } from './speech/kokoro-downloader'
 import { dirname, join } from 'node:path'
 import { splitSpeechChunks } from '../shared/speech-chunking'
-import { trimTrailingSilence, wavDurationMs } from './speech-audio'
+import {
+  DEFAULT_KOKORO_SAMPLE_RATE,
+  float32ToPcm16Le,
+  pcm16DurationMs,
+  pcmMimeType,
+  trimTrailingSilence,
+  trimTrailingSilencePcm,
+  wavDurationMs
+} from './speech-audio'
 
 export interface SpeechChunk {
   index: number
   text: string
   audio: Uint8Array
+  mimeType?: string
 }
 
 export interface SpeechSynthesizerEngine {
@@ -18,18 +27,24 @@ export interface SpeechSynthesizerEngine {
   stream?(
     text: string,
     options?: { voice?: string; speed?: number }
-  ): AsyncIterable<{ text: string; audio: Uint8Array }>
+  ): AsyncIterable<{ text: string; audio: Uint8Array; mimeType?: string }>
+}
+
+export interface KokoroRawAudio {
+  audio?: Float32Array
+  sampling_rate?: number
+  toWav: () => ArrayBuffer
 }
 
 export interface KokoroModel {
   generate(
     text: string,
     options?: { voice?: string; speed?: number }
-  ): Promise<{ toWav: () => ArrayBuffer }>
+  ): Promise<KokoroRawAudio>
   stream?(
     text: string,
     options?: { voice?: string; speed?: number }
-  ): AsyncIterable<{ text: string; audio: { toWav: () => ArrayBuffer } }>
+  ): AsyncIterable<{ text: string; audio: KokoroRawAudio }>
 }
 
 export type KokoroModelLoader = () => Promise<KokoroModel>
@@ -180,7 +195,7 @@ export class KokoroSynthesizerEngine implements SpeechSynthesizerEngine {
   async *stream(
     text: string,
     options?: { voice?: string; speed?: number }
-  ): AsyncIterable<{ text: string; audio: Uint8Array }> {
+  ): AsyncIterable<{ text: string; audio: Uint8Array; mimeType?: string }> {
     const sanitized = sanitizeSpeechText(text)
     const chunks = splitSpeechChunks(sanitized)
     if (chunks.length === 0) {
@@ -199,12 +214,29 @@ export class KokoroSynthesizerEngine implements SpeechSynthesizerEngine {
       const startedAt = performance.now()
       const rawAudio = await model.generate(chunk, { voice, speed })
       const generationMs = performance.now() - startedAt
-      const audio = trimTrailingSilence(new Uint8Array(rawAudio.toWav()))
       index += 1
+
+      if (rawAudio.audio instanceof Float32Array) {
+        const sampleRate =
+          typeof rawAudio.sampling_rate === 'number' &&
+          Number.isFinite(rawAudio.sampling_rate) &&
+          rawAudio.sampling_rate > 0
+            ? rawAudio.sampling_rate
+            : DEFAULT_KOKORO_SAMPLE_RATE
+        const trimmed = trimTrailingSilencePcm(rawAudio.audio, sampleRate)
+        const audio = float32ToPcm16Le(trimmed)
+        if (debug) {
+          logChunkTelemetry(index, chunk, generationMs, pcm16DurationMs(audio, sampleRate))
+        }
+        yield { text: chunk, audio, mimeType: pcmMimeType(sampleRate) }
+        continue
+      }
+
+      const audio = trimTrailingSilence(new Uint8Array(rawAudio.toWav()))
       if (debug) {
         logChunkTelemetry(index, chunk, generationMs, wavDurationMs(audio))
       }
-      yield { text: chunk, audio }
+      yield { text: chunk, audio, mimeType: 'audio/wav' }
     }
   }
 
@@ -299,7 +331,12 @@ export class SpeechSynthesizer {
     if (typeof this.engine.stream === 'function') {
       let index = 0
       for await (const chunk of this.engine.stream(trimmed, { voice, speed })) {
-        yield { index: index++, text: chunk.text, audio: chunk.audio }
+        yield {
+          index: index++,
+          text: chunk.text,
+          audio: chunk.audio,
+          ...(chunk.mimeType ? { mimeType: chunk.mimeType } : {})
+        }
       }
       return
     }

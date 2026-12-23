@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import type { JSX } from 'react'
+import type { CSSProperties, JSX } from 'react'
+import { createPortal } from 'react-dom'
 import { PlusIcon, ReplaceIcon, XIcon } from '../../components/dashboard-icons'
 import { useSystemTheme } from '../../context/ThemeContext'
 import { Card } from '../profile/Card'
@@ -225,14 +226,16 @@ export function ReplacementsSection({
         </div>
       )}
 
-      {isAddModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="add-replacement-title"
-          onClick={() => setIsAddModalOpen(false)}
-        >
+      {isAddModalOpen && (() => {
+        const addModal = (
+          <div
+            className="fixed inset-0 z-[300] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-replacement-title"
+            style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
+            onClick={() => setIsAddModalOpen(false)}
+          >
           <div
             className={`w-full max-w-sm rounded-2xl p-5 shadow-2xl ${
               isDarkMode
@@ -331,8 +334,12 @@ export function ReplacementsSection({
               </div>
             </div>
           </div>
-        </div>
-      )}
+          </div>
+        )
+        return typeof document !== 'undefined' && document.body
+          ? createPortal(addModal, document.body)
+          : addModal
+      })()}
     </Card>
   )
 }

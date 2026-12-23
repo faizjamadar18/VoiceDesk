@@ -203,7 +203,7 @@ function paintPointingTrail(): void {
     context.lineJoin = 'round'
 
     let grad: string | CanvasGradient
-    if (dx === 0 && dy === 0) {
+    if (Math.hypot(dx, dy) < 0.01) {
       const headAlpha = Math.max(0, 1 - (now - head.t) / TRAIL_LIFE_MS)
       grad = `hsla(${HUE},100%,60%,${headAlpha})`
     } else {
@@ -1037,6 +1037,13 @@ function handleRejectGesture(payload: ScreenOverlayGestureReject): void {
   }
 }
 
+function handleResize(): void {
+  if (window.innerWidth > 0 && window.innerHeight > 0) {
+    applySize(window.innerWidth, window.innerHeight)
+  }
+}
+
+window.addEventListener?.('resize', handleResize)
 window.kestrelOverlay.onStart(handleStart)
 window.kestrelOverlay.onPoint(handlePoint)
 window.kestrelOverlay.onFinish(handleFinish)
