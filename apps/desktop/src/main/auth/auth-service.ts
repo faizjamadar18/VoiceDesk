@@ -15,64 +15,24 @@ export type AuthState =
   | { status: 'authenticated'; user: AuthUser; tokens: AuthTokens }
   | { status: 'error'; message: string }
 
+type StoredSession = { tokens: AuthTokens; user: AuthUser }
+
 export interface AuthStore {
-  save(session: { tokens: AuthTokens; user: AuthUser }): Promise<void> | void
-  load():
-    | Promise<{ tokens: AuthTokens; user: AuthUser } | null>
-    | { tokens: AuthTokens; user: AuthUser }
-    | null
+  save(session: StoredSession): Promise<void> | void
+  load(): Promise<StoredSession | null> | StoredSession | null
   clear(): Promise<void> | void
+}
+
+/** Older builds saved demo sessions when Supabase was not configured. */
+function canRestoreSession(session: StoredSession | null): session is StoredSession {
+  const token = session?.tokens?.accessToken
+  return !!session?.user && typeof token === 'string' && token.length > 0 && !token.startsWith('dev-')
 }
 
 export interface AuthServiceOptions {
   store?: AuthStore
   onStateChanged?: (state: AuthState) => void
   tokenVerifier?: (tokens: AuthTokens) => Promise<AuthUser>
-  userSyncCallback?: (user: AuthUser) => Promise<void> | void
-}
-
-/**
- * Parses claims from an unverified JWT access token payload (for client-side display).
- */
-function decodeJwtUser(token: string): AuthUser | null {
-  try {
-    const parts = token.split('.')
-    if (parts.length < 2) return null
-    const payloadBase64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
-    const decoded = JSON.parse(
-      Buffer.from(payloadBase64, 'base64').toString('utf8')
-    ) as Record<string, unknown>
-
-    const sub = typeof decoded.sub === 'string' ? decoded.sub : ''
-    const email = typeof decoded.email === 'string' ? decoded.email : ''
-    const metadata =
-      typeof decoded.user_metadata === 'object' && decoded.user_metadata !== null
-        ? (decoded.user_metadata as Record<string, unknown>)
-        : {}
-
-    const name =
-      typeof metadata.full_name === 'string'
-        ? metadata.full_name
-        : typeof metadata.name === 'string'
-          ? metadata.name
-          : undefined
-    const avatarUrl =
-      typeof metadata.avatar_url === 'string'
-        ? metadata.avatar_url
-        : typeof metadata.picture === 'string'
-          ? metadata.picture
-          : undefined
-
-    if (!sub && !email) return null
-    return {
-      id: sub || 'user',
-      email: email || 'user@voicedesk.app',
-      name,
-      avatarUrl
-    }
-  } catch {
-    return null
-  }
 }
 
 export class AuthService {
@@ -80,20 +40,18 @@ export class AuthService {
   private readonly store?: AuthStore
   private readonly onStateChanged?: (state: AuthState) => void
   private readonly tokenVerifier?: (tokens: AuthTokens) => Promise<AuthUser>
-  private readonly userSyncCallback?: (user: AuthUser) => Promise<void> | void
 
   constructor(options: AuthServiceOptions = {}) {
     this.store = options.store
     this.onStateChanged = options.onStateChanged
     this.tokenVerifier = options.tokenVerifier
-    this.userSyncCallback = options.userSyncCallback
 
     if (this.store) {
       const stored = this.store.load()
       if (stored && 'then' in stored) {
         // Promise
         void stored.then((data) => {
-          if (data && data.tokens && data.user) {
+          if (canRestoreSession(data)) {
             this.setState({
               status: 'authenticated',
               user: data.user,
@@ -101,7 +59,7 @@ export class AuthService {
             })
           }
         })
-      } else if (stored && stored.tokens && stored.user) {
+      } else if (canRestoreSession(stored)) {
         this.state = {
           status: 'authenticated',
           user: stored.user,
@@ -140,35 +98,27 @@ export class AuthService {
 
     if (parsed.kind === 'tokens') {
       const tokens = parsed.tokens
-      let user: AuthUser | null = null
+      if (!this.tokenVerifier) {
+        this.setState({ status: 'error', message: 'Authentication is not configured.' })
+        return false
+      }
 
-      if (this.tokenVerifier) {
-        try {
-          user = await this.tokenVerifier(tokens)
-        } catch (error) {
-          this.setState({
-            status: 'error',
-            message: error instanceof Error ? error.message : 'Authentication verification failed'
-          })
-          return false
-        }
-      } else {
-        user = decodeJwtUser(tokens.accessToken) ?? {
-          id: 'user',
-          email: 'user@voicedesk.app'
-        }
+      let user: AuthUser
+      try {
+        user = await this.tokenVerifier(tokens)
+      } catch (error) {
+        this.setState({
+          status: 'error',
+          message: error instanceof Error ? error.message : 'Authentication verification failed'
+        })
+        return false
       }
 
       await this.setSession(tokens, user)
       return true
     }
 
-    // Code flow (PKCE)
-    if (parsed.kind === 'code') {
-      // Code will be exchanged via renderer/Supabase client
-      return true
-    }
-
+    this.setState({ status: 'error', message: 'Sign-in did not return a session. Please try again.' })
     return false
   }
 
@@ -182,14 +132,6 @@ export class AuthService {
       await this.store.save({ tokens, user })
     }
     this.setState(nextState)
-
-    if (this.userSyncCallback) {
-      try {
-        await this.userSyncCallback(user)
-      } catch (error) {
-        console.error('Failed to sync authenticated user:', error)
-      }
-    }
   }
 
   async signOut(): Promise<void> {
@@ -197,30 +139,6 @@ export class AuthService {
       await this.store.clear()
     }
     this.setState({ status: 'unauthenticated' })
-  }
-}
-
-export async function syncUserToBackend(
-  user: AuthUser,
-  apiBaseUrl: string = process.env.API_BASE_URL || 'http://localhost:3001'
-): Promise<boolean> {
-  try {
-    const response = await fetch(`${apiBaseUrl}/api/auth/sync`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        avatarUrl: user.avatarUrl
-      })
-    })
-    return response.ok
-  } catch (error) {
-    console.error('Failed to sync user to backend:', error)
-    return false
   }
 }
 
