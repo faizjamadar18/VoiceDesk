@@ -331,13 +331,7 @@ async function modifiedText(value: unknown, target: string): Promise<string | nu
   }
 }
 
-async function isFile(target: string): Promise<boolean> {
-  try {
-    return (await stat(target)).isFile()
-  } catch {
-    return false
-  }
-}
+// Helper retained for readability if needed; WindowsSearchProvider now uses entryStat directly.
 
 export class WindowsSearchProvider {
   private readonly transport: SearchTransport
@@ -389,8 +383,10 @@ export class WindowsSearchProvider {
       }
 
       let resolved: string
+      let entryStat: Awaited<ReturnType<typeof stat>>
       try {
-        if (!(await isFile(rawPath))) {
+        entryStat = await stat(rawPath)
+        if (!entryStat.isFile() && !entryStat.isDirectory()) {
           continue
         }
         resolved = path.resolve(rawPath)
@@ -404,10 +400,14 @@ export class WindowsSearchProvider {
       seen.add(key)
 
       const target = normalizePathText(rawPath)
+      const isDir = entryStat.isDirectory()
+      const name = displayName(row.name, target)
       results.push({
-        name: displayName(row.name, target),
+        name,
         path: target,
-        sizeBytes: await sizeBytes(row.size, target),
+        kind: isDir ? 'folder' : 'file',
+        extension: isDir ? null : path.extname(target).toLowerCase() || null,
+        sizeBytes: isDir ? null : await sizeBytes(row.size, target),
         modified: await modifiedText(row.modified, target)
       })
       if (results.length >= effectiveLimit) {
