@@ -385,11 +385,16 @@ export class NotchWindowPresenter implements NotchPresenter {
       return
     }
 
+    const bottom = Math.max(
+      region.top + region.height,
+      region.windowHeight ?? 0,
+      ...(region.extraRects ?? []).map((rect) => rect.top + rect.height)
+    )
     const next = Math.max(
       NOTCH_HEIGHT,
       Math.min(
         NOTCH_RESULTS_HEIGHT,
-        Math.ceil(region.top + region.height + NOTCH_CONTENT_MARGIN)
+        Math.ceil(bottom + NOTCH_CONTENT_MARGIN)
       )
     )
     if (next !== this.contentHeight) {
