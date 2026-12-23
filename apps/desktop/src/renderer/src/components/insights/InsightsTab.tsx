@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties, JSX } from 'react'
 import { motion } from 'framer-motion'
+import type { InstalledAppInfo } from '../../../../shared/types'
 import { useSystemTheme } from '../../context/ThemeContext'
+import { mergeAppIcons, toSafeIconMap } from '../../features/dictation/usePinAppSources'
 import { DashboardButton } from '../ui/DashboardButton'
 import { AgentPromptsCard } from './AgentPromptsCard'
 import { AppUsageCard } from './AppUsageCard'
@@ -27,6 +29,7 @@ export interface InsightsBodyProps {
   data: InsightsData
   isLoading: boolean
   isDarkMode: boolean
+  appIcons?: Record<string, string>
   className?: string
 }
 
@@ -49,13 +52,22 @@ function ShareIcon({ className }: { className?: string }): JSX.Element {
   )
 }
 
-export function useInsightsData(): { data: InsightsData; isLoading: boolean } {
+export function useInsightsData(): {
+  data: InsightsData
+  isLoading: boolean
+  appIcons: Record<string, string>
+} {
   const [data, setData] = useState<InsightsData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [dbIcons, setDbIcons] = useState<Record<string, string>>(
+    () => Object.create(null) as Record<string, string>
+  )
+  const [installedApps, setInstalledApps] = useState<InstalledAppInfo[]>([])
 
   useEffect(() => {
     let disposed = false
     let latestRequestId = 0
+    let latestIconsRequestId = 0
     let reloadQueued = false
 
     const loadInsights = async (): Promise<void> => {
@@ -87,25 +99,71 @@ export function useInsightsData(): { data: InsightsData; isLoading: boolean } {
       }
     }
 
+    const loadAppIcons = async (): Promise<void> => {
+      if (disposed) return
+      const requestId = ++latestIconsRequestId
+      const fetchAppIcons = typeof window !== 'undefined' ? window.kestrel?.getAppIcons : undefined
+      if (typeof fetchAppIcons !== 'function') {
+        return
+      }
+
+      try {
+        const icons = await fetchAppIcons()
+        if (!disposed && requestId === latestIconsRequestId) {
+          setDbIcons(toSafeIconMap(icons))
+        }
+      } catch (error) {
+        console.error('Failed to load app icons:', error)
+      }
+    }
+
+    const loadInstalledApps = async (): Promise<void> => {
+      if (disposed) return
+      const fetchInstalledApps =
+        typeof window !== 'undefined' ? window.kestrel?.getInstalledApps : undefined
+      if (typeof fetchInstalledApps !== 'function') {
+        return
+      }
+
+      try {
+        const apps = await fetchInstalledApps()
+        if (!disposed && Array.isArray(apps)) {
+          setInstalledApps(apps)
+        }
+      } catch (error) {
+        console.error('Failed to load installed apps:', error)
+      }
+    }
+
     const scheduleReload = (): void => {
       if (disposed || reloadQueued) return
       reloadQueued = true
       // Coalesce synchronous broadcasts (e.g. history:changed + insights:changed)
-      // into a single getInsights() IPC call while preserving latest-request order.
+      // into a single reload while preserving latest-request order.
       queueMicrotask(() => {
         reloadQueued = false
         if (!disposed) {
           void loadInsights()
+          void loadAppIcons()
         }
       })
     }
 
+    const handleAuthStateChanged = (): void => {
+      if (disposed) return
+      latestIconsRequestId += 1
+      setDbIcons(Object.create(null) as Record<string, string>)
+      scheduleReload()
+    }
+
     void loadInsights()
+    void loadAppIcons()
+    void loadInstalledApps()
 
     const kestrel = typeof window !== 'undefined' ? window.kestrel : undefined
     const unsubscribeInsights = kestrel?.onInsightsChanged?.(scheduleReload)
     const unsubscribeHistory = kestrel?.onHistoryChanged?.(scheduleReload)
-    const unsubscribeAuth = kestrel?.onAuthStateChanged?.(scheduleReload)
+    const unsubscribeAuth = kestrel?.onAuthStateChanged?.(handleAuthStateChanged)
 
     return () => {
       disposed = true
@@ -115,9 +173,15 @@ export function useInsightsData(): { data: InsightsData; isLoading: boolean } {
     }
   }, [])
 
+  const appIcons = useMemo(
+    () => mergeAppIcons(dbIcons, installedApps),
+    [dbIcons, installedApps]
+  )
+
   return {
     data: data ?? EMPTY_INSIGHTS_DATA,
-    isLoading
+    isLoading,
+    appIcons
   }
 }
 
@@ -157,6 +221,7 @@ export function InsightsBody({
   data,
   isLoading,
   isDarkMode,
+  appIcons,
   className = ''
 }: InsightsBodyProps): JSX.Element {
   const neutralTextClass = `text-[13px] leading-relaxed transition-colors duration-200 ${
@@ -187,7 +252,7 @@ export function InsightsBody({
 
           {/* Row 2: Middle 2 Cards (App Usage & Streak) */}
           <motion.div {...sectionAnimation(1)} className="grid gap-4 grid-cols-1 @[600px]:grid-cols-2 lg:grid-cols-2 items-stretch">
-            <AppUsageCard data={data} isDarkMode={isDarkMode} />
+            <AppUsageCard data={data} appIcons={appIcons} isDarkMode={isDarkMode} />
             <StreakCard data={data} isDarkMode={isDarkMode} />
           </motion.div>
 
@@ -204,7 +269,7 @@ export function InsightsBody({
 export function InsightsTab({ className = '' }: InsightsTabProps): JSX.Element {
   const { isDarkMode } = useSystemTheme()
   const [isVoiceTypeModalOpen, setIsVoiceTypeModalOpen] = useState(false)
-  const { data, isLoading } = useInsightsData()
+  const { data, isLoading, appIcons } = useInsightsData()
 
   return (
     <div className={`w-full min-w-0 ${className}`}>
@@ -212,7 +277,12 @@ export function InsightsTab({ className = '' }: InsightsTabProps): JSX.Element {
         <VoiceTypeButton isDarkMode={isDarkMode} onClick={() => setIsVoiceTypeModalOpen(true)} />
       </div>
 
-      <InsightsBody data={data} isLoading={isLoading} isDarkMode={isDarkMode} />
+      <InsightsBody
+        data={data}
+        isLoading={isLoading}
+        appIcons={appIcons}
+        isDarkMode={isDarkMode}
+      />
 
       <VoiceTypeModal
         isOpen={isVoiceTypeModalOpen}
