@@ -121,6 +121,13 @@ describe('main-wiring appearance & theme helpers', () => {
     expect('agentMemory' in badPatch).toBe(false)
   })
 
+  it('falls back to the default voice when a saved voice is no longer bundled', () => {
+    expect(resolveSpeechSynthesisOptions(undefined, {
+      agentVoiceId: 'af_sky',
+      agentVoiceSpeed: 1.2
+    }).voice).toBe('af_heart')
+  })
+
   it('resolves speech synthesis options from caller overrides or persisted settings', () => {
     expect(
       resolveSpeechSynthesisOptions(undefined, {
@@ -149,14 +156,14 @@ describe('main-wiring appearance & theme helpers', () => {
     // Direct Kokoro id passes through; invalid speed falls back to normalized settings speed
     expect(
       resolveSpeechSynthesisOptions(
-        extractSpeechSynthesizeOptions({ voice: 'af_sky', speed: -1 }),
+        extractSpeechSynthesizeOptions({ voice: 'af_bella', speed: -1 }),
         {
           agentVoiceId: 'gemini-live-zephyr',
           agentVoiceSpeed: 0.9
         }
       )
     ).toEqual({
-      voice: 'af_sky',
+      voice: 'af_bella',
       speed: 0.85
     })
   })
