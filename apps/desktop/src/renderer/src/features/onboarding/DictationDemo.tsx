@@ -222,7 +222,7 @@ export function DictationDemo({
           style={{
             bottom: '52px',
             opacity: rawVisible ? 1 : 0,
-            transform: `translateX(-50%) ${rawVisible ? 'translateY(0)' : 'translateY(6px)'}`,
+            transform: rawVisible ? 'translateY(0)' : 'translateY(6px)',
             transition: 'opacity 0.4s ease, transform 0.4s ease',
             background: 'rgba(0, 0, 0, 0.45)',
             backdropFilter: 'blur(12px)',
