@@ -7,6 +7,7 @@ vi.mock('electron', () => ({
   }
 }))
 
+import { app } from 'electron'
 import { ActiveWindowService } from './active-window-service'
 
 describe('ActiveWindowService', () => {
@@ -130,5 +131,104 @@ describe('ActiveWindowService', () => {
       })
     )
     expect(service.getActiveWindow()?.bundleId).toBeNull()
+  })
+
+  it('notifies subscribers when extractFileIconFallback resolves for the still-current active window', async () => {
+    const service = new ActiveWindowService()
+    const subscriber = vi.fn()
+    service.subscribe(subscriber)
+
+    service.handleLine(
+      JSON.stringify({
+        appName: 'Microsoft Edge',
+        title: 'Linear',
+        url: 'https://linear.app/team'
+      })
+    )
+    expect(subscriber).toHaveBeenCalledTimes(1)
+    expect(subscriber.mock.calls[0][0].icon).toBeUndefined()
+
+    const icon = await service.extractFileIconFallback(
+      'Microsoft Edge',
+      'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+      async () => ({ toDataURL: () => 'data:image/png;base64,edgeFallback' }),
+      'linear.app'
+    )
+
+    expect(icon).toBe('data:image/png;base64,edgeFallback')
+    expect(subscriber).toHaveBeenCalledTimes(2)
+    expect(subscriber.mock.calls[1][0].appName).toBe('linear.app')
+    expect(subscriber.mock.calls[1][0].icon).toBe('data:image/png;base64,edgeFallback')
+  })
+
+  it('does not notify subscribers when active window changes before extractFileIconFallback resolves', async () => {
+    const service = new ActiveWindowService()
+    const subscriber = vi.fn()
+    service.subscribe(subscriber)
+
+    service.handleLine(
+      JSON.stringify({
+        appName: 'Microsoft Edge',
+        url: 'https://linear.app/team'
+      })
+    )
+    let resolveIcon!: (img: { toDataURL: () => string }) => void
+    const pendingIcon = new Promise<{ toDataURL: () => string }>((resolve) => {
+      resolveIcon = resolve
+    })
+    const fallbackPromise = service.extractFileIconFallback(
+      'Microsoft Edge',
+      'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+      () => pendingIcon,
+      'linear.app'
+    )
+
+    service.handleLine(JSON.stringify({ appName: 'Slack', iconBase64: 'slackIcon' }))
+    expect(subscriber).toHaveBeenCalledTimes(2)
+
+    resolveIcon({ toDataURL: () => 'data:image/png;base64,edgeLate' })
+    await fallbackPromise
+
+    expect(subscriber).toHaveBeenCalledTimes(2)
+    expect(service.getActiveWindow()?.appName).toBe('Slack')
+    expect(service.getActiveWindow()?.icon).toBe('data:image/png;base64,slackIcon')
+  })
+
+  it('queryActiveWindowOnce extracts fallback icon when iconBase64 is absent and processPath is present', async () => {
+    const getFileIconMock = vi.mocked(app.getFileIcon)
+    getFileIconMock.mockResolvedValueOnce({
+      toDataURL: () => 'data:image/png;base64,onceFallback'
+    } as Awaited<ReturnType<typeof app.getFileIcon>>)
+
+    const service = new ActiveWindowService({
+      findBinary: () => 'C:\\fake\\active-window-listener.exe',
+      execFile: ((
+        _file: string,
+        _options: unknown,
+        cb: (err: Error | null, stdout: string, stderr: string) => void
+      ) => {
+        cb(
+          null,
+          JSON.stringify({
+            appName: 'Notepad',
+            title: 'Untitled',
+            processPath: 'C:\\Windows\\notepad.exe'
+          }),
+          ''
+        )
+        return {} as never
+      }) as never
+    })
+    const subscriber = vi.fn()
+    service.subscribe(subscriber)
+
+    const result = await service.queryActiveWindowOnce()
+    expect(getFileIconMock).toHaveBeenCalledWith('C:\\Windows\\notepad.exe', { size: 'normal' })
+    expect(result?.appName).toBe('Notepad')
+    expect(result?.icon).toBe('data:image/png;base64,onceFallback')
+    expect(service.getActiveWindow()?.icon).toBe('data:image/png;base64,onceFallback')
+    expect(service.getCachedAppIcon('Notepad')).toBe('data:image/png;base64,onceFallback')
+    expect(subscriber).toHaveBeenCalledTimes(1)
+    expect(subscriber.mock.calls[0][0].icon).toBe('data:image/png;base64,onceFallback')
   })
 })
