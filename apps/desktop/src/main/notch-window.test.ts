@@ -119,4 +119,47 @@ describe('NotchWindowPresenter.setRestingEnabled', () => {
 
     presenter.dispose()
   })
+
+  it('expands transparent window height for windowHeight without widening clickable margin, honors extraRects, and shrinks back on close', () => {
+    const { win } = createFakeBrowserWindow()
+    const presenter = new NotchWindowPresenter(win as unknown as Electron.BrowserWindow)
+    presenter.handleReady()
+    win.showInactive()
+    presenter.update({
+      phase: 'result',
+      transcript: 'Check [img 1]',
+      message: 'Done',
+      at: Date.now()
+    })
+
+    const baseRegion = { left: 109, top: 0, width: 502, height: 140 }
+    presenter.setRegion(baseRegion)
+    expect(win.getBounds().height).toBe(300)
+
+    const previewRect = { left: 158, top: 120, width: 320, height: 280 }
+    presenter.setRegion({
+      ...baseRegion,
+      windowHeight: 420,
+      extraRects: [previewRect]
+    })
+    // Window expands to fit windowHeight + NOTCH_CONTENT_MARGIN (12)
+    expect(win.getBounds().height).toBe(432)
+
+    const content = win.getBounds()
+    // Inside notch card -> interactive
+    expect(presenter.isPointInside(content.x + 200, content.y + 80)).toBe(true)
+    // Inside pinned preview rect below card -> interactive
+    expect(presenter.isPointInside(content.x + 250, content.y + 350)).toBe(true)
+    // Transparent expanded margin beside pinned preview -> click-through
+    expect(presenter.isPointInside(content.x + 120, content.y + 350)).toBe(false)
+    // Transparent expanded margin below pinned preview -> click-through
+    expect(presenter.isPointInside(content.x + 250, content.y + 410)).toBe(false)
+
+    // Restoring plain region shrinks window back to baseline height
+    presenter.setRegion(baseRegion)
+    expect(win.getBounds().height).toBe(300)
+    expect(presenter.isPointInside(content.x + 250, content.y + 350)).toBe(false)
+
+    presenter.dispose()
+  })
 })
