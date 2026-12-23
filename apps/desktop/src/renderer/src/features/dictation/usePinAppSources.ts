@@ -16,22 +16,69 @@ function getKestrel(): Window['kestrel'] | undefined {
   return typeof window === 'undefined' ? undefined : window.kestrel
 }
 
-/** Case-insensitive prototype-safe lookup for an app's icon data URL. */
+/** Case-insensitive, trimmed, prototype-safe lookup for an app's icon data URL. */
 export function resolveAppIcon(
   appIcons: Record<string, string> | undefined,
   appName: string
 ): string | undefined {
-  if (!appIcons || !appName) return undefined
+  const trimmed = appName?.trim() ?? ''
+  if (!appIcons || !trimmed) return undefined
   if (Object.hasOwn(appIcons, appName) && appIcons[appName]) {
     return appIcons[appName]
   }
-  const lower = appName.toLowerCase()
+  if (Object.hasOwn(appIcons, trimmed) && appIcons[trimmed]) {
+    return appIcons[trimmed]
+  }
+  const lower = trimmed.toLowerCase()
   for (const [key, value] of Object.entries(appIcons)) {
-    if (value && key.toLowerCase() === lower) {
+    if (value && key.trim().toLowerCase() === lower) {
       return value
     }
   }
   return undefined
+}
+
+/** Copy non-empty icon entries into a null-prototype map so keys like `toString` / `__proto__` are safe. */
+export function toSafeIconMap(
+  icons: Record<string, string> | null | undefined
+): Record<string, string> {
+  const safe = Object.create(null) as Record<string, string>
+  if (!icons || typeof icons !== 'object' || Array.isArray(icons)) {
+    return safe
+  }
+  for (const [name, icon] of Object.entries(icons)) {
+    if (!icon || !name.trim()) continue
+    safe[name] = icon
+  }
+  return safe
+}
+
+/** Merge DB icons over installed-app icons into a null-prototype map (DB takes precedence). */
+export function mergeAppIcons(
+  dbIcons: Record<string, string>,
+  installedApps: readonly InstalledAppInfo[]
+): Record<string, string> {
+  const merged = Object.create(null) as Record<string, string>
+  const seenKeysLower = new Set<string>()
+
+  for (const [name, icon] of Object.entries(dbIcons)) {
+    const trimmed = name.trim()
+    if (!icon || !trimmed) continue
+    merged[name] = icon
+    seenKeysLower.add(trimmed.toLowerCase())
+  }
+
+  for (const app of installedApps) {
+    const trimmed = app.name?.trim() ?? ''
+    if (!app.icon || !trimmed) continue
+    const lower = trimmed.toLowerCase()
+    if (!Object.hasOwn(merged, app.name) && !seenKeysLower.has(lower)) {
+      merged[app.name] = app.icon
+      seenKeysLower.add(lower)
+    }
+  }
+
+  return merged
 }
 
 async function fetchInstalledAppsCached(
@@ -145,35 +192,10 @@ export function usePinAppSources(): UsePinAppSourcesResult {
     }
   }, [refresh])
 
-  const appIcons = useMemo(() => {
-    const merged: Record<string, string> = {}
-    const dbKeysLower = new Set<string>()
-
-    for (const [name, icon] of Object.entries(dbIcons)) {
-      if (!icon) continue
-      Object.defineProperty(merged, name, {
-        value: icon,
-        enumerable: true,
-        writable: true,
-        configurable: true
-      })
-      dbKeysLower.add(name.toLowerCase())
-    }
-
-    for (const app of installedApps) {
-      if (!app.icon) continue
-      if (!Object.hasOwn(merged, app.name) && !dbKeysLower.has(app.name.toLowerCase())) {
-        Object.defineProperty(merged, app.name, {
-          value: app.icon,
-          enumerable: true,
-          writable: true,
-          configurable: true
-        })
-      }
-    }
-
-    return merged
-  }, [dbIcons, installedApps])
+  const appIcons = useMemo(
+    () => mergeAppIcons(dbIcons, installedApps),
+    [dbIcons, installedApps]
+  )
 
   return { usedApps, installedApps, appIcons, refresh }
 }
