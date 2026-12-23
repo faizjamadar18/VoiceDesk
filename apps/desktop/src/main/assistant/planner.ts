@@ -64,6 +64,14 @@ export class RulePlanner implements Planner {
       }
     }
 
+    const folderTarget = listFolderQuery(transcript)
+    if (folderTarget !== null) {
+      return {
+        kind: 'tool',
+        call: { name: 'list_folder', arguments: { folder: folderTarget } }
+      }
+    }
+
     const weatherLocation = matchWeather(transcript)
     if (weatherLocation !== null) {
       return {
@@ -457,6 +465,15 @@ export class FallbackPlanner implements Planner {
 const FILE_SEARCH_PATTERN =
   /^(?:find|search|show)\s+(?:me\s+)?(?:for\s+)?(?:my\s+)?files?\s+(?:named|called|for)\s+(?<query>.+)$/i
 
+const LIST_FOLDER_EXPLICIT_PATTERN =
+  /^(?:(?:list|show|open|view|browse)\s+(?:me\s+)?(?:(?:what(?:'s| is)\s+(?:in|inside)|the\s+(?:files|contents|items)\s+(?:in|inside|of))\s+)?|(?:what(?:'s| is)\s+(?:in|inside)\s+))(?:(?:the|my|our)\s+)?(?<folder>.+?)\s+(?:folder|directory)$/i
+
+const LIST_FOLDER_DIRECT_PATTERN =
+  /^(?:list|show(?:\s+me)?\s+(?:what(?:'s| is)\s+(?:in|inside))|what(?:'s| is)\s+(?:in|inside)|list\s+(?:the\s+)?(?:files|contents|items)\s+(?:in|inside|of))\s+(?:(?:the|my|our)\s+)?(?<folder>.+)$/i
+
+const OPEN_KNOWN_FOLDER_PATTERN =
+  /^(?:open|show|view|browse)\s+(?:me\s+)?(?:(?:the|my|our)\s+)?(?<folder>desktop|documents?|docs|downloads?|pictures|photos|videos?|home)$/i
+
 const CREATE_FOLDER_PATTERN =
   /^(?:create|make|new)\s+(?:a\s+)?(?:new\s+)?folder\s+(?:called\s+|named\s+)?(?<name>.+?)(?:\s+(?:on|in|inside|under)\s+(?<location>.+))?$/i
 
@@ -548,6 +565,28 @@ export function fileSearchQuery(transcript: string): string | null {
   query = query.replace(/^["']+|["']+$/g, '')
   query = query.replace(/[.,!?;:]+$/, '')
   return query || null
+}
+
+export function listFolderQuery(transcript: string): string | null {
+  const normalized = collapseWhitespace(transcript).replace(/[.,!?;:?]+$/, '')
+  if (!normalized) {
+    return null
+  }
+  for (const pattern of [
+    LIST_FOLDER_EXPLICIT_PATTERN,
+    LIST_FOLDER_DIRECT_PATTERN,
+    OPEN_KNOWN_FOLDER_PATTERN
+  ]) {
+    const match = pattern.exec(normalized)
+    if (match === null) continue
+    const folder = cleanFragment(match.groups?.folder ?? '')
+      .replace(/\s+(?:folder|directory)$/i, '')
+      .trim()
+    if (folder) {
+      return folder
+    }
+  }
+  return null
 }
 
 export function queryFromUrl(url: string): string {
