@@ -266,6 +266,8 @@ function actionResponse(partial: {
   requiresConfirmation?: boolean | null
   planId?: string | null
   results?: Array<Record<string, unknown>> | null
+  folder?: string | null
+  totalCount?: number | null
   canUndo?: boolean | null
   target?: string | null
   card?: Record<string, unknown> | null
@@ -286,6 +288,8 @@ function actionResponse(partial: {
     requiresConfirmation: partial.requiresConfirmation ?? null,
     planId: partial.planId ?? null,
     results: partial.results ?? null,
+    ...(partial.folder !== undefined ? { folder: partial.folder } : {}),
+    ...(partial.totalCount !== undefined ? { totalCount: partial.totalCount } : {}),
     canUndo: partial.canUndo ?? null,
     target: partial.target ?? null,
     card: partial.card ?? null,
@@ -391,7 +395,9 @@ function renderToolReply(
   const message = !title ? outcome.message : !details || included ? title : `${title}\n${details}`
   // A lookup's facts are only known after it runs. The app and browser
   // launchers also carry the 'read' label but only need acknowledgment.
-  const factual = spec.risk === 'read' && !['open_app', 'web_search', 'search_files'].includes(name)
+  const factual =
+    spec.risk === 'read' &&
+    !['open_app', 'web_search', 'search_files', 'list_folder'].includes(name)
   const spokenResponse = factual || reply.spokenResponse.includes('{result}')
     ? outcome.spokenResponse || outcome.message
     : reply.spokenResponse
@@ -1437,11 +1443,13 @@ export class AssistantService {
     transcript: string,
     outcome: ToolOutcome
   ): boolean {
-    // The edit_text, draft_reply, and create_prompt results are already final.
+    // The edit_text, draft_reply, create_prompt, search_files, and list_folder results are already final.
     if (
       toolName === 'edit_text' ||
       toolName === 'draft_reply' ||
-      toolName === 'create_prompt'
+      toolName === 'create_prompt' ||
+      toolName === 'search_files' ||
+      toolName === 'list_folder'
     ) {
       return false
     }
@@ -1801,6 +1809,8 @@ function outcomeResponse(
     requiresConfirmation: outcome.requiresConfirmation || null,
     planId,
     results: outcome.results != null ? [...outcome.results] : null,
+    folder: outcome.folder ?? null,
+    totalCount: outcome.totalCount ?? null,
     canUndo: outcome.canUndo || null,
     target: outcome.target ?? null,
     card: outcome.card ?? null,
