@@ -1,18 +1,3 @@
-const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec'
-]
-
 export type FileKind = 'pdf' | 'doc' | 'sheet' | 'slides' | 'image' | 'archive' | 'code' | 'file'
 
 const BADGES: Record<string, string> = {
@@ -102,9 +87,30 @@ export function fileKind(name: string): FileKind {
   return KINDS[fileExtension(name)] ?? 'file'
 }
 
-/** Human-sized file sizes; exact bytes below 1 KB. */
-export function formatFileSize(sizeBytes: number | null): string {
-  if (sizeBytes === null || !Number.isFinite(sizeBytes) || sizeBytes < 0) return '—'
+/** Truncate the middle of a filename while keeping the start and extension visible. */
+export function middleTruncate(name: string, maxLength = 24): string {
+  if (name.length <= maxLength) return name
+  if (maxLength <= 1) return name.slice(0, Math.max(0, maxLength))
+  const head = Math.ceil((maxLength - 1) * 0.6)
+  const tail = maxLength - 1 - head
+  return tail > 0
+    ? `${name.slice(0, head)}…${name.slice(-tail)}`
+    : `${name.slice(0, head)}…`
+}
+
+/** Human-sized file sizes; exact bytes below 1 KB, em-dash for folders or null. */
+export function formatFileSize(
+  sizeBytes: number | null,
+  kind?: 'file' | 'folder'
+): string {
+  if (
+    kind === 'folder' ||
+    sizeBytes === null ||
+    !Number.isFinite(sizeBytes) ||
+    sizeBytes < 0
+  ) {
+    return '—'
+  }
   if (sizeBytes < 1024) return `${Math.round(sizeBytes)} B`
 
   const units = ['KB', 'MB', 'GB', 'TB']
@@ -118,9 +124,27 @@ export function formatFileSize(sizeBytes: number | null): string {
   return `${rounded} ${units[unit]}`
 }
 
-/** Short local date for the result row; empty when the timestamp is unusable. */
-export function formatFileModified(modified: string): string {
+/** VoiceOS-style local modified label; em-dash when blank or invalid. */
+export function formatFileModified(
+  modified: string,
+  now: Date = new Date()
+): string {
+  if (!modified || !modified.trim()) return '—'
   const date = new Date(modified)
-  if (Number.isNaN(date.getTime())) return ''
-  return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`
+  if (Number.isNaN(date.getTime())) return '—'
+  const startOfDay = (value: Date): number =>
+    new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime()
+  const dayDiff = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000)
+  if (dayDiff === 0) {
+    return date.toLocaleTimeString(undefined, {
+      hour: 'numeric',
+      minute: '2-digit'
+    })
+  }
+  if (dayDiff === 1) return 'Yesterday'
+  return date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(date.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {})
+  })
 }
