@@ -15,6 +15,8 @@ import type {
   ScreenRect
 } from './screen-service'
 
+export const GESTURE_CAPTURE_TIMEOUT_MS = 4_000
+
 interface FinishWaiter {
   resolve: () => void
   reject: (error: Error) => void
@@ -28,6 +30,11 @@ interface ComposeWaiter {
 interface GestureCaptureWaiter {
   resolve: (captured: ScreenOverlayGestureCaptured) => void
   reject: (error: Error) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
+function boundsMatch(a: ScreenRect, b: ScreenRect): boolean {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 }
 
 function toBytes(value: unknown): Uint8Array | null {
@@ -107,6 +114,8 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
   private pendingPointerDown: boolean | null = null
   private finishWaiter: FinishWaiter | null = null
   private composeWaiter: ComposeWaiter | null = null
+  private readonly readyListeners = new Set<() => void>()
+  private readonly strokeStartedListeners = new Set<() => void>()
   private readonly gestureListeners = new Set<
     (gesture: ScreenOverlayGestureDetected) => void
   >()
@@ -116,15 +125,39 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     if (this.disposed) return
     this.ready = true
     const start = this.pendingStart
-    if (!start) return
-    this.pendingStart = null
-    this.send(SCREEN_OVERLAY_IPC.start, start)
-    for (const point of this.pendingPoints) {
-      this.send(SCREEN_OVERLAY_IPC.point, point)
+    if (start) {
+      this.pendingStart = null
+      this.send(SCREEN_OVERLAY_IPC.start, start)
+      for (const point of this.pendingPoints) {
+        this.send(SCREEN_OVERLAY_IPC.point, point)
+      }
+      this.pendingPoints = []
+      if (this.pendingPointerDown !== null) {
+        this.send(SCREEN_OVERLAY_IPC.setPointerDown, this.pendingPointerDown)
+      }
     }
-    this.pendingPoints = []
-    if (this.pendingPointerDown !== null) {
-      this.send(SCREEN_OVERLAY_IPC.setPointerDown, this.pendingPointerDown)
+    for (const listener of [...this.readyListeners]) {
+      try {
+        listener()
+      } catch (error) {
+        console.error('[overlay] ready listener failed', error)
+      }
+    }
+  }
+
+  private readonly handlePageTitleUpdated = (
+    event: { preventDefault?: () => void } | undefined,
+    title: string
+  ): void => {
+    if (this.disposed || this.win.isDestroyed()) return
+    if (typeof title !== 'string' || !title.startsWith('stroke:')) return
+    event?.preventDefault?.()
+    for (const listener of [...this.strokeStartedListeners]) {
+      try {
+        listener()
+      } catch (error) {
+        console.error('[overlay] stroke listener failed', error)
+      }
     }
   }
 
@@ -186,6 +219,7 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     const waiter = this.gestureCaptureWaiters.get(candidate.seq)
     if (!waiter) return
     this.gestureCaptureWaiters.delete(candidate.seq)
+    clearTimeout(waiter.timer)
 
     const bytes = toBytes(candidate.full)
     if (!bytes || bytes.length === 0) {
@@ -212,6 +246,7 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     const waiter = this.gestureCaptureWaiters.get(seq)
     if (!waiter) return
     this.gestureCaptureWaiters.delete(seq)
+    clearTimeout(waiter.timer)
     waiter.reject(
       new Error(errorText(payload, 'The overlay could not composite the gesture crop.'))
     )
@@ -255,7 +290,30 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     win.webContents.on('did-start-loading', this.handleLoadStart)
     win.webContents.on('did-finish-load', this.handleDidFinishLoad)
     win.webContents.on('render-process-gone', this.handleGone)
+    win.on('page-title-updated', this.handlePageTitleUpdated)
     win.on('closed', this.handleClosed)
+  }
+
+  isReady(): boolean {
+    return this.ready
+  }
+
+  onReady(callback: () => void): () => void {
+    this.readyListeners.add(callback)
+    return () => {
+      this.readyListeners.delete(callback)
+    }
+  }
+
+  onStrokeStarted(callback: () => void): () => void {
+    this.strokeStartedListeners.add(callback)
+    return () => {
+      this.strokeStartedListeners.delete(callback)
+    }
+  }
+
+  fitBounds(bounds: ScreenRect): void {
+    this.applyBounds(bounds)
   }
 
   show(
@@ -283,9 +341,14 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     }
     this.win.setAlwaysOnTop(true, 'screen-saver')
     this.win.showInactive()
+    if (process.platform === 'win32') {
+      this.win.moveTop?.()
+      this.win.webContents.invalidate?.()
+    }
   }
 
   hide(): void {
+    this.pendingPointerDown = null
     if (this.disposed || this.win.isDestroyed()) return
     this.win.hide()
   }
@@ -294,6 +357,10 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
     if (this.disposed || this.win.isDestroyed()) return
     this.win.setAlwaysOnTop(true, 'screen-saver')
     this.win.showInactive()
+    if (process.platform === 'win32') {
+      this.win.moveTop?.()
+      this.win.webContents.invalidate?.()
+    }
   }
 
   setGestures(enabled: boolean): void {
@@ -337,9 +404,16 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
       }
       const existing = this.gestureCaptureWaiters.get(request.seq)
       if (existing) {
+        clearTimeout(existing.timer)
         existing.reject(new Error('The gesture capture was superseded.'))
       }
-      this.gestureCaptureWaiters.set(request.seq, { resolve, reject })
+      const timer = setTimeout(() => {
+        const current = this.gestureCaptureWaiters.get(request.seq)
+        if (!current || current.timer !== timer) return
+        this.gestureCaptureWaiters.delete(request.seq)
+        current.reject(new Error('The gesture screenshot timed out.'))
+      }, GESTURE_CAPTURE_TIMEOUT_MS)
+      this.gestureCaptureWaiters.set(request.seq, { resolve, reject, timer })
       this.send(SCREEN_OVERLAY_IPC.captureGesture, request)
     })
   }
@@ -407,6 +481,7 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
   cancel(): void {
     this.pendingStart = null
     this.pendingPoints = []
+    this.pendingPointerDown = null
     this.rejectFinish(new Error('The screen capture was cancelled.'))
     this.rejectCompose(new Error('The screen capture was cancelled.'))
     this.rejectAllGestureCaptures(new Error('The screen capture was cancelled.'))
@@ -434,11 +509,14 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
       SCREEN_OVERLAY_IPC.gestureCaptureError,
       this.handleGestureCaptureError
     )
+    this.readyListeners.clear()
+    this.strokeStartedListeners.clear()
     this.gestureListeners.clear()
     if (!this.win.isDestroyed()) {
       this.win.webContents.removeListener('did-start-loading', this.handleLoadStart)
       this.win.webContents.removeListener('did-finish-load', this.handleDidFinishLoad)
       this.win.webContents.removeListener('render-process-gone', this.handleGone)
+      this.win.removeListener('page-title-updated', this.handlePageTitleUpdated)
       this.win.removeListener('closed', this.handleClosed)
     }
     this.rejectFinish(new Error('The screen overlay was disposed.'))
@@ -461,6 +539,7 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
 
   private rejectAllGestureCaptures(error: Error): void {
     for (const waiter of this.gestureCaptureWaiters.values()) {
+      clearTimeout(waiter.timer)
       waiter.reject(error)
     }
     this.gestureCaptureWaiters.clear()
@@ -478,11 +557,20 @@ export class OverlayWindowPresenter implements ScreenOverlayController {
 
   private applyBounds(bounds: ScreenRect): void {
     if (this.disposed || this.win.isDestroyed()) return
-    this.win.setBounds({
+    const target: ScreenRect = {
       x: Math.round(bounds.x),
       y: Math.round(bounds.y),
       width: Math.max(1, Math.round(bounds.width)),
       height: Math.max(1, Math.round(bounds.height))
-    })
+    }
+    if (typeof this.win.getBounds !== 'function') {
+      this.win.setBounds(target)
+      return
+    }
+    if (boundsMatch(this.win.getBounds(), target)) return
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      this.win.setBounds(target)
+      if (boundsMatch(this.win.getBounds(), target)) return
+    }
   }
 }
