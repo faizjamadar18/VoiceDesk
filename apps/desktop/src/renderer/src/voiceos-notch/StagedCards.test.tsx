@@ -5,9 +5,13 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NotchStagedDraft, NotchStagedPrompt } from '../../../shared/types'
 import {
+  ShotFadePreview,
+  ShotPreviewBoundsContext,
+  ShotPreviewExtentContext,
   VoiceOsBottomComposer,
   VoiceOsMarkdown,
   VoiceOsPrompt,
+  layoutShotPreview,
   moveMarkersToSentenceEnds,
   renderTranscriptWithShotChips,
   splitTranscriptMarkers
@@ -39,6 +43,7 @@ interface MockDomNode {
 
 type DocListener = (event: Record<string, unknown>) => void
 const docListeners = new Map<string, Set<{ fn: DocListener; capture: boolean }>>()
+const winListeners = new Map<string, Set<{ fn: DocListener; capture: boolean }>>()
 
 function setupMockDom(): void {
   const doc = minDocument as unknown as {
@@ -178,8 +183,22 @@ function setupMockDom(): void {
   if (!win.Element) win.Element = globals.Element
   if (!win.HTMLElement) win.HTMLElement = globals.HTMLElement
   if (!win.Node) win.Node = globals.Node
-  if (!win.addEventListener) win.addEventListener = () => {}
-  if (!win.removeEventListener) win.removeEventListener = () => {}
+  win.addEventListener = (type: string, fn: DocListener, captureArg?: boolean | AddEventListenerOptions) => {
+    const capture = typeof captureArg === 'boolean' ? captureArg : Boolean(captureArg?.capture)
+    const bucket = winListeners.get(type) ?? new Set()
+    bucket.add({ fn, capture })
+    winListeners.set(type, bucket)
+  }
+  win.removeEventListener = (type: string, fn: DocListener, captureArg?: boolean | EventListenerOptions) => {
+    const capture = typeof captureArg === 'boolean' ? captureArg : Boolean(captureArg?.capture)
+    const bucket = winListeners.get(type)
+    if (!bucket) return
+    for (const entry of bucket) {
+      if (entry.fn === fn && entry.capture === capture) {
+        bucket.delete(entry)
+      }
+    }
+  }
   const docRecord = doc as unknown as Record<string, unknown>
   if (!docRecord.defaultView) docRecord.defaultView = win
   const defaultView = docRecord.defaultView as Record<string, unknown>
@@ -207,6 +226,14 @@ function dispatchDocumentMouseDown(target: unknown): void {
   if (!bucket) return
   for (const entry of [...bucket]) {
     entry.fn({ target, preventDefault: () => {}, stopPropagation: () => {} })
+  }
+}
+
+function dispatchWindowKeyDown(event: Record<string, unknown>): void {
+  const bucket = winListeners.get('keydown')
+  if (!bucket) return
+  for (const entry of [...bucket]) {
+    entry.fn(event)
   }
 }
 
@@ -279,6 +306,7 @@ describe('VoiceOS 0.1.45 transcript shot markers & prompt markdown', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     docListeners.clear()
+    winListeners.clear()
     const doc = globalThis.document as unknown as {
       body: { appendChild: (n: MockDomNode) => void; removeChild: (n: MockDomNode) => void }
       createElement: (tag: string) => MockDomNode
@@ -344,8 +372,9 @@ describe('VoiceOS 0.1.45 transcript shot markers & prompt markdown', () => {
 
     const chips = collectNodes(container, (n) => hasClass(n, 'agent-notch-prompt-image-ref'))
     expect(chips).toHaveLength(2)
-    expect(getAttr(chips[0], 'role')).toBe('img')
+    expect(getAttr(chips[0], 'role')).toBe('button')
     expect(getAttr(chips[0], 'aria-label')).toBe('Screenshot 1')
+    expect(getAttr(chips[1], 'role')).toBe('img')
     expect(getAttr(chips[1], 'aria-label')).toBe('Screenshot 2')
 
     // Hovering chip 2 without thumb does NOT open a portal preview
@@ -592,6 +621,7 @@ describe('StagedCards: NotchCopyButton, StagedDraftCard, StagedPromptCard', () =
   beforeEach(() => {
     vi.useFakeTimers()
     docListeners.clear()
+    winListeners.clear()
     const doc = globalThis.document as unknown as {
       body: { appendChild: (n: MockDomNode) => void; removeChild: (n: MockDomNode) => void }
       createElement: (tag: string) => MockDomNode
@@ -881,5 +911,320 @@ describe('StagedCards: NotchCopyButton, StagedDraftCard, StagedPromptCard', () =
       )
     })
     expect(onCopy).toHaveBeenLastCalledWith('prompt-2', 'Next prompt')
+  })
+
+  it('supports hover and click-to-pin on TranscriptShotChip without triggering VoiceOsPrompt edit or expand, and keeps thumb=null non-interactive', async () => {
+    const thumb = 'data:image/png;base64,PINCHIP'
+    const onStartEdit = vi.fn()
+    const docBody = (globalThis.document as unknown as { body: MockDomNode }).body
+
+    await act(async () => {
+      root.render(
+        createElement(VoiceOsPrompt, {
+          text: 'Inspect [img 1] and [img 2].',
+          gestureShotThumbs: { 1: thumb },
+          onStartEdit
+        })
+      )
+    })
+
+    const chips = collectNodes(container, (n) => hasClass(n, 'agent-notch-prompt-image-ref'))
+    expect(chips).toHaveLength(2)
+    const chipWithThumb = chips[0]
+    const chipWithoutThumb = chips[1]
+
+    expect(getAttr(chipWithThumb, 'role')).toBe('button')
+    expect(getAttr(chipWithThumb, 'tabIndex')).toBe('0')
+    expect(getAttr(chipWithThumb, 'aria-expanded')).toBe('false')
+    expect((getProps(chipWithThumb)?.style as Record<string, unknown>).cursor).toBe('pointer')
+
+    expect(getAttr(chipWithoutThumb, 'role')).toBe('img')
+    expect(getAttr(chipWithoutThumb, 'tabIndex')).toBeUndefined()
+    expect(getAttr(chipWithoutThumb, 'aria-expanded')).toBeUndefined()
+    expect((getProps(chipWithoutThumb)?.style as Record<string, unknown>).cursor).toBeUndefined()
+
+    // Click pins preview and stops propagation (does NOT trigger onStartEdit)
+    const clickStop = vi.fn()
+    const mouseDownStop = vi.fn()
+    const mouseDownPrevent = vi.fn()
+    await act(async () => {
+      ;(getProps(chipWithThumb)?.onMouseDown as ((e: Record<string, unknown>) => void) | undefined)?.({
+        stopPropagation: mouseDownStop,
+        preventDefault: mouseDownPrevent
+      })
+      ;(getProps(chipWithThumb)?.onClick as ((e: Record<string, unknown>) => void) | undefined)?.({
+        stopPropagation: clickStop
+      })
+    })
+    expect(mouseDownStop).toHaveBeenCalled()
+    expect(mouseDownPrevent).toHaveBeenCalled()
+    expect(clickStop).toHaveBeenCalled()
+    expect(onStartEdit).not.toHaveBeenCalled()
+    expect(getAttr(chipWithThumb, 'aria-expanded')).toBe('true')
+
+    const findPreviewBox = () =>
+      findNode(docBody, (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.position === 'fixed')
+    expect(findPreviewBox()).not.toBeNull()
+    expect((getProps(findPreviewBox()!)?.style as Record<string, unknown>).pointerEvents).toBe('auto')
+
+    // Mouse leave keeps pinned preview open
+    await act(async () => {
+      ;(getProps(chipWithThumb)?.onMouseLeave as (() => void) | undefined)?.()
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(findPreviewBox()).not.toBeNull()
+
+    // Clicking inside the pinned preview card does NOT dismiss it
+    await act(async () => {
+      dispatchDocumentMouseDown(findPreviewBox())
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(findPreviewBox()).not.toBeNull()
+
+    // Clicking outside chip AND preview dismisses pinned preview
+    await act(async () => {
+      const outside = (globalThis.document as unknown as { createElement: (t: string) => MockDomNode }).createElement('div')
+      dispatchDocumentMouseDown(outside)
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(findPreviewBox()).toBeNull()
+    expect(getAttr(chipWithThumb, 'aria-expanded')).toBe('false')
+
+    // Enter and Space toggle pinned preview; Escape closes it and stops propagation
+    const enterStop = vi.fn()
+    const enterPrevent = vi.fn()
+    await act(async () => {
+      ;(getProps(chipWithThumb)?.onKeyDown as ((e: Record<string, unknown>) => void) | undefined)?.({
+        key: 'Enter',
+        stopPropagation: enterStop,
+        preventDefault: enterPrevent
+      })
+    })
+    expect(enterStop).toHaveBeenCalled()
+    expect(enterPrevent).toHaveBeenCalled()
+    expect(findPreviewBox()).not.toBeNull()
+
+    const escStop = vi.fn()
+    const escPrevent = vi.fn()
+    await act(async () => {
+      dispatchWindowKeyDown({
+        key: 'Escape',
+        stopPropagation: escStop,
+        preventDefault: escPrevent
+      })
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(escStop).toHaveBeenCalled()
+    expect(escPrevent).toHaveBeenCalled()
+    expect(findPreviewBox()).toBeNull()
+
+    await act(async () => {
+      ;(getProps(chipWithThumb)?.onKeyDown as ((e: Record<string, unknown>) => void) | undefined)?.({
+        key: ' ',
+        stopPropagation: vi.fn(),
+        preventDefault: vi.fn()
+      })
+    })
+    expect(findPreviewBox()).not.toBeNull()
+
+    // Re-clicking pinned chip dismisses it
+    await act(async () => {
+      ;(getProps(chipWithThumb)?.onClick as ((e: Record<string, unknown>) => void) | undefined)?.({
+        stopPropagation: vi.fn()
+      })
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(findPreviewBox()).toBeNull()
+
+    // Clicking thumb-less chip does not stop propagation and bubbles to parent VoiceOsPrompt click handler
+    const withoutThumbStop = vi.fn()
+    await act(async () => {
+      const promptOuter = findNode(container, (n) => hasClass(n, 'agent-notch-prompt-pill'))!
+      expect(getAttr(promptOuter, 'aria-expanded')).toBe('false')
+      ;(getProps(chipWithoutThumb)?.onClick as ((e: Record<string, unknown>) => void) | undefined)?.({
+        stopPropagation: withoutThumbStop
+      })
+      ;(getProps(promptOuter)?.onClick as (() => void) | undefined)?.()
+      expect(withoutThumbStop).not.toHaveBeenCalled()
+    })
+    expect(getAttr(findNode(container, (n) => hasClass(n, 'agent-notch-prompt-pill'))!, 'aria-expanded')).toBe('true')
+  })
+
+  it('uses ShotPreviewBoundsContext and ShotPreviewExtentContext to avoid clipping below in short windows and reports null on hide/unmount/above', async () => {
+    const win = globalThis.window as unknown as { innerWidth: number; innerHeight: number }
+    const prevHeight = win.innerHeight
+    win.innerHeight = 300
+    try {
+      const ratio = 300 / 360
+      const laidOut = layoutShotPreview(
+        { centerX: 110, top: 40, bottom: 58 },
+        'data:image/png;base64,AAA',
+        ratio,
+        true,
+        { width: 720, height: 300 },
+        { left: 150, right: 550 }
+      )
+      expect(laidOut.below).toBe(true)
+      expect(laidOut.left).toBe(158)
+      expect(laidOut.width).toBe(360)
+      expect(laidOut.height).toBe(300)
+      expect(laidOut.top).toBe(65)
+      expect(laidOut.growTo).toBe(365)
+
+      const aboveLayout = layoutShotPreview(
+        { centerX: 300, top: 400, bottom: 420 },
+        'data:image/png;base64,AAA',
+        ratio,
+        true,
+        { width: 720, height: 300 },
+        { left: 150, right: 550, bottom: 450 }
+      )
+      expect(aboveLayout.below).toBe(false)
+      expect(aboveLayout.growTo).toBeNull()
+
+      const reportExtent = vi.fn()
+      const getBounds = () => ({ left: 150, right: 550 })
+      const thumb = 'data:image/png;base64,EXTENT'
+      const anchor = { centerX: 110, top: 40, bottom: 58 }
+
+      await act(async () => {
+        root.render(
+          createElement(
+            ShotPreviewBoundsContext.Provider,
+            { value: getBounds },
+            createElement(
+              ShotPreviewExtentContext.Provider,
+              { value: reportExtent },
+              createElement(ShotFadePreview, { thumb, anchor })
+            )
+          )
+        )
+      })
+      const docBody = (globalThis.document as unknown as { body: MockDomNode }).body
+      const box = findNode(docBody, (n) => (getProps(n)?.style as Record<string, unknown> | undefined)?.position === 'fixed')!
+      const style = getProps(box)?.style as Record<string, unknown>
+      expect(style.left).toBe(158)
+      expect(style.height).toBe(300)
+      expect(reportExtent).toHaveBeenLastCalledWith(expect.any(String), 365)
+
+      // Hide reports null
+      await act(async () => {
+        root.render(
+          createElement(
+            ShotPreviewBoundsContext.Provider,
+            { value: getBounds },
+            createElement(
+              ShotPreviewExtentContext.Provider,
+              { value: reportExtent },
+              createElement(ShotFadePreview, { thumb, anchor: null })
+            )
+          )
+        )
+      })
+      expect(reportExtent).toHaveBeenLastCalledWith(expect.any(String), null)
+    } finally {
+      win.innerHeight = prevHeight
+    }
+  })
+
+  it('StagedPromptCard wires hover and click-to-pin preview on inline [img N] chips and ShotTile using prompt.shots without entering edit mode', async () => {
+    const thumb = 'data:image/png;base64,STAGEDTHUMB'
+    const docBody = (globalThis.document as unknown as { body: MockDomNode }).body
+    const prompt: NotchStagedPrompt = {
+      promptId: 'prompt-preview-1',
+      text: 'Fix [img 1] spacing',
+      shots: [{ badge: 1, thumb }]
+    }
+
+    await act(async () => {
+      root.render(
+        createElement(StagedPromptCard, {
+          prompt,
+          maxHeight: 340,
+          onCopy: vi.fn(),
+          onRequestKeyboardFocus: vi.fn()
+        })
+      )
+    })
+
+    const inlineChip = findNode(
+      findNode(container, (n) => hasClass(n, 'agent-notch-prompt-markdown'))!,
+      (n) => hasClass(n, 'agent-notch-prompt-image-ref')
+    )!
+    expect(getAttr(inlineChip, 'role')).toBe('button')
+
+    // Click inline [img 1] pins preview WITHOUT entering edit mode
+    await act(async () => {
+      ;(getProps(inlineChip)?.onMouseDown as ((e: Record<string, unknown>) => void) | undefined)?.({
+        stopPropagation: vi.fn(),
+        preventDefault: vi.fn()
+      })
+      ;(getProps(inlineChip)?.onClick as ((e: Record<string, unknown>) => void) | undefined)?.({
+        stopPropagation: vi.fn()
+      })
+    })
+    expect(findNode(container, (n) => hasClass(n, 'agent-notch-prompt-textarea'))).toBeNull()
+    const findPreviewImg = () =>
+      findNode(
+        docBody,
+        (n) => tagOf(n) === 'img' && getAttr(n, 'src') === thumb && !hasClass(n, 'agent-notch-prompt-shot-image') && !hasClass(n, 'agent-notch-prompt-shot-backdrop')
+      )
+    expect(findPreviewImg()).not.toBeNull()
+
+    // Dismiss inline preview via Escape
+    await act(async () => {
+      dispatchWindowKeyDown({
+        key: 'Escape',
+        stopPropagation: vi.fn(),
+        preventDefault: vi.fn()
+      })
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(findPreviewImg()).toBeNull()
+
+    // ShotTile hover shows preview and click pins preview without entering edit mode
+    const shotTile = findNode(container, (n) => hasClass(n, 'agent-notch-prompt-shot'))!
+    expect(getAttr(shotTile, 'role')).toBe('button')
+    await act(async () => {
+      ;(getProps(shotTile)?.onMouseEnter as (() => void) | undefined)?.()
+    })
+    expect(findPreviewImg()).not.toBeNull()
+    await act(async () => {
+      ;(getProps(shotTile)?.onMouseLeave as (() => void) | undefined)?.()
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(findPreviewImg()).toBeNull()
+
+    await act(async () => {
+      ;(getProps(shotTile)?.onMouseDown as ((e: Record<string, unknown>) => void) | undefined)?.({
+        stopPropagation: vi.fn(),
+        preventDefault: vi.fn()
+      })
+      ;(getProps(shotTile)?.onClick as ((e: Record<string, unknown>) => void) | undefined)?.({
+        stopPropagation: vi.fn()
+      })
+    })
+    await act(async () => {
+      ;(getProps(shotTile)?.onMouseLeave as (() => void) | undefined)?.()
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(findNode(container, (n) => hasClass(n, 'agent-notch-prompt-textarea'))).toBeNull()
+    expect(findPreviewImg()).not.toBeNull()
   })
 })
