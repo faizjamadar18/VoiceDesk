@@ -3,7 +3,12 @@ import minDocument from 'min-document'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AuthState, InsightsPayload, KestrelApi } from '../../../../shared/types'
+import type {
+  AuthState,
+  InsightsPayload,
+  InstalledAppInfo,
+  KestrelApi
+} from '../../../../shared/types'
 import { InsightsTab } from './InsightsTab'
 import { StreakCard } from './StreakCard'
 import { EMPTY_INSIGHTS_DATA, toDayKey, toInsightsData } from './insightsData'
@@ -236,6 +241,8 @@ function makePayload(overrides: Partial<InsightsPayload> = {}): InsightsPayload 
 
 interface InsightsHarness {
   getInsights: ReturnType<typeof vi.fn<() => Promise<InsightsPayload>>>
+  getAppIcons: ReturnType<typeof vi.fn<() => Promise<Record<string, string>>>> | undefined
+  getInstalledApps: ReturnType<typeof vi.fn<() => Promise<InstalledAppInfo[]>>> | undefined
   emitInsightsChanged: () => void
   emitHistoryChanged: () => void
   emitAuthStateChanged: (state: AuthState) => void
@@ -244,8 +251,14 @@ interface InsightsHarness {
   unsubAuth: ReturnType<typeof vi.fn>
 }
 
+interface InsightsHarnessOptions {
+  getAppIcons?: () => Promise<Record<string, string>>
+  getInstalledApps?: () => Promise<InstalledAppInfo[]>
+}
+
 function installInsightsKestrel(
-  getInsightsImpl: () => Promise<InsightsPayload>
+  getInsightsImpl: () => Promise<InsightsPayload>,
+  options: InsightsHarnessOptions = {}
 ): InsightsHarness {
   const insightsListeners = new Set<() => void>()
   const historyListeners = new Set<() => void>()
@@ -255,9 +268,13 @@ function installInsightsKestrel(
   const unsubHistory = vi.fn()
   const unsubAuth = vi.fn()
   const getInsights = vi.fn(getInsightsImpl)
+  const getAppIcons = options.getAppIcons ? vi.fn(options.getAppIcons) : undefined
+  const getInstalledApps = options.getInstalledApps ? vi.fn(options.getInstalledApps) : undefined
 
   const api: Partial<KestrelApi> = {
     getInsights,
+    ...(getAppIcons ? { getAppIcons } : {}),
+    ...(getInstalledApps ? { getInstalledApps } : {}),
     onInsightsChanged: vi.fn((cb: () => void) => {
       insightsListeners.add(cb)
       return () => {
@@ -285,6 +302,8 @@ function installInsightsKestrel(
 
   return {
     getInsights,
+    getAppIcons,
+    getInstalledApps,
     emitInsightsChanged: () => {
       for (const cb of [...insightsListeners]) cb()
     },
@@ -629,5 +648,170 @@ describe('InsightsTab real-time updates & StreakCard midnight recomputation', ()
     expect(getText(docBody)).toContain('1 sessions · 250 words')
     expect(getClassString(container!.childNodes![0])).toContain('squircle-card')
     expect(EMPTY_INSIGHTS_DATA.totalSessions).toBe(0)
+  })
+
+  it('loads and merges getAppIcons over getInstalledApps and passes them to AppUsageCard', async () => {
+    const payload = makePayload({
+      totalSessions: 5,
+      totalWords: 200,
+      appsUsed: 3,
+      topApps: [
+        { appName: 'Slack', sessions: 3, words: 120, relative: 1, share: 0.6 },
+        { appName: 'Antigravity', sessions: 1, words: 40, relative: 0.33, share: 0.2 },
+        { appName: 'toString', sessions: 1, words: 40, relative: 0.33, share: 0.2 }
+      ]
+    })
+
+    const dbIcons = Object.create(null) as Record<string, string>
+    dbIcons.Slack = 'data:image/png;base64,DB_SLACK'
+    dbIcons['toString'] = 'data:image/png;base64,DB_TOSTRING'
+
+    const harness = installInsightsKestrel(async () => payload, {
+      getAppIcons: async () => dbIcons,
+      getInstalledApps: async () => [
+        { name: 'slack', icon: 'data:image/png;base64,INSTALLED_SLACK' },
+        { name: 'Antigravity', icon: 'data:image/png;base64,INSTALLED_AG' }
+      ]
+    })
+
+    await act(async () => {
+      root!.render(createElement(InsightsTab))
+    })
+    await flushMicrotasks()
+
+    expect(harness.getAppIcons).toHaveBeenCalledTimes(1)
+    expect(harness.getInstalledApps).toHaveBeenCalledTimes(1)
+
+    const imgs = findAllNodes(
+      container!,
+      (n) => String(n.tagName ?? n.nodeName ?? '').toLowerCase() === 'img'
+    )
+    expect(imgs.map((img) => getProps(img)?.src)).toEqual([
+      'data:image/png;base64,DB_SLACK',
+      'data:image/png;base64,INSTALLED_AG',
+      'data:image/png;base64,DB_TOSTRING'
+    ])
+  })
+
+  it('refreshes app icons on history/insights/auth events, guards stale responses, and clears stale DB icons on auth switch', async () => {
+    const payload = makePayload({
+      totalSessions: 2,
+      totalWords: 80,
+      appsUsed: 1,
+      topApps: [{ appName: 'Slack', sessions: 2, words: 80, relative: 1, share: 1 }]
+    })
+
+    const iconInitial = createDeferred<Record<string, string>>()
+    const iconHistory = createDeferred<Record<string, string>>()
+    const iconInsights = createDeferred<Record<string, string>>()
+    const iconAuth = createDeferred<Record<string, string>>()
+    const iconQueue = [iconInitial, iconHistory, iconInsights, iconAuth]
+    let iconCall = 0
+
+    const harness = installInsightsKestrel(async () => payload, {
+      getAppIcons: () => {
+        const next = iconQueue[iconCall++]
+        if (!next) throw new Error(`Unexpected getAppIcons call #${iconCall}`)
+        return next.promise
+      },
+      getInstalledApps: async () => []
+    })
+
+    const getImgSrcs = (): unknown[] =>
+      findAllNodes(
+        container!,
+        (n) => String(n.tagName ?? n.nodeName ?? '').toLowerCase() === 'img'
+      ).map((img) => getProps(img)?.src)
+
+    await act(async () => {
+      root!.render(createElement(InsightsTab))
+    })
+    expect(harness.getAppIcons).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      iconInitial.resolve({ Slack: 'data:image/png;base64,USER1_SLACK' })
+      await Promise.resolve()
+    })
+    await flushMicrotasks()
+    expect(getImgSrcs()).toEqual(['data:image/png;base64,USER1_SLACK'])
+
+    // Trigger #2 (history) and #3 (insights), resolve #3 first then stale #2
+    await act(async () => {
+      harness.emitHistoryChanged()
+      await Promise.resolve()
+    })
+    expect(harness.getAppIcons).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      harness.emitInsightsChanged()
+      await Promise.resolve()
+    })
+    expect(harness.getAppIcons).toHaveBeenCalledTimes(3)
+
+    await act(async () => {
+      iconInsights.resolve({ Slack: 'data:image/png;base64,NEW_SLACK' })
+      await Promise.resolve()
+    })
+    await flushMicrotasks()
+    expect(getImgSrcs()).toEqual(['data:image/png;base64,NEW_SLACK'])
+
+    await act(async () => {
+      iconHistory.resolve({ Slack: 'data:image/png;base64,STALE_SLACK' })
+      await Promise.resolve()
+    })
+    await flushMicrotasks()
+    expect(getImgSrcs()).toEqual(['data:image/png;base64,NEW_SLACK'])
+
+    // Auth switch clears DB icons immediately before new user's icons arrive
+    await act(async () => {
+      harness.emitAuthStateChanged({ status: 'unauthenticated' })
+    })
+    expect(getImgSrcs()).toEqual([])
+
+    await flushMicrotasks()
+    expect(harness.getAppIcons).toHaveBeenCalledTimes(4)
+
+    await act(async () => {
+      iconAuth.resolve({ Slack: 'data:image/png;base64,USER2_SLACK' })
+      await Promise.resolve()
+    })
+    await flushMicrotasks()
+    expect(getImgSrcs()).toEqual(['data:image/png;base64,USER2_SLACK'])
+  })
+
+  it('degrades gracefully when getAppIcons and getInstalledApps reject', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const payload = makePayload({
+        totalSessions: 1,
+        totalWords: 50,
+        appsUsed: 1,
+        topApps: [{ appName: 'Slack', sessions: 1, words: 50, relative: 1, share: 1 }]
+      })
+      installInsightsKestrel(async () => payload, {
+        getAppIcons: async () => {
+          throw new Error('icons failed')
+        },
+        getInstalledApps: async () => {
+          throw new Error('installed apps failed')
+        }
+      })
+
+      await act(async () => {
+        root!.render(createElement(InsightsTab))
+      })
+      await flushMicrotasks()
+
+      expect(getText(container)).toContain('App usage')
+      expect(getText(container)).toContain('Slack')
+      expect(
+        findAllNodes(
+          container!,
+          (n) => String(n.tagName ?? n.nodeName ?? '').toLowerCase() === 'img'
+        )
+      ).toHaveLength(0)
+    } finally {
+      errorSpy.mockRestore()
+    }
   })
 })
