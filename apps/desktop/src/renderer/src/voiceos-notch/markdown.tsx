@@ -21,7 +21,11 @@
 
 import {
   Fragment,
+  createContext,
+  useCallback,
+  useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -34,6 +38,10 @@ import {
 import { createPortal } from "react-dom";
 import { getKeyDisplay } from "../features/profile/KeyTile";
 import { detectShortcutPlatform } from "../features/profile/shortcut-keys";
+import {
+  AGENT_NOTCH_WINDOW_MAX_HEIGHT_PX,
+  AGENT_NOTCH_WINDOW_SHADOW_GUTTER_Y_PX
+} from "./geometry";
 
 /* ---- Exact inline styles from markdownComponents$1 (171781-172155). ---- */
 
@@ -300,6 +308,36 @@ const PREVIEW_MARGIN_PX = 8;
 const PREVIEW_GAP_PX = 7;
 const FADE_IN_MS = 340;
 const FADE_OUT_MS = 260;
+const PREVIEW_GROWABLE_BOTTOM_PX =
+  AGENT_NOTCH_WINDOW_MAX_HEIGHT_PX - AGENT_NOTCH_WINDOW_SHADOW_GUTTER_Y_PX;
+
+export interface ShotPreviewBounds {
+  left: number;
+  right: number;
+  bottom?: number;
+}
+
+export interface ShotPreviewInteractiveRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Provides the notch card horizontal/bottom bounds getter for shot preview clamping. */
+export const ShotPreviewBoundsContext = createContext<
+  (() => ShotPreviewBounds | null) | null
+>(null);
+
+/** Reports each below-placed shot preview's bottom extent (`id`, `bottomPx | null`) to grow the transparent notch window. */
+export const ShotPreviewExtentContext = createContext<
+  ((id: string, bottomPx: number | null) => void) | null
+>(null);
+
+/** Reports each pinned shot preview's screen rect so the transparent expanded margin stays click-through except over pinned cards. */
+export const ShotPreviewInteractiveRectContext = createContext<
+  ((id: string, rect: ShotPreviewInteractiveRect | null) => void) | null
+>(null);
 
 export interface ShotPreviewAnchor {
   centerX: number;
@@ -307,23 +345,30 @@ export interface ShotPreviewAnchor {
   bottom: number;
 }
 
-interface ShotPreviewCardLayout {
+export interface ShotPreviewCardLayout {
   thumb: string;
   width: number;
   height: number;
   left: number;
   top: number;
   below: boolean;
+  growTo: number | null;
 }
 
-function layoutShotPreview(
+/** Computes floating shot preview placement, matching VoiceOS `layoutShotPreview`. */
+export function layoutShotPreview(
   anchor: ShotPreviewAnchor,
   thumb: string,
   ratio: number,
-  viewport: { width: number; height: number }
+  canGrow: boolean,
+  viewport: { width: number; height: number },
+  bounds?: ShotPreviewBounds | null
 ): ShotPreviewCardLayout {
-  const leftLimit = PREVIEW_MARGIN_PX;
-  const rightLimit = Math.max(leftLimit, viewport.width - PREVIEW_MARGIN_PX);
+  const viewportW = viewport.width;
+  const viewportH = viewport.height;
+  const leftLimit = Math.max(0, bounds?.left ?? 0) + PREVIEW_MARGIN_PX;
+  const rightLimit =
+    Math.min(viewportW, bounds?.right ?? viewportW) - PREVIEW_MARGIN_PX;
   let width = Math.min(PREVIEW_MAX_W_PX, Math.max(0, rightLimit - leftLimit));
   let height = width * ratio;
   if (height > PREVIEW_MAX_H_PX) {
@@ -331,7 +376,10 @@ function layoutShotPreview(
     width = height / ratio;
   }
   const topBelow = anchor.bottom + PREVIEW_GAP_PX;
-  const roomBelow = viewport.height - topBelow - PREVIEW_MARGIN_PX;
+  const bottomLimit = canGrow
+    ? (bounds?.bottom ?? Math.max(viewportH, PREVIEW_GROWABLE_BOTTOM_PX))
+    : Math.min(viewportH, bounds?.bottom ?? viewportH);
+  const roomBelow = bottomLimit - topBelow - PREVIEW_MARGIN_PX;
   const roomAbove = anchor.top - PREVIEW_GAP_PX - PREVIEW_MARGIN_PX;
   const below = roomBelow >= height || roomBelow >= roomAbove;
   const room = Math.max(0, below ? roomBelow : roomAbove);
@@ -345,21 +393,228 @@ function layoutShotPreview(
     height,
     left: Math.max(
       leftLimit,
-      Math.min(anchor.centerX - width / 2, rightLimit - width)
+      Math.min(anchor.centerX - width / 2, Math.max(leftLimit, rightLimit - width))
     ),
     top: below ? topBelow : anchor.top - PREVIEW_GAP_PX - height,
-    below
+    below,
+    // Report every below-placed preview's reach so a shrinking window never
+    // crops a re-hover mid-transition.
+    growTo: below ? Math.ceil(topBelow + height) : null
   };
 }
 
-/** Floating portal preview card shown when hovering a screenshot chip. */
+function isTargetInsideNode(container: unknown, target: unknown): boolean {
+  if (!container || !target) return false;
+  if (container === target) return true;
+  const maybeNode = container as {
+    contains?: (other: unknown) => boolean;
+    childNodes?: unknown[];
+  };
+  if (typeof maybeNode.contains === "function") {
+    try {
+      if (maybeNode.contains(target)) return true;
+    } catch {
+      // Fall through to childNodes scan in minimal DOM environments.
+    }
+  }
+  if (Array.isArray(maybeNode.childNodes)) {
+    for (const child of maybeNode.childNodes) {
+      if (isTargetInsideNode(child, target)) return true;
+    }
+  }
+  return false;
+}
+
+export interface ShotPreviewTriggerOptions {
+  thumb: string | null;
+  ref: RefObject<HTMLElement | null>;
+}
+
+export interface ShotPreviewTriggerResult {
+  anchor: ShotPreviewAnchor | null;
+  hovered: boolean;
+  pinned: boolean;
+  lit: boolean;
+  previewRef: RefObject<HTMLDivElement | null>;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+  onMouseDown: (event: {
+    stopPropagation?: () => void;
+    preventDefault?: () => void;
+  }) => void;
+  onClick: (event: {
+    stopPropagation?: () => void;
+    preventDefault?: () => void;
+  }) => void;
+  onKeyDown: (event: {
+    key: string;
+    stopPropagation?: () => void;
+    preventDefault?: () => void;
+  }) => void;
+}
+
+/** Shared hover + click-to-pin controller for screenshot chips and tiles. */
+export function useShotPreviewTrigger({
+  thumb,
+  ref
+}: ShotPreviewTriggerOptions): ShotPreviewTriggerResult {
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [anchor, setAnchor] = useState<ShotPreviewAnchor | null>(null);
+
+  const measureAnchor = useCallback((): ShotPreviewAnchor | null => {
+    const rect = ref.current?.getBoundingClientRect();
+    if (!rect) return null;
+    return {
+      centerX: rect.left + rect.width / 2,
+      top: rect.top,
+      bottom: rect.bottom
+    };
+  }, [ref]);
+
+  useEffect(() => {
+    if (!thumb) {
+      setHovered(false);
+      setPinned(false);
+      setAnchor(null);
+    }
+  }, [thumb]);
+
+  useEffect(() => {
+    if (!pinned || typeof document === "undefined") return undefined;
+    const handleOutsideMouseDown = (event: MouseEvent): void => {
+      const target = event.target;
+      if (isTargetInsideNode(ref.current, target)) return;
+      if (isTargetInsideNode(previewRef.current, target)) return;
+      setPinned(false);
+      setHovered(false);
+      setAnchor(null);
+    };
+    const handleWindowKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      setPinned(false);
+      setHovered(false);
+      setAnchor(null);
+    };
+    document.addEventListener("mousedown", handleOutsideMouseDown, true);
+    if (typeof window !== "undefined") {
+      window.addEventListener("keydown", handleWindowKeyDown, true);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideMouseDown, true);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("keydown", handleWindowKeyDown, true);
+      }
+    };
+  }, [pinned, ref]);
+
+  const togglePinned = useCallback((): void => {
+    if (!thumb) return;
+    setPinned((prev) => {
+      if (prev) {
+        setHovered(false);
+        setAnchor(null);
+        return false;
+      }
+      const nextAnchor = measureAnchor();
+      if (!nextAnchor) return false;
+      setAnchor(nextAnchor);
+      return true;
+    });
+  }, [thumb, measureAnchor]);
+
+  const onMouseEnter = useCallback((): void => {
+    if (!thumb) return;
+    const nextAnchor = measureAnchor();
+    if (!nextAnchor) return;
+    setHovered(true);
+    setAnchor(nextAnchor);
+  }, [thumb, measureAnchor]);
+
+  const onMouseLeave = useCallback((): void => {
+    setHovered(false);
+    if (!pinned) setAnchor(null);
+  }, [pinned]);
+
+  const onMouseDown = useCallback(
+    (event: {
+      stopPropagation?: () => void;
+      preventDefault?: () => void;
+    }): void => {
+      if (!thumb) return;
+      event.stopPropagation?.();
+      event.preventDefault?.();
+    },
+    [thumb]
+  );
+
+  const onClick = useCallback(
+    (event: {
+      stopPropagation?: () => void;
+      preventDefault?: () => void;
+    }): void => {
+      if (!thumb) return;
+      event.stopPropagation?.();
+      togglePinned();
+    },
+    [thumb, togglePinned]
+  );
+
+  const onKeyDown = useCallback(
+    (event: {
+      key: string;
+      stopPropagation?: () => void;
+      preventDefault?: () => void;
+    }): void => {
+      if (!thumb) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        togglePinned();
+      } else if (event.key === "Escape" && pinned) {
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        setPinned(false);
+        setHovered(false);
+        setAnchor(null);
+      }
+    },
+    [thumb, pinned, togglePinned]
+  );
+
+  return {
+    anchor: thumb ? anchor : null,
+    hovered,
+    pinned: Boolean(thumb && pinned),
+    lit: Boolean(thumb && (hovered || pinned || anchor !== null)),
+    previewRef,
+    onMouseEnter,
+    onMouseLeave,
+    onMouseDown,
+    onClick,
+    onKeyDown
+  };
+}
+
+/** Floating portal preview card shown when hovering or pinning a screenshot chip/tile. */
 export function ShotFadePreview({
   thumb,
-  anchor
+  anchor,
+  pinned = false,
+  previewRef
 }: {
   thumb: string | null;
   anchor: ShotPreviewAnchor | null;
+  pinned?: boolean;
+  previewRef?: RefObject<HTMLDivElement | null>;
 }): ReactNode {
+  const previewId = useId();
+  const reportExtent = useContext(ShotPreviewExtentContext);
+  const getBounds = useContext(ShotPreviewBoundsContext);
+  const reportInteractiveRect = useContext(ShotPreviewInteractiveRectContext);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [natural, setNatural] = useState<{ src: string; ratio: number } | null>(
     null
@@ -393,6 +648,13 @@ export function ShotFadePreview({
   const anchorTop = anchor?.top ?? null;
   const anchorBottom = anchor?.bottom ?? null;
   const ratio = natural?.src === thumb ? natural.ratio : null;
+  const canGrow = reportExtent !== null;
+  const active =
+    centerX !== null &&
+    anchorTop !== null &&
+    anchorBottom !== null &&
+    Boolean(thumb) &&
+    ratio !== null;
 
   useEffect(() => {
     if (
@@ -422,13 +684,19 @@ export function ShotFadePreview({
           { centerX, top: anchorTop, bottom: anchorBottom },
           thumb,
           ratio,
-          viewport
+          canGrow,
+          viewport,
+          getBounds?.() ?? null
         )
       );
-      const raf = requestAnimationFrame(() =>
-        requestAnimationFrame(() => setShown(true))
-      );
-      return () => cancelAnimationFrame(raf);
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setShown(true));
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        if (raf2) cancelAnimationFrame(raf2);
+      };
     }
     setShown(false);
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
@@ -437,7 +705,45 @@ export function ShotFadePreview({
       hideTimerRef.current = null;
     }, FADE_OUT_MS + 40);
     return undefined;
-  }, [centerX, anchorTop, anchorBottom, thumb, ratio]);
+  }, [centerX, anchorTop, anchorBottom, thumb, ratio, canGrow, getBounds]);
+
+  const growTo = active ? (card?.growTo ?? null) : null;
+  useEffect(() => {
+    if (!reportExtent) return undefined;
+    reportExtent(previewId, growTo);
+    return () => reportExtent(previewId, null);
+  }, [reportExtent, previewId, growTo]);
+
+  const pinnedLeft = pinned && active && card ? card.left : null;
+  const pinnedTop = pinned && active && card ? card.top : null;
+  const pinnedWidth = pinned && active && card ? card.width : null;
+  const pinnedHeight = pinned && active && card ? card.height : null;
+  useEffect(() => {
+    if (!reportInteractiveRect) return undefined;
+    if (
+      pinnedLeft !== null &&
+      pinnedTop !== null &&
+      pinnedWidth !== null &&
+      pinnedHeight !== null
+    ) {
+      reportInteractiveRect(previewId, {
+        left: pinnedLeft,
+        top: pinnedTop,
+        width: pinnedWidth,
+        height: pinnedHeight
+      });
+    } else {
+      reportInteractiveRect(previewId, null);
+    }
+    return () => reportInteractiveRect(previewId, null);
+  }, [
+    reportInteractiveRect,
+    previewId,
+    pinnedLeft,
+    pinnedTop,
+    pinnedWidth,
+    pinnedHeight
+  ]);
 
   useEffect(
     () => () => {
@@ -450,6 +756,7 @@ export function ShotFadePreview({
   const slideFrom = card.below ? -5 : 5;
   return createPortal(
     <div
+      ref={previewRef}
       style={{
         position: "fixed",
         left: card.left,
@@ -457,7 +764,7 @@ export function ShotFadePreview({
         width: card.width,
         height: card.height,
         zIndex: 9999,
-        pointerEvents: "none",
+        pointerEvents: pinned ? "auto" : "none",
         opacity: shown ? 1 : 0,
         transform: shown ? "translateY(0)" : `translateY(${slideFrom}px)`,
         transition: `opacity ${shown ? FADE_IN_MS : FADE_OUT_MS}ms ease, transform ${shown ? FADE_IN_MS : FADE_OUT_MS}ms ease`,
@@ -483,7 +790,10 @@ export function ShotFadePreview({
   );
 }
 
-/** Inline pill chip for a transcript screenshot reference (`[img N]`). */
+const PILL_BACKGROUND = "rgba(255, 255, 255, 0.06)";
+const PILL_BACKGROUND_HOVER = "rgba(255, 255, 255, 0.1)";
+
+/** Inline pill chip for a transcript or prompt screenshot reference (`[img N]`). */
 export function TranscriptShotChip({
   badge,
   thumb
@@ -492,36 +802,57 @@ export function TranscriptShotChip({
   thumb: string | null;
 }): ReactNode {
   const chipRef = useRef<HTMLSpanElement | null>(null);
-  const [anchor, setAnchor] = useState<ShotPreviewAnchor | null>(null);
-  const lit = anchor !== null && thumb !== null;
-
-  const handleEnter = (): void => {
-    const rect = chipRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    setAnchor({
-      centerX: rect.left + rect.width / 2,
-      top: rect.top,
-      bottom: rect.bottom
-    });
-  };
+  const preview = useShotPreviewTrigger({ thumb, ref: chipRef });
 
   return (
     <span
       ref={chipRef}
       className="agent-notch-prompt-image-ref"
-      onMouseEnter={handleEnter}
-      onMouseLeave={() => setAnchor(null)}
-      role="img"
+      onMouseEnter={preview.onMouseEnter}
+      onMouseLeave={preview.onMouseLeave}
+      onMouseDown={preview.onMouseDown}
+      onClick={preview.onClick}
+      onKeyDown={preview.onKeyDown}
+      role={thumb ? "button" : "img"}
+      tabIndex={thumb ? 0 : undefined}
       aria-label={`Screenshot ${badge}`}
+      aria-expanded={thumb ? preview.pinned : undefined}
       style={{
-        cursor: thumb ? "default" : undefined,
-        transition: "background 160ms ease, filter 160ms ease",
-        ...(lit ? { filter: "brightness(1.15)" } : {})
+        position: "relative",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 3,
+        minWidth: 0,
+        height: 18,
+        padding: "0 8px 0 7px",
+        margin: "0 1px",
+        borderRadius: 999,
+        border: 0,
+        background: preview.lit ? PILL_BACKGROUND_HOVER : PILL_BACKGROUND,
+        color: "rgba(255, 255, 255, 0.56)",
+        boxShadow: "none",
+        boxSizing: "border-box",
+        fontSize: 11,
+        fontWeight: 560,
+        letterSpacing: "-0.01em",
+        lineHeight: 1,
+        whiteSpace: "nowrap",
+        verticalAlign: "0.5px",
+        cursor: thumb ? "pointer" : undefined,
+        transition: "background 160ms ease"
       }}
     >
       <ShotTagImageGlyph />
       {badge}
-      {thumb ? <ShotFadePreview thumb={thumb} anchor={anchor} /> : null}
+      {thumb ? (
+        <ShotFadePreview
+          thumb={thumb}
+          anchor={preview.anchor}
+          pinned={preview.pinned}
+          previewRef={preview.previewRef}
+        />
+      ) : null}
     </span>
   );
 }
@@ -554,18 +885,21 @@ export function renderTranscriptWithShotChips(
 const INLINE_TOKEN_RE =
   /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(_[^_]+_)|(\[[^\]]+\]\([^)\s]+\))/g;
 
-function decorateShotReferences(text: string, keyBase: string): ReactNode[] {
+function decorateShotReferences(
+  text: string,
+  keyBase: string,
+  thumbsByBadge?: Record<number, string> | null
+): ReactNode[] {
   return text.split(SHOT_REFERENCE_RE).map((part, index) => {
     const match = SHOT_REFERENCE_EXACT_RE.exec(part);
     if (!match) return part;
+    const badge = Number(match[1]);
     return (
-      <span
+      <TranscriptShotChip
         key={`${keyBase}-shot-${index}`}
-        className="agent-notch-prompt-image-ref"
-      >
-        <ShotTagImageGlyph />
-        {match[1]}
-      </span>
+        badge={badge}
+        thumb={thumbsByBadge?.[badge] ?? null}
+      />
     );
   });
 }
@@ -573,14 +907,21 @@ function decorateShotReferences(text: string, keyBase: string): ReactNode[] {
 function renderInline(
   text: string,
   keyBase: string,
-  options?: { isPrompt?: boolean; decorateShots?: boolean }
+  options?: {
+    isPrompt?: boolean;
+    decorateShots?: boolean;
+    thumbsByBadge?: Record<number, string> | null;
+  }
 ): ReactNode[] {
   const isPrompt = options?.isPrompt ?? false;
   const decorateShots = options?.decorateShots ?? false;
+  const thumbsByBadge = options?.thumbsByBadge ?? null;
   const pushPlain = (nodes: ReactNode[], slice: string, segIndex: number): void => {
     if (!slice) return;
     if (decorateShots) {
-      nodes.push(...decorateShotReferences(slice, `${keyBase}-p${segIndex}`));
+      nodes.push(
+        ...decorateShotReferences(slice, `${keyBase}-p${segIndex}`, thumbsByBadge)
+      );
     } else {
       nodes.push(slice);
     }
@@ -607,7 +948,9 @@ function renderInline(
       const inner = token.slice(2, -2);
       nodes.push(
         <strong key={key} style={isPrompt ? undefined : STRONG_STYLE}>
-          {decorateShots ? decorateShotReferences(inner, key) : inner}
+          {decorateShots
+            ? decorateShotReferences(inner, key, thumbsByBadge)
+            : inner}
         </strong>
       );
     } else if (token.startsWith("[")) {
@@ -629,7 +972,9 @@ function renderInline(
       const inner = token.slice(1, -1);
       nodes.push(
         <em key={key} style={isPrompt ? undefined : EM_STYLE}>
-          {decorateShots ? decorateShotReferences(inner, key) : inner}
+          {decorateShots
+            ? decorateShotReferences(inner, key, thumbsByBadge)
+            : inner}
         </em>
       );
     }
@@ -660,10 +1005,12 @@ const TABLE_SEP_RE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 
 export function VoiceOsMarkdown({
   text,
-  variant = "default"
+  variant = "default",
+  thumbsByBadge = null
 }: {
   text: string;
   variant?: "default" | "prompt";
+  thumbsByBadge?: Record<number, string> | null;
 }): ReactNode {
   const isPrompt = variant === "prompt";
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
@@ -719,7 +1066,8 @@ export function VoiceOsMarkdown({
             : H3_STYLE;
       const content = renderInline(heading[2], nextKey(), {
         isPrompt,
-        decorateShots: isPrompt && level <= 3
+        decorateShots: isPrompt && level <= 3,
+        thumbsByBadge
       });
       if (level === 1) blocks.push(<h1 key={nextKey()} style={style}>{content}</h1>);
       else if (level === 2) blocks.push(<h2 key={nextKey()} style={style}>{content}</h2>);
@@ -791,7 +1139,11 @@ export function VoiceOsMarkdown({
       }
       blocks.push(
         <blockquote key={nextKey()} style={isPrompt ? undefined : BLOCKQUOTE_STYLE}>
-          <VoiceOsMarkdown text={quote.join("\n")} variant={variant} />
+          <VoiceOsMarkdown
+            text={quote.join("\n")}
+            variant={variant}
+            thumbsByBadge={thumbsByBadge}
+          />
         </blockquote>
       );
       continue;
@@ -821,7 +1173,8 @@ export function VoiceOsMarkdown({
                   />
                   {renderInline(taskMatch[2] ?? "", `ul-${ii}`, {
                     isPrompt,
-                    decorateShots: isPrompt
+                    decorateShots: isPrompt,
+                    thumbsByBadge
                   })}
                 </li>
               );
@@ -830,7 +1183,8 @@ export function VoiceOsMarkdown({
               <li key={ii} style={isPrompt ? undefined : LI_STYLE}>
                 {renderInline(item, `ul-${ii}`, {
                   isPrompt,
-                  decorateShots: isPrompt
+                  decorateShots: isPrompt,
+                  thumbsByBadge
                 })}
               </li>
             );
@@ -853,7 +1207,8 @@ export function VoiceOsMarkdown({
             <li key={ii} style={isPrompt ? undefined : LI_STYLE}>
               {renderInline(item, `ol-${ii}`, {
                 isPrompt,
-                decorateShots: isPrompt
+                decorateShots: isPrompt,
+                thumbsByBadge
               })}
             </li>
           ))}
@@ -882,7 +1237,8 @@ export function VoiceOsMarkdown({
       <p key={nextKey()} style={isPrompt ? undefined : P_STYLE}>
         {renderInline(paragraph.join(" "), nextKey(), {
           isPrompt,
-          decorateShots: isPrompt
+          decorateShots: isPrompt,
+          thumbsByBadge
         })}
       </p>
     );
