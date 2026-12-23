@@ -10,13 +10,15 @@ import {
   type KestrelApi,
   type KestrelRuntimeState,
   type KestrelSettings,
-  type KeyEventPayload
+  type KeyEventPayload,
+  type SpeechActionResult
 } from '../../../../shared/types'
 import { DEFAULT_DICTATION_SETTINGS } from '../../../../shared/dictation'
 import { ToastProvider } from '../../components/Toast'
 import { OnboardingFlow } from './OnboardingFlow'
 import { Screen1Permissions } from './Screen1Permissions'
 import { Screen2AgentKeyTester } from './Screen2AgentKeyTester'
+import { Screen2LocalModel } from './Screen2LocalModel'
 import { Screen3DictationIntro } from './Screen3DictationIntro'
 import { Screen4DictationKeyTester } from './Screen4DictationKeyTester'
 import { TroubleshootModal } from './TroubleshootModal'
@@ -856,6 +858,127 @@ describe('VoiceOS Onboarding Screens & Shortcut Wiring', () => {
       expect(text).toContain('VoiceDesk')
       expect(text).not.toContain('VoiceOS')
       expect(findAllNodes(container, (n) => isTag(n, 'video'))).toHaveLength(0)
+    })
+  })
+
+  describe('Screen2LocalModel', () => {
+    function configureLocalModelApi(
+      ensureKokoro?: () => Promise<void>
+    ): void {
+      const api = (globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel
+      api.ensureKokoro = ensureKokoro
+      api.cancelKokoro = vi.fn(async () => {})
+      api.startLocalSpeechDownload = vi.fn(() => new Promise<SpeechActionResult>(() => {}))
+      api.cancelLocalSpeechDownload = vi.fn(() => new Promise<SpeechActionResult>(() => {}))
+    }
+
+    async function clickDownloadModel(): Promise<void> {
+      const button = findAllNodes(
+        container,
+        (n) => isTag(n, 'button') && getText(n).includes('Download model')
+      )[0]
+      expect(button).toBeTruthy()
+      await clickNode(button!)
+    }
+
+    function getAlertText(): string {
+      const alert = findAllNodes(container, (n) => getAttr(n, 'role') === 'alert')[0]
+      expect(alert).toBeTruthy()
+      return getText(alert)
+    }
+
+    it('renders clean local device subtitle without Kokoro or 92 MB', async () => {
+      configureLocalModelApi(() => new Promise(() => {}))
+      await render(createElement(Screen2LocalModel, { onNext: vi.fn() }))
+
+      const text = getText(container)
+      expect(text).toContain('Speech recognition and voices run on your device.')
+      expect(text).not.toContain('Kokoro')
+      expect(text).not.toContain('92 MB')
+    })
+
+    it('hides raw Kokoro file paths, SHA-256 hashes, and HTTP details in the voice setup error alert', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const rawError = new Error(
+          'SHA-256 mismatch for Kokoro onnx/model_quantized.onnx: expected fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478, got deadbeef (HTTP 502)'
+        )
+        configureLocalModelApi(async () => {
+          throw rawError
+        })
+
+        await render(createElement(Screen2LocalModel, { onNext: vi.fn() }))
+        await clickDownloadModel()
+
+        const alertText = getAlertText()
+        expect(alertText).toBe('Could not prepare voices. Please try again.')
+        expect(alertText).not.toContain('Kokoro')
+        expect(alertText).not.toContain('onnx/model_quantized.onnx')
+        expect(alertText).not.toContain('fbae9257')
+        expect(alertText).not.toContain('HTTP 502')
+        expect(warnSpy).toHaveBeenCalledWith('Voice setup failed:', rawError)
+      } finally {
+        warnSpy.mockRestore()
+      }
+    })
+
+    it('formats disk space errors without Kokoro, paths, double periods, or duplicate retry prompts', async () => {
+      configureLocalModelApi(async () => {
+        throw new Error(
+          'Not enough disk space to download Kokoro onnx/model_quantized.onnx. Free at least 95 MB and try again.'
+        )
+      })
+
+      await render(createElement(Screen2LocalModel, { onNext: vi.fn() }))
+      await clickDownloadModel()
+
+      const alertText = getAlertText()
+      expect(alertText).toBe(
+        'Not enough disk space to prepare voices. Free at least 95 MB and try again.'
+      )
+      expect(alertText).not.toContain('Kokoro')
+      expect(alertText).not.toContain('onnx/model_quantized.onnx')
+      expect(alertText).not.toContain('Please try again.')
+      expect(alertText).not.toContain('..')
+    })
+
+    it('formats generic disk space errors cleanly when no MB amount is present', async () => {
+      configureLocalModelApi(async () => {
+        throw new Error('Not enough disk space for Kokoro at C:\\models\\kokoro-q8')
+      })
+
+      await render(createElement(Screen2LocalModel, { onNext: vi.fn() }))
+      await clickDownloadModel()
+
+      expect(getAlertText()).toBe(
+        'Not enough disk space to prepare voices. Free some space and try again.'
+      )
+    })
+
+    it('keeps Voice setup is unavailable. and handles non-Error rejections without Kokoro or duplicate prompts', async () => {
+      configureLocalModelApi(undefined)
+      await render(createElement(Screen2LocalModel, { onNext: vi.fn() }))
+      await clickDownloadModel()
+      expect(getAlertText()).toBe('Voice setup is unavailable.')
+
+      await act(async () => {
+        root?.unmount()
+        root = null
+      })
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        configureLocalModelApi(() => Promise.reject('raw Kokoro HTTP 500'))
+        await render(createElement(Screen2LocalModel, { onNext: vi.fn() }))
+        await clickDownloadModel()
+
+        const alertText = getAlertText()
+        expect(alertText).toBe('Could not prepare voices. Please try again.')
+        expect(alertText).not.toContain('Kokoro')
+        expect(warnSpy).toHaveBeenCalledWith('Voice setup failed:', 'raw Kokoro HTTP 500')
+      } finally {
+        warnSpy.mockRestore()
+      }
     })
   })
 })

@@ -60,6 +60,22 @@ function statusForModel(
   return null
 }
 
+function formatVoiceSetupError(error: unknown): string {
+  const message = error instanceof Error ? error.message : 'Could not prepare voices.'
+  if (message === 'Voice setup is unavailable.') {
+    return 'Voice setup is unavailable.'
+  }
+  if (/not enough disk space/i.test(message)) {
+    const freeSpaceMatch = /free at least\s+(\d+(?:\.\d+)?\s+MB)\s+and try again\.?/i.exec(message)
+    if (freeSpaceMatch) {
+      return `Not enough disk space to prepare voices. Free at least ${freeSpaceMatch[1]} and try again.`
+    }
+    return 'Not enough disk space to prepare voices. Free some space and try again.'
+  }
+  console.warn('Voice setup failed:', error)
+  return 'Could not prepare voices. Please try again.'
+}
+
 export interface Screen2LocalModelProps {
   onNext: () => void
   backHandlerRef?: { current: (() => boolean) | null }
@@ -111,8 +127,7 @@ export function Screen2LocalModel({
       },
       (error) => {
         setIsDownloading(false)
-        const message = error instanceof Error ? error.message : 'Could not prepare Kokoro voices.'
-        setDownloadError(`${message} Please try again.`)
+        setDownloadError(formatVoiceSetupError(error))
         void window.kestrel?.cancelLocalSpeechDownload?.(selectedSpeechModelId).catch((reason) => {
           console.warn('Failed to cancel speech model download:', reason)
         })
@@ -335,8 +350,7 @@ export function Screen2LocalModel({
               style={{ marginBottom: 16 }}
               className="max-w-[380px] text-[15px] font-normal leading-[1.6] text-black/60"
             >
-              Speech recognition and voices run on your device. Setup downloads the shared
-              Kokoro voice model once (92 MB).
+              Speech recognition and voices run on your device.
             </p>
 
             {isDownloading ? (
