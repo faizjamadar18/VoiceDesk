@@ -239,6 +239,15 @@ export function VoiceOsSidebar(): JSX.Element {
   const [shortcutLabel, setShortcutLabel] = useState('Ctrl+Alt')
   const [hideSideNotchWhenMinimized, setHideSideNotchWhenMinimized] = useState(false)
   const [sideNotchHiddenUntil, setSideNotchHiddenUntil] = useState(0)
+  const [onboardingCompleted, setOnboardingCompleted] = useState<boolean>(() => {
+    const sync = window.kestrel?.getSettingsSync?.()
+    if (typeof sync?.onboardingCompleted === 'boolean') {
+      return sync.onboardingCompleted
+    }
+    return !(window.kestrel?.getSettings || window.kestrel?.getSettingsSync)
+  })
+  const [isOnboardingAttention, setIsOnboardingAttention] = useState(false)
+  const [isOnboardingForceOpen, setIsOnboardingForceOpen] = useState(false)
   const [noticeHeight, setNoticeHeight] = useState<number | undefined>(undefined)
 
   const [viewportHeight, setViewportHeight] = useState<number>(() =>
@@ -264,6 +273,8 @@ export function VoiceOsSidebar(): JSX.Element {
   const wasPopoverFocusableRef = useRef(false)
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null)
   const keyboardMenuAnchorRef = useRef<{ x: number; y: number } | null>(null)
+  const isOnboardingAttentionRef = useRef(false)
+  const isOnboardingForceOpenRef = useRef(false)
 
   const applySettings = useCallback((settings: Partial<KestrelSettings> | null | undefined) => {
     if (!settings) return
@@ -275,6 +286,9 @@ export function VoiceOsSidebar(): JSX.Element {
     }
     if (typeof settings.sideNotchHiddenUntil === 'number') {
       setSideNotchHiddenUntil(normalizeSideNotchHiddenUntil(settings.sideNotchHiddenUntil))
+    }
+    if (typeof settings.onboardingCompleted === 'boolean') {
+      setOnboardingCompleted(settings.onboardingCompleted)
     }
   }, [])
 
@@ -341,8 +355,42 @@ export function VoiceOsSidebar(): JSX.Element {
     return () => clearTimeout(timer)
   }, [isExpanded])
 
+  // 5. Subscribe to onboarding spotlight force-open commands
+  useEffect(() => {
+    if (!window.kestrel?.onSidebarForceOpen) return undefined
+    return window.kestrel.onSidebarForceOpen(({ active, waitForClick }) => {
+      if (active && waitForClick) {
+        isOnboardingAttentionRef.current = true
+        setIsOnboardingAttention(true)
+        isOnboardingForceOpenRef.current = false
+        setIsOnboardingForceOpen(false)
+        setIsExpanded(false)
+      } else if (active && !waitForClick) {
+        isOnboardingAttentionRef.current = false
+        setIsOnboardingAttention(false)
+        isOnboardingForceOpenRef.current = true
+        setIsOnboardingForceOpen(true)
+        setIsExpanded(true)
+      } else {
+        isOnboardingAttentionRef.current = false
+        setIsOnboardingAttention(false)
+        if (isOnboardingForceOpenRef.current) {
+          isOnboardingForceOpenRef.current = false
+          setIsOnboardingForceOpen(false)
+          setIsExpanded(false)
+        }
+      }
+    })
+  }, [])
+
+  // 6. Report expanded state changes to main process (for spotlight cutout sync)
+  useEffect(() => {
+    window.kestrel?.notifySidebarExpandedChanged?.(isExpanded)
+  }, [isExpanded])
+
   const sideNotchHidden = useSideNotchHidden(hideSideNotchWhenMinimized, sideNotchHiddenUntil)
-  const canShowSliver = !isExpanded && !sideNotchHidden
+  const canShowSliver =
+    !isExpanded && ((!sideNotchHidden && onboardingCompleted) || isOnboardingAttention)
 
   const {
     view: popoverView,
@@ -351,12 +399,20 @@ export function VoiceOsSidebar(): JSX.Element {
     showNotice: showSliverNotice,
     dismiss: dismissSliverPopover,
     dismissNonNotice: dismissNonNoticePopover
-  } = useSliverPopover(!sideNotchHidden && collapseSettled, isExpanded || isDragging, canShowSliver)
+  } = useSliverPopover(
+    !sideNotchHidden && onboardingCompleted && collapseSettled && !isOnboardingAttention,
+    isExpanded || isDragging || isOnboardingAttention,
+    canShowSliver && !isOnboardingAttention
+  )
 
   const sliverPopoverVisible = popoverView !== null
   const isSliverVisible =
     canShowSliver &&
-    (isCollapsedHovered || isLeftEdgeHovered || isDragging || sliverPopoverVisible)
+    (isOnboardingAttention ||
+      isCollapsedHovered ||
+      isLeftEdgeHovered ||
+      isDragging ||
+      sliverPopoverVisible)
 
   useEffect(() => {
     if (!isSliverVisible) {
@@ -374,7 +430,8 @@ export function VoiceOsSidebar(): JSX.Element {
     NOTCH_EXPANDED_HEIGHT_PX,
     NOTCH_SHOULDER_PX
   )
-  const collapsedWidthPx = isCollapsedHovered ? SLIVER_HOVER_WIDTH : SLIVER_WIDTH
+  const collapsedWidthPx =
+    isCollapsedHovered || (isOnboardingAttention && !isExpanded) ? SLIVER_HOVER_WIDTH : SLIVER_WIDTH
   const collapsedRightRadiusPx = collapsedWidthPx - SLIVER_SHOULDER
 
   const surfaceWidth = isExpanded
@@ -664,6 +721,9 @@ export function VoiceOsSidebar(): JSX.Element {
   useEffect(() => {
     if (!window.kestrel?.onSidebarCollapse) return undefined
     const unsubscribe = window.kestrel.onSidebarCollapse(() => {
+      if (isOnboardingAttentionRef.current || isOnboardingForceOpenRef.current) {
+        return
+      }
       if (!isPinned) {
         setIsExpanded(false)
         setIsCollapsedHovered(false)
@@ -677,7 +737,7 @@ export function VoiceOsSidebar(): JSX.Element {
 
   // Outside click & blur handling when expanded
   useEffect(() => {
-    if (!isExpanded || isPinned) return
+    if (!isExpanded || isPinned || isOnboardingAttention || isOnboardingForceOpen) return
 
     const handlePointerDown = (event: PointerEvent) => {
       const panel = panelRef.current
@@ -702,7 +762,17 @@ export function VoiceOsSidebar(): JSX.Element {
       window.removeEventListener('pointerdown', handlePointerDown)
       window.removeEventListener('blur', handleBlur)
     }
-  }, [isExpanded, isPinned, dismissNonNoticePopover])
+  }, [isExpanded, isPinned, isOnboardingAttention, isOnboardingForceOpen, dismissNonNoticePopover])
+
+  const expandFromSliver = useCallback(() => {
+    if (isOnboardingAttentionRef.current) {
+      isOnboardingAttentionRef.current = false
+      setIsOnboardingAttention(false)
+      isOnboardingForceOpenRef.current = true
+      setIsOnboardingForceOpen(true)
+    }
+    setIsExpanded(true)
+  }, [])
 
   const isMac =
     typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)
@@ -777,7 +847,7 @@ export function VoiceOsSidebar(): JSX.Element {
       dismissNonNoticePopover()
       window.kestrel?.setSidebarInteractive(false)
     } else if (!drag.moved) {
-      setIsExpanded(true)
+      expandFromSliver()
     }
   }
 
@@ -787,7 +857,7 @@ export function VoiceOsSidebar(): JSX.Element {
       suppressClickRef.current = false
       return
     }
-    setIsExpanded(true)
+    expandFromSliver()
   }
 
   const togglePin = () => {
@@ -958,6 +1028,20 @@ export function VoiceOsSidebar(): JSX.Element {
               visibility: isNotchSurfaceVisible ? 'visible' : 'hidden'
             }}
           >
+            {isOnboardingAttention && !isExpanded ? (
+              <div
+                className="agent-history-notch-attention-glow"
+                aria-hidden="true"
+                style={{
+                  top: collapsedTopPx,
+                  left: 0,
+                  right: 'auto',
+                  bottom: 'auto',
+                  width: collapsedWidthPx,
+                  height: collapsedHeightPx
+                }}
+              />
+            ) : null}
             <button
               type="button"
               className="agent-history-notch-sliver"
