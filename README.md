@@ -9,9 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/faizjamadar18/VoiceDesk/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/faizjamadar18/VoiceDesk?style=flat-square&amp;label=release&amp;color=4169E1"></a>
-  <a href="https://github.com/faizjamadar18/VoiceDesk/releases/latest/download/VoiceDesk-Setup.exe"><img alt="Windows 10 and 11, x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20%C2%B7%20x64-24292F?style=flat-square"></a>
-  <a href="https://github.com/faizjamadar18/VoiceDesk/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/faizjamadar18/VoiceDesk?style=flat-square&amp;logo=github&amp;label=Stars&amp;color=4169E1"></a>
+  <a href="https://github.com/faizjamadar18/VoiceDesk/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/faizjamadar18/VoiceDesk"></a>
+  <a href="https://github.com/faizjamadar18/VoiceDesk/releases/latest/download/VoiceDesk-Setup.exe"><img alt="Windows 10 and 11, x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20%C2%B7%20x64-007d9c"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/faizjamadar18/VoiceDesk"></a>
+  <a href="https://github.com/faizjamadar18/VoiceDesk/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/faizjamadar18/VoiceDesk"></a>
 </p>
 
 <p align="center">
