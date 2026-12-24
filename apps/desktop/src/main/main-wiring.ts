@@ -139,7 +139,9 @@ export class AccountScopeCoordinator {
     const accountChanged = !this.initialized || nextAccountId !== this.activeAccountId
     this.activeAccountId = nextAccountId
     this.initialized = true
-    this.deps.applyScope(nextAccountId)
+    if (accountChanged) {
+      this.deps.applyScope(nextAccountId)
+    }
     this.deps.sendAuthStateChanged(state)
     if (accountChanged) {
       this.deps.broadcastHistoryAndInsights()

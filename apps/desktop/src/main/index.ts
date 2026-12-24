@@ -85,7 +85,7 @@ import {
   normalizeProtocolUrl,
   redactUrlForLog
 } from './auth/url-parser'
-import { verifySupabaseUser } from './auth/supabase'
+import { refreshSupabaseSession, verifySupabaseUser } from './auth/supabase'
 import { getAuthRedirectUrl } from '../shared/auth-config'
 import { supabaseConfig } from '../shared/supabase-config'
 import { FileAuthStore } from './auth/file-store'
@@ -564,11 +564,13 @@ function broadcastSchedulingUpdated(): void {
 
 function onPowerResume(): void {
   schedulingEngine?.requestSweep('system resumed')
+  authService?.handleSystemWake()
 }
 
 function onUnlockScreen(): void {
   attentionArbiter.setSignal('screenLocked', false)
   schedulingEngine?.requestSweep('screen unlocked')
+  authService?.handleSystemWake()
 }
 
 function onLockScreen(): void {
@@ -3063,6 +3065,7 @@ async function initialize(): Promise<void> {
   authService = new AuthService({
     store: new FileAuthStore(authStorePath),
     tokenVerifier: verifySupabaseUser,
+    tokenRefresher: refreshSupabaseSession,
     onStateChanged: (state: AuthState) => {
       accountScope.handleAuthStateChanged(state)
     }
@@ -3071,6 +3074,7 @@ async function initialize(): Promise<void> {
   // AuthService reads the stored session in its constructor without calling
   // onStateChanged, so apply the loaded account explicitly.
   accountScope.initialize(currentUserId())
+  void authService.initializeSession()
 
   registerProtocolClient()
 
@@ -3313,6 +3317,8 @@ if (!app.requestSingleInstanceLock() || !shouldStartDesktop(app.isPackaged, proc
     void speechEngine?.terminate()
     speechEngine = null
     speechSynthesizer = null
+    authService?.dispose()
+    authService = null
     shutdownScheduling()
     closeDatabase()
     tray?.destroy()

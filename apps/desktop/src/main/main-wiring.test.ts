@@ -291,11 +291,14 @@ describe('AccountScopeCoordinator & preload insights sync', () => {
     expect(sendAuthStateChanged).toHaveBeenLastCalledWith(user1State)
     expect(broadcastHistoryAndInsights).toHaveBeenCalledTimes(1)
 
-    // Token refresh for same user-1 does not duplicate broadcasts.
-    coordinator.handleAuthStateChanged({
+    // Token refresh for same user-1 forwards updated tokens without re-applying scope or duplicating broadcasts.
+    const refreshedUser1State: AuthState = {
       ...user1State,
       tokens: { accessToken: 'tok-1b', refreshToken: 'ref-1b' }
-    })
+    }
+    coordinator.handleAuthStateChanged(refreshedUser1State)
+    expect(applyScope).toHaveBeenCalledTimes(2)
+    expect(sendAuthStateChanged).toHaveBeenLastCalledWith(refreshedUser1State)
     expect(broadcastHistoryAndInsights).toHaveBeenCalledTimes(1)
 
     // Account switch: user-1 -> user-2
