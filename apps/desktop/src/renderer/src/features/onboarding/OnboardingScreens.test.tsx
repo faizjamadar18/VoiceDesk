@@ -797,7 +797,9 @@ describe('VoiceOS Onboarding Screens & Shortcut Wiring', () => {
       const api = (globalThis.window as unknown as { kestrel: Partial<KestrelApi> }).kestrel
       const spotlightEndedListeners = new Set<(payload: { reason: 'finished' | 'dismissed' }) => void>()
       const unsubscribeSpy = vi.fn()
+      const prepareHistorySpotlight = vi.fn(async () => true)
       const startHistorySpotlight = vi.fn(async () => true)
+      api.prepareHistorySpotlight = prepareHistorySpotlight
       api.startHistorySpotlight = startHistorySpotlight
       api.onSpotlightEnded = vi.fn((cb) => {
         spotlightEndedListeners.add(cb)
@@ -808,6 +810,7 @@ describe('VoiceOS Onboarding Screens & Shortcut Wiring', () => {
       })
 
       await render(createElement(OnboardingFlow, { onComplete: vi.fn() }))
+      expect(prepareHistorySpotlight).toHaveBeenCalledTimes(1)
 
       await emitKeyEvent('keydown', 'ControlLeft')
       await emitKeyEvent('keydown', 'AltLeft')

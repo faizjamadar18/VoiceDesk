@@ -233,8 +233,11 @@ const api: KestrelApi = {
     subscribe<SidebarForceOpenPayload>(IPC.sidebarForceOpen, callback),
   notifySidebarExpandedChanged: (expanded) =>
     ipcRenderer.send(IPC.sidebarExpandedChanged, expanded),
+  prepareHistorySpotlight: () =>
+    ipcRenderer.invoke(IPC.spotlightPrepareHistory) as Promise<boolean>,
   startHistorySpotlight: () =>
     ipcRenderer.invoke(IPC.spotlightStartHistory) as Promise<boolean>,
+  spotlightReady: () => ipcRenderer.send(IPC.spotlightReady),
   spotlightOpenHistory: () => ipcRenderer.send(IPC.spotlightOpenHistory),
   spotlightFinish: () => ipcRenderer.send(IPC.spotlightFinish),
   spotlightDismiss: () => ipcRenderer.send(IPC.spotlightDismiss),

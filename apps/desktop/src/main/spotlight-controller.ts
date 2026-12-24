@@ -20,14 +20,19 @@ const EXPANDED_CUTOUT_RADIUS = 34
 const EXPANDED_CUTOUT_OFFSET_Y = 14
 
 const Z_ORDER_REASSERT_DELAYS_MS = [0, 50, 160] as const
+const POSITIONER_POLL_MS = 250
 
 export interface SpotlightWindowLike {
+  prepare?(): void
   show(): void
   sendState(payload: SpotlightStatePayload): void
+  handleRendererReady?(): void
+  syncBounds?(): void
   destroy(): void
   isAlive(): boolean
   raiseAbove?(): void
   onClosed?(callback: () => void): void
+  onFatalError?(callback: (reason: string) => void): void
 }
 
 export interface SpotlightControllerDeps {
@@ -41,6 +46,8 @@ export interface SpotlightControllerDeps {
   platform?: NodeJS.Platform
   setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
   clearTimer?: (handle: ReturnType<typeof setTimeout>) => void
+  setIntervalFn?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>
+  clearIntervalFn?: (handle: ReturnType<typeof setInterval>) => void
 }
 
 export function computeHistorySpotlightCutout(
@@ -78,6 +85,8 @@ export class SpotlightController {
   private readonly platform: NodeJS.Platform
   private readonly setTimer: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
   private readonly clearTimer: (handle: ReturnType<typeof setTimeout>) => void
+  private readonly setIntervalFn: (fn: () => void, ms: number) => ReturnType<typeof setInterval>
+  private readonly clearIntervalFn: (handle: ReturnType<typeof setInterval>) => void
 
   private active = false
   private historyExpanded = false
@@ -85,12 +94,15 @@ export class SpotlightController {
   private lastRegion: SidebarInteractiveRegion | null = null
   private win: SpotlightWindowLike | null = null
   private zOrderTimers: Array<ReturnType<typeof setTimeout>> = []
+  private pollTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(deps: SpotlightControllerDeps) {
     this.deps = deps
     this.platform = deps.platform ?? process.platform
     this.setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
     this.clearTimer = deps.clearTimer ?? ((handle) => clearTimeout(handle))
+    this.setIntervalFn = deps.setIntervalFn ?? ((fn, ms) => setInterval(fn, ms))
+    this.clearIntervalFn = deps.clearIntervalFn ?? ((handle) => clearInterval(handle))
   }
 
   isActive(): boolean {
@@ -101,28 +113,43 @@ export class SpotlightController {
     return this.historyExpanded
   }
 
-  startHistoryFollowUp(): void {
+  prepareHistoryFollowUp(): boolean {
+    const win = this.ensureWindow()
+    if (!win || !win.isAlive()) return false
+    win.prepare?.()
+    return true
+  }
+
+  handleRendererReady(): void {
+    this.win?.handleRendererReady?.()
+    if (this.active) {
+      this.pushState()
+    }
+  }
+
+  startHistoryFollowUp(): boolean {
     this.clearZOrderTimers()
+    this.clearPollTimer()
+
+    const win = this.ensureWindow()
+    if (!win || !win.isAlive()) {
+      return false
+    }
+
     this.active = true
     this.historyExpanded = false
     this.awaitingExpand = false
     this.lastRegion = this.deps.getSidebarRegion()
 
-    if (!this.win || !this.win.isAlive()) {
-      const nextWin = this.deps.createWindow()
-      this.win = nextWin
-      nextWin.onClosed?.(() => {
-        if (this.win === nextWin && this.active) {
-          this.end('dismissed')
-        }
-      })
-    }
-
+    // Show order matches VoiceOS: history first, then overlay, then z-order raise.
     this.deps.setSidebarSpotlightActive?.(true)
     this.deps.sendSidebarForceOpen({ active: true, waitForClick: true })
-    this.win.show()
+    win.show()
+    if (!this.active) return false
     this.pushState()
     this.scheduleZOrderRaise()
+    this.startPositionerPoll()
+    return true
   }
 
   openHistory(): void {
@@ -164,6 +191,7 @@ export class SpotlightController {
 
   dispose(): void {
     this.clearZOrderTimers()
+    this.clearPollTimer()
     const wasActive = this.active
     this.active = false
     this.historyExpanded = false
@@ -178,12 +206,45 @@ export class SpotlightController {
     }
   }
 
+  private ensureWindow(): SpotlightWindowLike | null {
+    if (this.win && this.win.isAlive()) {
+      return this.win
+    }
+    try {
+      const nextWin = this.deps.createWindow()
+      this.win = nextWin
+      nextWin.onClosed?.(() => {
+        if (this.win === nextWin && this.active) {
+          this.end('dismissed')
+        }
+      })
+      nextWin.onFatalError?.((reason) => {
+        console.error(`[Spotlight] fatal error (${reason}); aborting spotlight`)
+        if (this.win !== nextWin) return
+        if (this.active) {
+          this.end('dismissed')
+        } else {
+          this.win = null
+          if (nextWin.isAlive()) {
+            nextWin.destroy()
+          }
+        }
+      })
+      return nextWin
+    } catch (err) {
+      console.error('[Spotlight] failed to create spotlight window', err)
+      this.win = null
+      return null
+    }
+  }
+
   private end(reason: SpotlightEndReason): void {
     if (!this.active) return
     this.active = false
     this.historyExpanded = false
     this.awaitingExpand = false
     this.clearZOrderTimers()
+    this.clearPollTimer()
 
     this.deps.sendSidebarForceOpen({ active: false })
     this.deps.setSidebarSpotlightActive?.(false)
@@ -233,10 +294,29 @@ export class SpotlightController {
     }
   }
 
+  private startPositionerPoll(): void {
+    this.clearPollTimer()
+    this.pollTimer = this.setIntervalFn(() => {
+      if (!this.active || !this.win || !this.win.isAlive()) {
+        this.clearPollTimer()
+        return
+      }
+      this.win.syncBounds?.()
+      this.pushState()
+    }, POSITIONER_POLL_MS)
+  }
+
   private clearZOrderTimers(): void {
     for (const handle of this.zOrderTimers) {
       this.clearTimer(handle)
     }
     this.zOrderTimers = []
+  }
+
+  private clearPollTimer(): void {
+    if (this.pollTimer !== null) {
+      this.clearIntervalFn(this.pollTimer)
+      this.pollTimer = null
+    }
   }
 }

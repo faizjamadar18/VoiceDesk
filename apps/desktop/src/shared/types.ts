@@ -1129,6 +1129,8 @@ export const IPC = {
   sidebarPointer: 'kestrel:sidebar-pointer',
   sidebarForceOpen: 'kestrel:sidebar-force-open',
   sidebarExpandedChanged: 'kestrel:sidebar-expanded-changed',
+  spotlightReady: 'kestrel:spotlight-ready',
+  spotlightPrepareHistory: 'kestrel:spotlight-prepare-history',
   spotlightStartHistory: 'kestrel:spotlight-start-history',
   spotlightOpenHistory: 'kestrel:spotlight-open-history',
   spotlightFinish: 'kestrel:spotlight-finish',
@@ -2552,7 +2554,9 @@ export interface KestrelApi {
   onSidebarPointer: (callback: (payload: SidebarPointerPayload) => void) => () => void
   onSidebarForceOpen?: (callback: (payload: SidebarForceOpenPayload) => void) => () => void
   notifySidebarExpandedChanged?: (expanded: boolean) => void
+  prepareHistorySpotlight?: () => Promise<boolean>
   startHistorySpotlight?: () => Promise<boolean>
+  spotlightReady?: () => void
   spotlightOpenHistory?: () => void
   spotlightFinish?: () => void
   spotlightDismiss?: () => void

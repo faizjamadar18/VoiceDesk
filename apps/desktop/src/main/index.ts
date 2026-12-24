@@ -1146,6 +1146,14 @@ async function ensureUnifiedKeyHook(): Promise<boolean> {
       unifiedKeyHook = await startUnifiedKeyHook(
         {
           onKeyEvent: (event) => {
+            if (
+              event.type === 'keydown' &&
+              (event.key === 'escape' || event.key === 'Escape') &&
+              spotlightController?.isActive()
+            ) {
+              spotlightController.dismiss()
+              return
+            }
             if (shortcutCaptureEnabled) {
               forwardCapturedKeyEvent(mainWindow, shortcutCaptureEnabled, event)
               return
@@ -2393,9 +2401,14 @@ function registerIpc(): void {
   ipcMain.on(IPC.sidebarExpandedChanged, (_event, expanded: unknown) => {
     spotlightController?.setHistoryExpanded(Boolean(expanded))
   })
+  ipcMain.on(IPC.spotlightReady, () => {
+    spotlightController?.handleRendererReady()
+  })
+  ipcMain.handle(IPC.spotlightPrepareHistory, () => {
+    return spotlightController?.prepareHistoryFollowUp() ?? false
+  })
   ipcMain.handle(IPC.spotlightStartHistory, () => {
-    spotlightController?.startHistoryFollowUp()
-    return true
+    return spotlightController?.startHistoryFollowUp() ?? false
   })
   ipcMain.on(IPC.spotlightOpenHistory, () => {
     spotlightController?.openHistory()
@@ -3207,6 +3220,9 @@ if (!app.requestSingleInstanceLock() || !shouldStartDesktop(app.isPackaged, proc
   // AudioContext must be allowed to start without a user gesture.
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
   app.commandLine.appendSwitch('enable-unsafe-webgpu')
+  if (process.platform === 'win32') {
+    app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+  }
 
   app.on('second-instance', (_event, commandLine) => {
     if (

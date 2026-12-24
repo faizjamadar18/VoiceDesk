@@ -312,7 +312,7 @@ export class SidebarWindow {
     if (this.disposed || this.win.isDestroyed()) return
     if (process.platform === 'darwin') {
       this.win.setAlwaysOnTop(true, 'status', 12)
-    } else if (typeof this.win.setAlwaysOnTop === 'function') {
+    } else if (process.platform !== 'win32' && typeof this.win.setAlwaysOnTop === 'function') {
       this.win.setAlwaysOnTop(true, 'screen-saver')
     }
     if (typeof this.win.moveTop === 'function') {

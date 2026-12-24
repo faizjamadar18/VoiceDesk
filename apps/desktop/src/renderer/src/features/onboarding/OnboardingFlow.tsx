@@ -64,6 +64,15 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps): JSX.Element
     }
   }, [])
 
+  useEffect(() => {
+    if (currentStep !== 3) return
+    try {
+      void Promise.resolve(window.kestrel?.prepareHistorySpotlight?.()).catch(() => {})
+    } catch {
+      // ignore missing IPC in tests
+    }
+  }, [currentStep])
+
   const handleGrantScreenPermission = useCallback(() => {
     setScreenPermissionGranted(true)
   }, [])
