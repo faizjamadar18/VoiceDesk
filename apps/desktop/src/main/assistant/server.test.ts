@@ -223,3 +223,61 @@ describe('AssistantServer multimodal /act, PromptInsertService, and error status
     expect(badRequest.body.detail).toBe('Malformed action request.')
   })
 })
+
+describe('AssistantServer OAuth callback HTML', () => {
+  it('serves honest Returning to VoiceDesk copy, clears URL tokens via replaceState, and defaults to voicedesk://', async () => {
+    const service = new AssistantService()
+    const server = await startServer(service)
+
+    for (const path of ['/callback', '/auth/callback']) {
+      const res = await fetch(`${server.url()}${path}`)
+      expect(res.status).toBe(200)
+      const html = await res.text()
+      expect(html).toContain('Returning to VoiceDesk')
+      expect(html).not.toContain('Login Successful')
+      expect(html).toContain('window.history.replaceState')
+      expect(html).toContain("'voicedesk://auth/callback'")
+      expect(html.indexOf('window.location.hash')).toBeLessThan(
+        html.indexOf('window.history.replaceState')
+      )
+      expect(html.indexOf('window.location.search')).toBeLessThan(
+        html.indexOf('window.history.replaceState')
+      )
+    }
+  })
+
+  it('uses voicedesk-dev:// when configured with protocolScheme voicedesk-dev', async () => {
+    const service = new AssistantService()
+    const server = new AssistantServer({
+      service,
+      port: 0,
+      protocolScheme: 'voicedesk-dev'
+    })
+    await server.listen()
+    activeServers.push(server)
+
+    const res = await fetch(`${server.url()}/callback`)
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain("'voicedesk-dev://auth/callback'")
+    expect(html).not.toContain("'voicedesk://auth/callback'")
+  })
+
+  it('falls back to voicedesk:// for disallowed protocolScheme values', async () => {
+    const service = new AssistantService()
+    const server = new AssistantServer({
+      service,
+      port: 0,
+      protocolScheme: "javascript';alert(1)//"
+    })
+    await server.listen()
+    activeServers.push(server)
+
+    const res = await fetch(`${server.url()}/callback`)
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain("'voicedesk://auth/callback'")
+    expect(html).not.toContain('javascript')
+    expect(html).not.toContain('alert(1)')
+  })
+})

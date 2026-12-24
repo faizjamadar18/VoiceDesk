@@ -1267,6 +1267,8 @@ export interface KestrelRuntimeState {
   asrReady: boolean
   asrError: string | null
   apiUrl: string
+  /** OAuth and magic-link redirect URL resolved from `app.isPackaged` in main. */
+  authRedirectUrl?: string
 }
 
 export interface SummonEvent {
@@ -1989,6 +1991,8 @@ export interface AuthTokens {
   accessToken: string
   refreshToken?: string
   expiresIn?: number
+  /** Unix timestamp in seconds when the access token expires. */
+  expiresAt?: number
   tokenType?: string
 }
 

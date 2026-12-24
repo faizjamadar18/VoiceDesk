@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
+import { getAuthRedirectUrl } from '../../../../shared/auth-config'
 import type { AuthState, AuthUser } from '../../../../shared/types'
 import { supabase } from '../../lib/supabase'
 
-const redirectTo = 'http://127.0.0.1:8765/callback'
+async function resolveAuthRedirectUrl(): Promise<string> {
+  if (window.kestrel?.getState) {
+    const state = await window.kestrel.getState()
+    if (state?.authRedirectUrl) {
+      return state.authRedirectUrl
+    }
+  }
+  return getAuthRedirectUrl(Boolean(import.meta.env.PROD))
+}
 
 function requireSupabase() {
   if (!supabase) throw new Error('Supabase sign-in is not configured for this build.')
@@ -58,7 +67,9 @@ export function useAuth(): {
   const isAuthenticated = authState.status === 'authenticated'
 
   const loginWithGoogle = useCallback(async () => {
-    const { data, error } = await requireSupabase().auth.signInWithOAuth({
+    const client = requireSupabase()
+    const redirectTo = await resolveAuthRedirectUrl()
+    const { data, error } = await client.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo, skipBrowserRedirect: true }
     })
@@ -68,7 +79,9 @@ export function useAuth(): {
   }, [])
 
   const loginWithEmail = useCallback(async (email: string) => {
-    const { error } = await requireSupabase().auth.signInWithOtp({
+    const client = requireSupabase()
+    const redirectTo = await resolveAuthRedirectUrl()
+    const { error } = await client.auth.signInWithOtp({
       email,
       options: { emailRedirectTo: redirectTo }
     })

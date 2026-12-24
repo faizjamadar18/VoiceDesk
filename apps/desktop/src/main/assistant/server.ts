@@ -22,6 +22,10 @@ import {
   type Server,
   type ServerResponse
 } from 'node:http'
+import {
+  DEV_PROTOCOL_SCHEME,
+  PROD_PROTOCOL_SCHEME
+} from '../auth/url-parser'
 import type { PromptInsertService, TurnShot } from './prompt-insert'
 import {
   AssistantHttpError,
@@ -31,12 +35,23 @@ import {
 } from './service'
 import type { AssistantTurnContext, AssistantTurnImage } from './types'
 
-export const CALLBACK_HTML = `<!DOCTYPE html>
+const ALLOWED_PROTOCOL_SCHEMES = new Set<string>([
+  PROD_PROTOCOL_SCHEME,
+  DEV_PROTOCOL_SCHEME
+])
+
+function resolveCallbackScheme(scheme?: string): string {
+  return scheme && ALLOWED_PROTOCOL_SCHEMES.has(scheme) ? scheme : PROD_PROTOCOL_SCHEME
+}
+
+export function renderCallbackHtml(protocolScheme?: string): string {
+  const scheme = resolveCallbackScheme(protocolScheme)
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Login Successful - VoiceDesk</title>
+  <title>Returning to VoiceDesk</title>
   <style>
     * {
       box-sizing: border-box;
@@ -77,8 +92,8 @@ export const CALLBACK_HTML = `<!DOCTYPE html>
 </head>
 <body>
   <div class="content-container">
-    <h1>Login Successful</h1>
-    <p>You can now return to VoiceDesk and start using your voice as your keyboard</p>
+    <h1>Returning to VoiceDesk</h1>
+    <p>Opening VoiceDesk to finish signing in. If nothing happens, click the button below.</p>
     <button onclick="openApp()" style="display: inline-flex; align-items: center; gap: 10px; background: #000000; color: #ffffff; padding: 12px 24px; border-radius: 10px; border: none; font-size: 14px; font-weight: 500; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
         <path d="M1 1h6v6H1V1zm8 0h6v6H9V1zm-8 8h6v6H1V9zm8 0h6v6H9V9z"/>
@@ -87,10 +102,13 @@ export const CALLBACK_HTML = `<!DOCTYPE html>
     </button>
   </div>
   <script>
+    const callbackHash = window.location.hash || '';
+    const callbackSearch = window.location.search || '';
+    if (callbackHash || callbackSearch) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
     function openApp() {
-      const hash = window.location.hash || '';
-      const search = window.location.search || '';
-      const target = 'voicedesk://auth/callback' + hash + (search ? (hash ? '&' : '?') + search.slice(1) : '');
+      const target = '${scheme}://auth/callback' + callbackHash + (callbackSearch ? (callbackHash ? '&' : '?') + callbackSearch.slice(1) : '');
       window.location.href = target;
     }
     window.addEventListener('DOMContentLoaded', () => {
@@ -100,6 +118,9 @@ export const CALLBACK_HTML = `<!DOCTYPE html>
 </body>
 </html>
 `
+}
+
+export const CALLBACK_HTML = renderCallbackHtml(PROD_PROTOCOL_SCHEME)
 
 export const DEFAULT_HOST = '127.0.0.1'
 export const DEFAULT_PORT = 8765
@@ -530,15 +551,18 @@ export interface AssistantServerOptions {
   service: AssistantService
   host?: string
   port?: number
+  protocolScheme?: string
 }
 
 export class AssistantServer {
   private readonly service: AssistantService
   private readonly server: Server
+  private readonly callbackHtml: string
   readonly address: BindAddress
 
   constructor(options: AssistantServerOptions) {
     this.service = options.service
+    this.callbackHtml = renderCallbackHtml(options.protocolScheme)
     this.address = {
       host: options.host ?? DEFAULT_HOST,
       port: options.port ?? DEFAULT_PORT
@@ -609,7 +633,7 @@ export class AssistantServer {
       return
     }
     if (method === 'GET' && (path === '/callback' || path === '/auth/callback')) {
-      htmlResponse(res, 200, CALLBACK_HTML)
+      htmlResponse(res, 200, this.callbackHtml)
       return
     }
     if (method === 'GET' && path === '/planner') {

@@ -79,7 +79,14 @@ import { AssistantService, defaultFileRoots, emptyIntegrationsStatus } from './a
 import { WindowsActionExecutor } from './assistant/actions'
 import { PromptInsertService } from './assistant/prompt-insert'
 import { AuthService } from './auth/auth-service'
+import {
+  PROD_PROTOCOL_SCHEME,
+  getProtocolScheme,
+  normalizeProtocolUrl,
+  redactUrlForLog
+} from './auth/url-parser'
 import { verifySupabaseUser } from './auth/supabase'
+import { getAuthRedirectUrl } from '../shared/auth-config'
 import { supabaseConfig } from '../shared/supabase-config'
 import { FileAuthStore } from './auth/file-store'
 import { closeDatabase, getDatabase, initializeDatabase } from './db'
@@ -289,7 +296,7 @@ let schedulingLifecycleGeneration = 0
 let schedulingRecoveryPromise: Promise<void> | null = null
 let powerMonitorListenersRegistered = false
 
-const PROTOCOL_SCHEME = 'voicedesk'
+const protocolScheme = getProtocolScheme(app.isPackaged)
 
 function loginItemContext(): LoginItemContext {
   return {
@@ -482,7 +489,8 @@ function runtimeState(): KestrelRuntimeState {
     asrMode: mode,
     asrReady: runtimeAsr.asrReady,
     asrError: runtimeAsr.asrError,
-    apiUrl: apiBaseUrl()
+    apiUrl: apiBaseUrl(),
+    authRedirectUrl: getAuthRedirectUrl(app.isPackaged)
   }
 }
 
@@ -2862,26 +2870,28 @@ function createNotch(): void {
 }
 
 function handleDeepLink(url: string): void {
-  if (url.startsWith(`${PROTOCOL_SCHEME}://composio`)) {
+  const normalizedUrl = normalizeProtocolUrl(url, !app.isPackaged)
+  console.log(`[protocol] deep link received: ${redactUrlForLog(url)}`)
+  if (normalizedUrl.startsWith(`${PROD_PROTOCOL_SCHEME}://composio`)) {
     showMainWindow()
     // The browser flow just finished; re-check the connections now instead of
     // waiting for the poll. `refreshIntegrations` never rejects.
     void assistantService?.refreshIntegrations()
     return
   }
-  void authService?.handleDeepLink(url)
+  void authService?.handleDeepLink(normalizedUrl)
 }
 
 function registerProtocolClient(): void {
   try {
     if (!app.isPackaged) {
       if (process.argv.length >= 2) {
-        app.setAsDefaultProtocolClient(PROTOCOL_SCHEME, process.execPath, [
+        app.setAsDefaultProtocolClient(protocolScheme, process.execPath, [
           resolve(process.argv[1])
         ])
       }
     } else {
-      app.setAsDefaultProtocolClient(PROTOCOL_SCHEME)
+      app.setAsDefaultProtocolClient(protocolScheme)
     }
   } catch (error) {
     console.error('[protocol] failed to set as default protocol client', error)
@@ -3032,7 +3042,8 @@ async function initialize(): Promise<void> {
   assistantServer = new AssistantServer({
     service: assistantService,
     host: bind.host,
-    port: bind.port
+    port: bind.port,
+    protocolScheme
   })
   try {
     await assistantServer.listen()
@@ -3096,7 +3107,7 @@ async function initialize(): Promise<void> {
     startInBackground: settings.startInBackground,
     onboardingCompleted: settings.onboardingCompleted,
     argv: process.argv,
-    protocolScheme: PROTOCOL_SCHEME
+    protocolScheme
   })
   createMainWindow({ startHidden })
   createTray()
@@ -3121,7 +3132,7 @@ async function initialize(): Promise<void> {
     }
   })
 
-  const initialDeepLink = process.argv.find((arg) => arg.startsWith(`${PROTOCOL_SCHEME}://`))
+  const initialDeepLink = process.argv.find((arg) => arg.startsWith(`${protocolScheme}://`))
   if (initialDeepLink) {
     handleDeepLink(initialDeepLink)
   }
@@ -3187,13 +3198,13 @@ if (!app.requestSingleInstanceLock() || !shouldStartDesktop(app.isPackaged, proc
         startInBackground: settings.startInBackground,
         onboardingCompleted: settings.onboardingCompleted,
         argv: commandLine,
-        protocolScheme: PROTOCOL_SCHEME
+        protocolScheme
       })
     ) {
       return
     }
     openMainWindow()
-    const deepLink = commandLine.find((arg) => arg.startsWith(`${PROTOCOL_SCHEME}://`))
+    const deepLink = commandLine.find((arg) => arg.startsWith(`${protocolScheme}://`))
     if (deepLink) {
       handleDeepLink(deepLink)
     }

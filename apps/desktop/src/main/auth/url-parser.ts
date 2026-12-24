@@ -2,6 +2,8 @@ export interface AuthTokens {
   accessToken: string
   refreshToken?: string
   expiresIn?: number
+  /** Unix timestamp in seconds when the access token expires. */
+  expiresAt?: number
   tokenType?: string
 }
 
@@ -30,8 +32,61 @@ export type AuthParseFailure = {
 
 export type AuthParseResult = AuthParseSuccess | AuthParseFailure
 
-const PROTOCOL_PREFIX = 'voicedesk://'
+export const PROD_PROTOCOL_SCHEME = 'voicedesk'
+export const DEV_PROTOCOL_SCHEME = 'voicedesk-dev'
+
+const PROTOCOL_PREFIX = `${PROD_PROTOCOL_SCHEME}://`
 const EXPECTED_ROUTE = 'auth/callback'
+const REDACTED = '[REDACTED]'
+const LOGGABLE_PARAMS = new Set(['error', 'error_code', 'error_description'])
+
+/** Select the custom URL scheme registered by this build. */
+export function getProtocolScheme(isPackaged: boolean): string {
+  return isPackaged ? PROD_PROTOCOL_SCHEME : DEV_PROTOCOL_SCHEME
+}
+
+/** Rewrite `voicedesk-dev://` deep links to `voicedesk://` inside dev builds only. */
+export function normalizeProtocolUrl(url: string, isDevApp: boolean): string {
+  const devPrefix = `${DEV_PROTOCOL_SCHEME}://`
+  return isDevApp && url.startsWith(devPrefix)
+    ? `${PROD_PROTOCOL_SCHEME}://${url.slice(devPrefix.length)}`
+    : url
+}
+
+/** Redact query and hash parameter values for logging except non-secret error fields. */
+export function redactUrlForLog(url: string): string {
+  const paramsStart = url.search(/[?#]/)
+  if (paramsStart === -1) return url
+  const params = url.slice(paramsStart).replace(
+    /([?#&])([^?#&]*)/g,
+    (segment, separator: string, param: string) => {
+      if (!param) return segment
+      const equals = param.indexOf('=')
+      if (equals === -1) return `${separator}${REDACTED}`
+      const key = param.slice(0, equals)
+      const value = param.slice(equals + 1)
+      return !value || LOGGABLE_PARAMS.has(key) ? segment : `${separator}${key}=${REDACTED}`
+    }
+  )
+  return url.slice(0, paramsStart) + params
+}
+
+function parsePositiveNumber(raw: string | null): number | undefined {
+  if (!raw) return undefined
+  const num = Number(raw)
+  return Number.isFinite(num) && num > 0 ? num : undefined
+}
+
+function extractTokens(params: URLSearchParams, accessToken: string): AuthTokens {
+  const expiresAt = parsePositiveNumber(params.get('expires_at'))
+  return {
+    accessToken,
+    refreshToken: params.get('refresh_token') || undefined,
+    expiresIn: parsePositiveNumber(params.get('expires_in')),
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
+    tokenType: params.get('token_type') || undefined
+  }
+}
 
 /**
  * Parses a voicedesk://auth/callback URL from a custom protocol deep link,
@@ -112,32 +167,20 @@ export function parseAuthDeepLink(rawUrl: string): AuthParseResult {
   // 2. Check for tokens in hash (standard Supabase / implicit OAuth callback)
   const hashAccessToken = hashParams.get('access_token')
   if (hashAccessToken) {
-    const expiresInRaw = hashParams.get('expires_in')
     return {
       ok: true,
       kind: 'tokens',
-      tokens: {
-        accessToken: hashAccessToken,
-        refreshToken: hashParams.get('refresh_token') || undefined,
-        expiresIn: expiresInRaw ? Number(expiresInRaw) : undefined,
-        tokenType: hashParams.get('token_type') || undefined
-      }
+      tokens: extractTokens(hashParams, hashAccessToken)
     }
   }
 
   // 3. Check for tokens in query params
   const queryAccessToken = queryParams.get('access_token')
   if (queryAccessToken) {
-    const expiresInRaw = queryParams.get('expires_in')
     return {
       ok: true,
       kind: 'tokens',
-      tokens: {
-        accessToken: queryAccessToken,
-        refreshToken: queryParams.get('refresh_token') || undefined,
-        expiresIn: expiresInRaw ? Number(expiresInRaw) : undefined,
-        tokenType: queryParams.get('token_type') || undefined
-      }
+      tokens: extractTokens(queryParams, queryAccessToken)
     }
   }
 
