@@ -1,8 +1,9 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
-import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import HalftoneWordmark from "./HalftoneWordmark";
+import "./footer-badges.css";
 
 const emptySubscribe = () => () => {};
 const getClientYear = () => new Date().getFullYear();
@@ -43,8 +44,39 @@ const SOCIAL_LINKS = [
 const META_TEXT_CLASS =
   "font-[family-name:var(--font-dm-mono)] text-[13px] sm:text-sm leading-5 tracking-[-0.011em]";
 
+const FEATURED_BADGES = [
+  {
+    href: "https://www.producthunt.com/products/voicedesk?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-voicedesk",
+    src: "https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1379990&theme=light&t=1798092721097",
+    alt: "VoiceDesk - Speak once. Watch it happen. | Product Hunt",
+    width: 250,
+    height: 54,
+    rel: "noopener noreferrer",
+  },
+  {
+    href: "https://findly.tools/voicedesk?utm_source=voicedesk&utm_medium=badge",
+    src: "https://findly.tools/badges/findly-tools-badge-light.svg",
+    alt: "Featured on Findly.tools",
+    width: 175,
+    height: 55,
+    rel: "noopener noreferrer",
+  },
+  {
+    href: "https://indielineup.com/product/your-product?ref=badge",
+    src: "https://indielineup.com/badge/your-product.svg",
+    alt: "Featured on IndieLineup",
+    width: 160,
+    height: 44,
+    rel: "noopener dofollow",
+  },
+] as const;
+
+// Six copies keep 3× badges (~1450px) on each half so translateX(-50%) never leaves a gap on wide viewports.
+const MARQUEE_COPIES = [0, 1, 2, 3, 4, 5] as const;
+
 /**
- * Borderless VoiceDesk footer pairing a clean utility bar with the interactive halftone lockup.
+ * Borderless VoiceDesk footer pairing a clean utility bar, interactive halftone lockup,
+ * and a subtle infinite directory badge marquee.
  */
 export default function Footer() {
   const year = useSyncExternalStore(emptySubscribe, getClientYear, getServerYear);
@@ -74,15 +106,45 @@ export default function Footer() {
         </div>
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <Link href="/privacy" className={`${META_TEXT_CLASS} text-[#0f0f0f]/65 hover:text-[#0f0f0f]`}>
-            Privacy Policy
-          </Link>
-          <Link href="/terms" className={`${META_TEXT_CLASS} text-[#0f0f0f]/65 hover:text-[#0f0f0f]`}>
-            Terms of Service
-          </Link>
           <span className={`${META_TEXT_CLASS} text-[#0f0f0f]/40`}>
             © VoiceDesk {year}
           </span>
+        </div>
+      </div>
+
+      <div className="vd-badge-marquee" aria-label="Featured on">
+        <div className="vd-badge-marquee__track">
+          {MARQUEE_COPIES.map((copyIndex) => {
+            const isDuplicate = copyIndex > 0;
+            return (
+              <div
+                key={copyIndex}
+                aria-hidden={isDuplicate ? "true" : undefined}
+                className="vd-badge-marquee__group"
+              >
+                {FEATURED_BADGES.map((badge) => (
+                  <a
+                    key={badge.href}
+                    href={badge.href}
+                    target="_blank"
+                    rel={badge.rel}
+                    tabIndex={isDuplicate ? -1 : undefined}
+                    className="vd-badge-marquee__link"
+                  >
+                    <img
+                      src={badge.src}
+                      alt={badge.alt}
+                      width={badge.width}
+                      height={badge.height}
+                      loading="lazy"
+                      decoding="async"
+                      className="vd-badge-marquee__img"
+                    />
+                  </a>
+                ))}
+              </div>
+            );
+          })}
         </div>
       </div>
 

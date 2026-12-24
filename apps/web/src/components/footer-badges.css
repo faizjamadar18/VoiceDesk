@@ -1,0 +1,89 @@
+/* Scoped styles for the borderless infinite badge marquee below HalftoneWordmark. */
+
+.vd-badge-marquee {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding: 0.75rem 0 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
+}
+
+.vd-badge-marquee__track {
+  display: flex;
+  width: max-content;
+  animation: vd-badge-marquee-scroll 40s linear infinite;
+}
+
+.vd-badge-marquee:hover .vd-badge-marquee__track,
+.vd-badge-marquee:focus-within .vd-badge-marquee__track {
+  animation-play-state: paused;
+}
+
+.vd-badge-marquee__group {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 1.25rem;
+  padding-right: 1.25rem;
+}
+
+.vd-badge-marquee__link {
+  display: inline-flex;
+  flex-shrink: 0;
+  opacity: 0.8;
+  transition: opacity 150ms ease-out;
+}
+
+.vd-badge-marquee__link:hover,
+.vd-badge-marquee__link:focus-visible {
+  opacity: 1;
+}
+
+.vd-badge-marquee__link:focus-visible {
+  outline: 2px solid rgba(15, 15, 15, 0.25);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.vd-badge-marquee__img {
+  display: block;
+  height: 2.25rem;
+  width: auto;
+  max-width: none;
+}
+
+@keyframes vd-badge-marquee-scroll {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vd-badge-marquee {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .vd-badge-marquee__track {
+    width: auto;
+    animation: none;
+    justify-content: center;
+  }
+
+  .vd-badge-marquee__group {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding-inline: 1.25rem;
+  }
+
+  .vd-badge-marquee__group[aria-hidden="true"] {
+    display: none;
+  }
+
+  .vd-badge-marquee__link {
+    transition: none;
+  }
+}
