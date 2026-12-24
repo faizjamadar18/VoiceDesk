@@ -1215,3 +1215,158 @@ body {
     animation: none;
   }
 }
+
+/* ---- VoiceOS Microphone Failure Notice ---- */
+.kestrel-mic-notice {
+  width: 100%;
+  min-width: 0;
+  padding: 16px;
+}
+
+.kestrel-mic-notice-title {
+  margin-bottom: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.kestrel-mic-picker {
+  width: 100%;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.kestrel-mic-notice-grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.kestrel-mic-notice-btn {
+  display: flex;
+  height: 36px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.1));
+  padding: 0 12px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: #ffffff;
+  white-space: nowrap;
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: box-shadow 150ms ease, transform 150ms ease;
+}
+
+.kestrel-mic-notice-btn:hover {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.15));
+}
+
+.kestrel-mic-notice-btn:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.kestrel-mic-notice-btn:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kestrel-mic-notice-btn {
+    transition: none;
+  }
+}
+
+.kestrel-mic-notice-icon {
+  flex-shrink: 0;
+}
+
+.kestrel-mic-notice-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kestrel-mic-picker-list {
+  margin: 8px 0 0;
+  min-width: 0;
+  max-height: 180px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  padding: 4px;
+  scrollbar-width: thin !important;
+}
+
+.kestrel-mic-picker-list::-webkit-scrollbar {
+  display: block !important;
+  width: 6px;
+}
+
+.kestrel-mic-picker-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.kestrel-mic-picker-option {
+  display: flex;
+  cursor: pointer;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.kestrel-mic-picker-option:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.kestrel-mic-picker-option.is-selected {
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+}
+
+.kestrel-mic-picker-option:focus-within {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+}
+
+.kestrel-mic-picker-option-title {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.kestrel-mic-picker-loading {
+  padding: 8px 12px;
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+.kestrel-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

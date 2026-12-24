@@ -4,6 +4,7 @@ import {
   DEFAULT_AGENT_VOICE_SPEED
 } from '../../shared/agent-voices'
 import { splitSpeechText } from '../../shared/speech'
+import { formatMicCaptureError, type MicNoticeReason } from '../../shared/mic-notice'
 import {
   DEFAULT_MIC_DEVICE_ID,
   DEFAULT_MIC_SELECTED_LABEL,
@@ -51,6 +52,7 @@ import {
 import { AgcNormalizer } from './dictation-pill/audio-waveform'
 import { openMicrophoneStream } from './features/profile/microphone'
 import { ScheduleCard } from './voiceos-notch/ScheduleCard'
+import { MicrophoneFailureNotice } from './voiceos-notch/MicrophoneFailureNotice'
 import { StagedDraftCard, StagedPromptCard } from './voiceos-notch/StagedCards'
 import {
   FILES_LIST_MAX_HEIGHT_PX,
@@ -103,8 +105,7 @@ import {
 } from './voiceos-notch/sound'
 
 function formatAudioError(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message
-  return 'Microphone capture failed.'
+  return formatMicCaptureError(error)
 }
 
 const SPEECH_WATCHDOG_MIN_MS = 4_000
@@ -971,6 +972,10 @@ export default function Notch(): JSX.Element {
   /** Pinned selections for this turn, shown as chips in the expanded body. */
   const [selectedText, setSelectedText] = useState<string[]>([])
   const [message, setMessage] = useState<string | null>(null)
+  const [micFailureReason, setMicFailureReason] = useState<MicNoticeReason | null>(null)
+  const [micPickerOpen, setMicPickerOpen] = useState(false)
+  const micPickerOpenRef = useRef(false)
+  micPickerOpenRef.current = micPickerOpen
   /** Live progress tags for the current turn, oldest first. */
   const [activitySteps, setActivitySteps] = useState<NotchActivityStep[] | null>(null)
   const [card, setCard] = useState<NotchCard | null>(null)
@@ -1049,6 +1054,9 @@ export default function Notch(): JSX.Element {
   )
   const [hideTopNotch, setHideTopNotch] = useState(
     initialSettings?.hideTopNotch === true
+  )
+  const [micDeviceId, setMicDeviceId] = useState(
+    initialSettings?.micDeviceId || DEFAULT_MIC_DEVICE_ID
   )
   const [hovered, setHovered] = useState(false)
   const [availHeight, setAvailHeight] = useState<number>(readScreenAvailHeight)
@@ -1222,6 +1230,8 @@ export default function Notch(): JSX.Element {
     const resetContent = (): void => {
       setTranscript('')
       setMessage(null)
+      setMicFailureReason(null)
+      setMicPickerOpen(false)
       setActivitySteps(null)
       setCard(null)
       setGestureShotThumbs(null)
@@ -1400,6 +1410,7 @@ export default function Notch(): JSX.Element {
         toggleSoundsRef.current = loaded.toggleSounds
       }
       if (typeof loaded.micDeviceId === 'string') {
+        setMicDeviceId(loaded.micDeviceId || DEFAULT_MIC_DEVICE_ID)
         micSettingsRef.current = {
           ...micSettingsRef.current,
           micDeviceId: loaded.micDeviceId
@@ -1546,6 +1557,12 @@ export default function Notch(): JSX.Element {
       }
       setSelectedText(Array.isArray(state.selectedText) ? state.selectedText : [])
       setMessage(state.message)
+      if (state.phase === 'error' && state.micFailureReason) {
+        setMicFailureReason(state.micFailureReason)
+      } else {
+        setMicFailureReason(null)
+        setMicPickerOpen(false)
+      }
       setActivitySteps(Array.isArray(state.steps) && state.steps.length > 0 ? state.steps : null)
       setDecision(state.decision ?? null)
       if (state.card !== undefined) setCard(state.card ?? null)
@@ -1812,6 +1829,8 @@ export default function Notch(): JSX.Element {
       teardown(false, { skipSound: true })
       setPhase('idle')
       setTranscript('')
+      setMicFailureReason(null)
+      setMicPickerOpen(false)
       setTypedDraft('')
       setIsRestoringComposer(false)
       window.kestrel?.setNotchFocusable(true)
@@ -1872,6 +1891,8 @@ export default function Notch(): JSX.Element {
 
       setTranscript(restored.transcript)
       setMessage(restored.message)
+      setMicFailureReason(null)
+      setMicPickerOpen(false)
       setActivitySteps(null)
       setPhase(restored.phase)
 
@@ -1882,6 +1903,12 @@ export default function Notch(): JSX.Element {
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.repeat) return
       if (hasPinnedShotPreviewRef.current) {
+        return
+      }
+      if (micPickerOpenRef.current) {
+        event.preventDefault()
+        event.stopPropagation()
+        setMicPickerOpen(false)
         return
       }
       if (composerIntentRef.current === 'edit' || isEditingTopTextRef.current) {
@@ -2096,6 +2123,8 @@ export default function Notch(): JSX.Element {
     setTranscript(newText)
     setPhase('acting')
     setMessage(null)
+    setMicFailureReason(null)
+    setMicPickerOpen(false)
     setActivitySteps(null)
     setCard(null)
     setGestureShotThumbs(null)
@@ -2209,6 +2238,7 @@ export default function Notch(): JSX.Element {
   })
 
   const showCards = phase === 'result' || phase === 'error'
+  const hasMicFailureNotice = phase === 'error' && micFailureReason !== null
   const hasActiveStagedCard =
     resolvedStagedPrompt !== null || resolvedStagedDraft !== null
   const hasVisibleFileGallery =
@@ -2220,12 +2250,14 @@ export default function Notch(): JSX.Element {
   // `text` is empty whenever a card owns the body, so the answer bubble and a
   // card can never light together.
   // Keep spoken replies in thinking mode until the player schedules the first buffer.
-  const showAnswer = showCards && source === 'text' && (phase === 'error' || !isSynthesizing)
+  const showAnswer =
+    showCards && source === 'text' && !hasMicFailureNotice && (phase === 'error' || !isSynthesizing)
   const hasTranscript = transcript.trim().length > 0
   const selectedTextItems = buildAgentNotchContextItems({ selectedText })
   const hasOtherExpandedContent =
     hasTranscript ||
     showAnswer ||
+    hasMicFailureNotice ||
     (showCards && (hasVisibleFileGallery || showsCard)) ||
     hasActiveStagedCard
   hasOtherExpandedContentRef.current = hasOtherExpandedContent
@@ -2251,7 +2283,7 @@ export default function Notch(): JSX.Element {
   const hasExpandedContent = deriveHasExpandedContent({
     isEditingText: isComposing,
     hasTranscript,
-    showAnswer,
+    showAnswer: showAnswer || hasMicFailureNotice,
     showCards: showCards || hasActiveStagedCard,
     hasCardContent: hasVisibleFileGallery || showsCard,
     stagedDraft: resolvedStagedDraft,
@@ -2265,6 +2297,7 @@ export default function Notch(): JSX.Element {
 
   const hasVisibleResult =
     showAnswer ||
+    hasMicFailureNotice ||
     (showCards && (hasVisibleFileGallery || showsCard || pendingDecision !== null))
 
   const presentation = deriveNotchPresentation({
@@ -2409,6 +2442,36 @@ export default function Notch(): JSX.Element {
             onContextMenu={(id) => window.kestrel?.showNotchResultContextMenu?.(id)}
           />
         </div>
+      )}
+
+      {hasMicFailureNotice && micFailureReason && (
+        <MicrophoneFailureNotice
+          reason={micFailureReason}
+          micDeviceId={micDeviceId}
+          onSelectMic={(deviceId, title) => {
+            setMicDeviceId(deviceId)
+            micSettingsRef.current = {
+              micDeviceId: deviceId,
+              micSelected: title
+            }
+            void window.kestrel?.saveSettings?.({
+              micDeviceId: deviceId,
+              micSelected: title,
+              preferredMicDeviceId: deviceId,
+              preferredMicSelected: title,
+              micExplicitlySet: true
+            })
+          }}
+          onOpenSettings={() => {
+            setMicPickerOpen(false)
+            window.kestrel?.sendMicNoticeAction?.(micFailureReason)
+          }}
+          microphonePickerOpen={micPickerOpen}
+          onMicrophonePickerOpenChange={setMicPickerOpen}
+          onRequestKeyboardFocus={() => {
+            window.kestrel?.setNotchFocusable?.(true)
+          }}
+        />
       )}
 
       {showAnswer && (

@@ -5,10 +5,15 @@ import {
   DEFAULT_MIC_SELECTED_LABEL,
   type HandsFreeHintPayload,
   type KestrelSettings,
+  type MicNoticeReason,
   type NotchInteractiveRegion,
   type PillStatePayload,
   type SpaceHandsFreeHintPayload
 } from '../../../shared/types'
+import {
+  formatMicCaptureError,
+  getPillMicNoticeCopy
+} from '../../../shared/mic-notice'
 import { KeyboardKey } from '../features/profile/KeyTile'
 import { openMicrophoneStream } from '../features/profile/microphone'
 import { acceleratorToDisplayKeys, sortDisplayKeys } from '../features/profile/shortcut-keys'
@@ -335,11 +340,72 @@ interface PillPopupProps {
   timerDuration?: number
   showTimerBar?: boolean
   interactive?: boolean
+  borderColor?: string
+  closeIconSize?: number
   onClose?: () => void
   children: React.ReactNode
 }
 
-function PillPopupCloseButton({ onClose }: { onClose: () => void }): React.JSX.Element {
+function PillPopupButton({
+  onClick,
+  children
+}: {
+  onClick: () => void
+  children: React.ReactNode
+}): React.JSX.Element {
+  const [hovered, setHovered] = useState(false)
+  const bg = hovered
+    ? 'linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.08) 100%)'
+    : 'linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.04) 100%)'
+  const borderClr = hovered ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.1)'
+  const shadow = hovered
+    ? '0 2px 4px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08)'
+    : '0 1px 2px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06)'
+
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation()
+        onClick()
+      }}
+      onMouseDown={(event) => event.stopPropagation()}
+      onMouseUp={(event) => event.stopPropagation()}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{
+        height: '26px',
+        padding: '0 10px',
+        color: 'rgba(255, 255, 255, 0.9)',
+        border: `0.8px solid ${borderClr}`,
+        borderRadius: '8px',
+        fontSize: '12px',
+        fontWeight: 600,
+        letterSpacing: '0.01em',
+        cursor: 'pointer',
+        background: bg,
+        boxShadow: shadow,
+        transition: 'background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease',
+        pointerEvents: 'auto',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        lineHeight: 1,
+        flexShrink: 0,
+        whiteSpace: 'nowrap'
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
+function PillPopupCloseButton({
+  onClose,
+  iconSize = 10
+}: {
+  onClose: () => void
+  iconSize?: number
+}): React.JSX.Element {
   const [hovered, setHovered] = useState(false)
 
   return (
@@ -370,7 +436,7 @@ function PillPopupCloseButton({ onClose }: { onClose: () => void }): React.JSX.E
         flexShrink: 0
       }}
     >
-      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path
           d="M6 6L18 18M6 18L18 6"
           stroke="currentColor"
@@ -387,6 +453,8 @@ function PillPopup({
   timerDuration = 5_000,
   showTimerBar = false,
   interactive = true,
+  borderColor = 'rgba(255, 255, 255, 0.09)',
+  closeIconSize = 10,
   onClose,
   children
 }: PillPopupProps): React.JSX.Element | null {
@@ -403,7 +471,7 @@ function PillPopup({
         padding: 0,
         marginBottom: '6px',
         background: 'linear-gradient(180deg, rgba(20,20,24,0.98) 0%, rgba(16,16,20,0.98) 100%)',
-        border: '0.8px solid rgba(255, 255, 255, 0.09)',
+        border: `0.8px solid ${borderColor}`,
         borderRadius: '10px',
         pointerEvents: interactive ? 'auto' : 'none',
         boxShadow: '0 6px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.03)',
@@ -421,7 +489,7 @@ function PillPopup({
         }}
       >
         {children}
-        {onClose && <PillPopupCloseButton onClose={onClose} />}
+        {onClose && <PillPopupCloseButton onClose={onClose} iconSize={closeIconSize} />}
       </div>
       {showTimerBar && (
         <div
@@ -488,6 +556,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   const [timeLimitCountdown, setTimeLimitCountdown] = useState<number | null>(null)
   const [showAutoEnded, setShowAutoEnded] = useState<boolean>(false)
   const [autoEndedRunId, setAutoEndedRunId] = useState<number>(0)
+  const [micNoticeReason, setMicNoticeReason] = useState<MicNoticeReason | null>(null)
 
   const pillBoxRef = useRef<HTMLDivElement | null>(null)
   const popupStackRef = useRef<HTMLDivElement | null>(null)
@@ -537,6 +606,11 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       autoEndedTimeoutRef.current = null
     }
     setShowAutoEnded(false)
+  }
+
+  const dismissMicNotice = (): void => {
+    setMicNoticeReason(null)
+    window.kestrel?.dismissPillMicNotice?.()
   }
 
   const pushVolume = (vol: number): void => {
@@ -632,6 +706,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       lastSoundModeRef.current = nextState.mode
 
       if (!wasRecording && isRecordingNext) {
+        setMicNoticeReason(null)
         recordingStartTimeRef.current = Date.now()
         setRecordingDurationMs(0)
         lastVolumeUpdateRef.current = null
@@ -723,6 +798,10 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       }, DICTATION_AUTO_ENDED_DURATION)
     })
 
+    const unsubMicNotice = kestrel.onPillMicNotice?.((payload) => {
+      setMicNoticeReason(payload?.reason ?? null)
+    })
+
     const unsubPointer = kestrel.onPillPointer?.((payload) => {
       if (!isIdlePillEnabledRef.current) {
         setIsIdleHovered(false)
@@ -770,6 +849,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       unsubSpaceHint?.()
       unsubTimeWarning?.()
       unsubAutoEnded?.()
+      unsubMicNotice?.()
       clearHandsFreeHint()
       clearSpaceHint()
       clearTimeLimitWarning()
@@ -897,8 +977,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
           streamRef.current = null
         }
         if (sessionRef.current === currentSession) {
-          const message = error instanceof Error ? error.message : 'Microphone capture failed.'
-          window.kestrel?.sendNotchAudioError?.(message)
+          window.kestrel?.sendNotchAudioError?.(formatMicCaptureError(error))
         }
       }
     }
@@ -943,7 +1022,8 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     }
   }, [isIdlePillEnabled])
 
-  const isVisible = state.mode !== 'idle' || isPillTriggered || isIdlePillEnabled
+  const hasMicNotice = micNoticeReason !== null
+  const isPillChromeVisible = state.mode !== 'idle' || isPillTriggered || isIdlePillEnabled
   const isHandsFree = state.mode === 'recording' && Boolean(state.handsFree)
   const isInteractiveRecording = isHandsFree || (isPillTriggered && (state.mode === 'idle' || state.mode === 'recording'))
   const hasAppIcon = Boolean(state.targetApp?.icon)
@@ -952,12 +1032,14 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
   const showTimeLimitPopup =
     state.mode === 'recording' && timeLimitCountdown !== null && timeLimitCountdown > 0
   const hasVisiblePopup = Boolean(
-    showIdleHintPopup ||
+    hasMicNotice ||
+      showIdleHintPopup ||
       (handsFreeHint !== null && !isHandsFree) ||
       spaceHandsFreeHint !== null ||
       showTimeLimitPopup ||
       showAutoEnded
   )
+  const micNoticeCopy = micNoticeReason ? getPillMicNoticeCopy(micNoticeReason) : null
 
   useLayoutEffect(() => {
     const kestrel = window.kestrel
@@ -969,7 +1051,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     }
 
     const syncRegion = (): void => {
-      if (!isInteractiveRecording && !isIdlePillEnabled) {
+      if (!isInteractiveRecording && !isIdlePillEnabled && !hasMicNotice) {
         if (lastReportedRegionRef.current !== null) {
           lastReportedRegionRef.current = null
           kestrel.setPillRegion?.(null)
@@ -978,9 +1060,11 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       }
 
       const measured = measureInteractiveRegion(
-        isInteractiveRecording
-          ? [pillBoxRef.current, hasVisiblePopup ? popupStackRef.current : null]
-          : [pillBoxRef.current]
+        hasMicNotice
+          ? [isPillChromeVisible ? pillBoxRef.current : null, popupStackRef.current]
+          : isInteractiveRecording
+            ? [pillBoxRef.current, hasVisiblePopup ? popupStackRef.current : null]
+            : [pillBoxRef.current]
       )
       const nextRegion = measured
         ? isInteractiveRecording
@@ -989,7 +1073,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
               DICTATION_HANDS_FREE_WIDTH,
               DICTATION_PILL_HEIGHT
             )
-          : isIdleHovered
+          : !hasMicNotice && isIdleHovered
             ? expandCenteredBottomRegion(measured, HOVERED_PILL_WIDTH, DICTATION_PILL_HEIGHT)
             : measured
         : null
@@ -1011,7 +1095,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
       syncRegion()
     })
     if (pillBoxRef.current) observer.observe(pillBoxRef.current)
-    if (isInteractiveRecording && hasVisiblePopup && popupStackRef.current) {
+    if ((isInteractiveRecording || hasMicNotice) && hasVisiblePopup && popupStackRef.current) {
       observer.observe(popupStackRef.current)
     }
 
@@ -1023,6 +1107,8 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     isInteractiveRecording,
     isIdlePillEnabled,
     isIdleHovered,
+    isPillChromeVisible,
+    hasMicNotice,
     hasVisiblePopup,
     hoveredControl
   ])
@@ -1064,10 +1150,10 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
 
   const wrapperStyle: React.CSSProperties = {
     position: 'relative',
-    opacity: isVisible ? 1 : 0,
-    transform: isVisible ? 'scale(1)' : 'scale(0.8)',
+    opacity: isPillChromeVisible ? 1 : 0,
+    transform: isPillChromeVisible ? 'scale(1)' : 'scale(0.8)',
     transformOrigin: 'center center',
-    visibility: isVisible ? 'visible' : 'hidden',
+    visibility: isPillChromeVisible ? 'visible' : 'hidden',
     transition: 'opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease',
     marginBottom: '0px'
   }
@@ -1084,7 +1170,7 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
     border: isErrorMode ? '1px solid rgba(255, 255, 255, 0.18)' : 'none',
     borderRadius: '24px',
     boxSizing: 'border-box',
-    pointerEvents: isVisible ? 'auto' : 'none',
+    pointerEvents: isPillChromeVisible ? 'auto' : 'none',
     cursor: isIdlePillEnabled && isIdleHovered ? 'pointer' : 'default',
     transition:
       'width 0.15s ease, height 0.15s ease, max-height 0.15s ease, background-color 0.15s ease, border-radius 0.15s ease, box-shadow 0.15s ease'
@@ -1372,6 +1458,44 @@ export function DictationPill({ initialState }: DictationPillProps): React.JSX.E
             marginBottom: '2px'
           }}
         >
+          <PillPopup
+            isVisible={micNoticeReason !== null && micNoticeCopy !== null}
+            borderColor="rgba(255, 255, 255, 0.18)"
+            closeIconSize={12}
+            showTimerBar={false}
+            interactive={true}
+            onClose={dismissMicNotice}
+          >
+            {micNoticeCopy && (
+              <>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <span style={{ fontSize: '14px', fontWeight: 500, color: 'white' }}>
+                    {micNoticeCopy.title}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '11.5px',
+                      fontWeight: 400,
+                      lineHeight: 1.3,
+                      color: 'rgba(255, 255, 255, 0.55)'
+                    }}
+                  >
+                    {micNoticeCopy.detail}
+                  </span>
+                </div>
+                <PillPopupButton
+                  onClick={() => {
+                    if (!micNoticeReason) return
+                    window.kestrel?.sendMicNoticeAction?.(micNoticeReason)
+                    dismissMicNotice()
+                  }}
+                >
+                  {micNoticeCopy.action}
+                </PillPopupButton>
+              </>
+            )}
+          </PillPopup>
+
           <PillPopup isVisible={showIdleHintPopup} interactive={false}>
             <div
               style={{

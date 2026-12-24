@@ -299,6 +299,7 @@ interface PillCallbacks {
   onPillAudioWave?: (level: number) => void
   onPillPointer?: (payload: PillPointerPayload) => void
   onPillHandsFreeHint?: (payload: HandsFreeHintPayload) => void
+  onPillMicNotice?: (payload: { reason: 'no-signal' | 'permission-denied' | 'device-missing' } | null) => void
 }
 
 function installFakeKestrelApi(settingsOverrides: Record<string, unknown> = {}) {
@@ -334,6 +335,12 @@ function installFakeKestrelApi(settingsOverrides: Record<string, unknown> = {}) 
     onPillSpaceHandsFreeHint: vi.fn(() => () => {}),
     onPillTimeLimitWarning: vi.fn(() => () => {}),
     onPillAutoEnded: vi.fn(() => () => {}),
+    onPillMicNotice: vi.fn((cb: NonNullable<PillCallbacks['onPillMicNotice']>) => {
+      callbacks.onPillMicNotice = cb
+      return () => {}
+    }),
+    sendMicNoticeAction: vi.fn(),
+    dismissPillMicNotice: vi.fn(),
     notifyPillReady: vi.fn(),
     notifyAudioDevicesChanged: vi.fn(),
     startDictationFromPill: vi.fn(),
@@ -870,5 +877,95 @@ describe('DictationPill UI (VoiceOS parity)', () => {
     })
     expect(getStyle(closeBtn!).background).toBe('transparent')
     expect(getStyle(closeBtn!).color).toBe('rgba(255, 255, 255, 0.42)')
+  })
+
+  it('renders VoiceOS micNoticePopup variants without timer bar, updates interactive region, handles action/close, and clears on new recording', async () => {
+    const { api, callbacks } = installFakeKestrelApi({ showBarAlways: false })
+
+    await act(async () => {
+      root.render(createElement(DictationPill))
+      await flushMicrotasks()
+    })
+
+    // Show no-signal notice while pill is idle
+    await act(async () => {
+      callbacks.onPillMicNotice?.({ reason: 'no-signal' })
+    })
+
+    const popup = findNode(container, (n) => getAttr(n, 'role') === 'status')
+    expect(popup).not.toBeNull()
+    expect(getStyle(popup!).border).toBe('0.8px solid rgba(255, 255, 255, 0.18)')
+    expect(getStyle(popup!).borderRadius).toBe('10px')
+    expect(getStyle(popup!).pointerEvents).toBe('auto')
+    expect(textOf(popup!)).toContain("VoiceDesk can't hear your mic")
+    expect(textOf(popup!)).toContain("Check it's unmuted and turned up.")
+    // No timer bar
+    expect(findNode(popup!, (n) => String(getStyle(n).animation ?? '').includes('shrinkWidth'))).toBeNull()
+
+    // Interactive region covers popup even though mode is idle and showBarAlways is false
+    expect(api.setPillRegion).toHaveBeenCalled()
+    expect(api.setPillRegion.mock.calls.at(-1)?.[0]).not.toBeNull()
+
+    // Action button opens sound settings and dismisses
+    const actionBtn = findNode(popup!, (n) => textOf(n) === 'Sound Settings')
+    expect(actionBtn).not.toBeNull()
+    await act(async () => {
+      invokeHandler(actionBtn!, 'onClick')
+    })
+    expect(api.sendMicNoticeAction).toHaveBeenCalledWith('no-signal')
+    expect(api.dismissPillMicNotice).toHaveBeenCalledTimes(1)
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'status')).toBeNull()
+
+    // Permission-denied variant
+    await act(async () => {
+      callbacks.onPillMicNotice?.({ reason: 'permission-denied' })
+    })
+    expect(textOf(container)).toContain('Microphone access is blocked')
+    expect(textOf(container)).toContain("Allow microphone access in your computer's privacy settings.")
+    expect(findNode(container, (n) => textOf(n) === 'Allow')).not.toBeNull()
+
+    // Close button dismisses
+    const closeBtn = findNode(container, (n) => getAttr(n, 'aria-label') === 'Close notification')
+    expect(closeBtn).not.toBeNull()
+    await act(async () => {
+      invokeHandler(closeBtn!, 'onClick')
+    })
+    expect(api.dismissPillMicNotice).toHaveBeenCalledTimes(2)
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'status')).toBeNull()
+
+    // Device-missing variant clears automatically when a new recording starts
+    await act(async () => {
+      callbacks.onPillMicNotice?.({ reason: 'device-missing' })
+    })
+    expect(textOf(container)).toContain('No microphone found')
+    expect(textOf(container)).toContain('Connect one, or enable it in Sound settings.')
+    await act(async () => {
+      callbacks.onPillState?.({ mode: 'recording', handsFree: false })
+    })
+    expect(findNode(container, (n) => getAttr(n, 'role') === 'status')).toBeNull()
+  })
+
+  it('includes error.name when forwarding getUserMedia errors from DictationPill', async () => {
+    const { api, callbacks } = installFakeKestrelApi()
+    const origGetUserMedia = navigator.mediaDevices.getUserMedia
+    navigator.mediaDevices.getUserMedia = vi.fn(async () => {
+      throw Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' })
+    })
+
+    try {
+      await act(async () => {
+        root.render(createElement(DictationPill))
+        await flushMicrotasks()
+      })
+      await act(async () => {
+        callbacks.onPillState?.({ mode: 'recording', handsFree: false })
+        await flushMicrotasks()
+      })
+      expect(api.sendNotchAudioError).toHaveBeenCalledWith(
+        expect.stringContaining('NotAllowedError')
+      )
+    } finally {
+      navigator.mediaDevices.getUserMedia = origGetUserMedia
+    }
   })
 })

@@ -12,7 +12,13 @@ import {
   type WritingContextType
 } from './window-context'
 import type { DictationSettings, ReplacementEntry } from '../../shared/dictation'
-import { encodePcm16, encodeWav } from '../pcm'
+import { encodePcm16, encodeWav, decodeWav } from '../pcm'
+import {
+  classifyMicError,
+  formatMicCaptureError,
+  isAllZeroPcm,
+  type MicNoticeReason
+} from '../../shared/mic-notice'
 import type { MediaDuckController } from '../media-duck'
 import type { PillWindowController } from './pill-window'
 
@@ -65,6 +71,7 @@ export class NotchAudioCaptureProvider implements AudioCaptureProvider {
   private chunks: Float32Array[] = []
   private capturing = false
   private sampleRate = 16_000
+  private hasNonZeroSample = false
 
   constructor(
     private readonly onStartCapture?: () => void,
@@ -74,13 +81,26 @@ export class NotchAudioCaptureProvider implements AudioCaptureProvider {
   start(): void {
     this.chunks = []
     this.capturing = true
+    this.hasNonZeroSample = false
     this.onStartCapture?.()
   }
 
   push(samples: Float32Array, sampleRate = 16_000): void {
     if (!this.capturing) return
     this.sampleRate = sampleRate
+    if (!this.hasNonZeroSample) {
+      for (let i = 0; i < samples.length; i += 1) {
+        if (samples[i] !== 0) {
+          this.hasNonZeroSample = true
+          break
+        }
+      }
+    }
     this.chunks.push(new Float32Array(samples))
+  }
+
+  hasSignal(): boolean {
+    return this.hasNonZeroSample
   }
 
   async stop(): Promise<{ audio: Uint8Array; mimeType: string }> {
@@ -103,6 +123,7 @@ export class NotchAudioCaptureProvider implements AudioCaptureProvider {
   cancel(): void {
     this.capturing = false
     this.chunks = []
+    this.hasNonZeroSample = false
     this.onStopCapture?.()
   }
 
@@ -255,7 +276,7 @@ export class DictationCoordinator {
       if (generation !== this.sessionGeneration) return
       const error = err instanceof Error ? err : new Error(String(err))
       this.mediaDuck?.onRecordingCancel()
-      this.releaseFailure(error)
+      this.releaseMicNotice(classifyMicError(formatMicCaptureError(err)))
       this.onError?.(error)
       throw error
     }
@@ -302,6 +323,44 @@ export class DictationCoordinator {
     this.onStateChange?.(this.session.state)
   }
 
+  private releaseMicNotice(reason: MicNoticeReason): void {
+    this.handsFree = false
+    this.windowContextConsumed = true
+    const fallbackMessage =
+      reason === 'permission-denied'
+        ? 'Microphone access denied'
+        : reason === 'device-missing'
+          ? 'No microphone found'
+          : 'No audio detected'
+    if (typeof this.pillController?.showMicNotice === 'function') {
+      this.pillController.showMicNotice(reason)
+    } else {
+      this.pillController?.showError(fallbackMessage)
+    }
+    this.session.dispatch({ type: 'failure', error: fallbackMessage })
+    this.onStateChange?.(this.session.state)
+    this.session.dispatch({ type: 'reset' })
+    this.onStateChange?.(this.session.state)
+  }
+
+  private isSilentAudio(audioData: { audio: Uint8Array; mimeType: string }): boolean {
+    if (!audioData.audio || audioData.audio.length === 0) return true
+    if (audioData.mimeType !== AUDIO_MIME_TYPE) return false
+    try {
+      const { samples } = decodeWav(audioData.audio)
+      if (samples.length === 0) return true
+      if (
+        this.audioCapture instanceof NotchAudioCaptureProvider &&
+        this.audioCapture.hasSignal()
+      ) {
+        return false
+      }
+      return isAllZeroPcm(samples)
+    } catch {
+      return false
+    }
+  }
+
   async stop(): Promise<string | null> {
     if (this.session.state !== 'recording') return null
 
@@ -318,15 +377,15 @@ export class DictationCoordinator {
     } catch (err) {
       if (generation !== this.sessionGeneration) return null
       const error = err instanceof Error ? err : new Error(String(err))
-      this.releaseFailure(error)
+      this.releaseMicNotice(classifyMicError(formatMicCaptureError(err)))
       this.onError?.(error)
       throw error
     }
 
     if (generation !== this.sessionGeneration) return null
 
-    if (!audioData.audio || audioData.audio.length === 0) {
-      this.releaseFailure(new Error('No audio detected'))
+    if (this.isSilentAudio(audioData)) {
+      this.releaseMicNotice('no-signal')
       return null
     }
 
@@ -423,7 +482,7 @@ export class DictationCoordinator {
     // A silent hold can make the model return bare punctuation (e.g. ".").
     // Guard the final text so nothing unspoken reaches the paste service.
     if (!hasSpeakableContent(polished)) {
-      this.releaseFailure(new Error('No speech detected'))
+      this.releaseMicNotice('no-signal')
       return null
     }
 

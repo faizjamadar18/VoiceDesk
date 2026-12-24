@@ -22,6 +22,7 @@ import {
   type LocalSpeechDownloadProgressPayload,
   type LocalSpeechModelId,
   type LoginItemSettingsState,
+  type MicNoticeReason,
   type NativeActionsListResult,
   type NativeActionsToggleResult,
   type NotchActivity,
@@ -72,6 +73,7 @@ import {
   type NotificationResultPayload,
   type NotificationShowPayload,
   type NotificationSpeechPayload,
+  type PillMicNoticePayload,
   type PillPointerPayload,
   type PillStatePayload,
   type ScheduledItemSummary,
@@ -271,6 +273,11 @@ const api: KestrelApi = {
   onPillTimeLimitWarning: (callback) =>
     subscribe<TimeLimitWarningPayload>(IPC.pillTimeLimitWarning, callback),
   onPillAutoEnded: (callback) => subscribeEvent(IPC.pillAutoEnded, callback),
+  onPillMicNotice: (callback) =>
+    subscribe<PillMicNoticePayload | null>(IPC.pillMicNotice, callback),
+  sendMicNoticeAction: (reason: MicNoticeReason) =>
+    ipcRenderer.send(IPC.micNoticeAction, { reason }),
+  dismissPillMicNotice: () => ipcRenderer.send(IPC.pillMicNoticeDismiss),
   startDictationFromPill: () => ipcRenderer.send(IPC.pillStartDictation),
   slackFetchMessages: (channelId: string, threadTs?: string) =>
     ipcRenderer.invoke(IPC.slackFetchMessages, channelId, threadTs) as Promise<{

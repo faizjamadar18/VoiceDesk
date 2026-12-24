@@ -35,6 +35,12 @@ import {
 import type { TranscriptPolisher } from './dictation/llm-polish'
 import { polishTranscript } from './dictation/polish'
 import { DEFAULT_POLISH_STYLE, type DictationSettings } from '../shared/dictation'
+import {
+  SILENT_SIGNAL_MIN_SAMPLES,
+  classifyMicError,
+  getNotchMicFailureTitle,
+  type MicNoticeReason
+} from '../shared/mic-notice'
 import { normalizeTranscript, type LiveTranscriber, type LiveTurn } from './live-asr'
 import type { TurnStage } from './assistant/types'
 import { categoryLabelFor } from './assistant/tool-menu'
@@ -166,6 +172,7 @@ export interface FileCandidate {
 
 interface StateExtras {
   spoken?: string | null
+  micFailureReason?: MicNoticeReason | null
   speechStreamId?: string | null
   card?: NotchCard | null
   results?: NotchFileResult[] | null
@@ -193,6 +200,7 @@ interface ActiveSession {
   turn: LiveTurn | null
   sampleRate: number
   totalSamples: number
+  hasNonZeroSample: boolean
   stopping: boolean
   finalizing: boolean
   endTimer: NodeJS.Timeout | null
@@ -216,7 +224,6 @@ const FILE_RESULTS_SAFETY_MS = 120_000
 const DEFAULT_SCREEN_QUESTION = 'What is this?'
 const DEFAULT_SCREEN_RESULT_VISIBLE_MS = 8_000
 const REPLACE_SELECTION_FAILED = "Couldn't replace your selection."
-const NO_SPEECH_MESSAGE = "I couldn't hear you."
 const SCREEN_ACTION_DISABLED_MESSAGE =
   'Point and ask about your screen is turned off in Agent settings.'
 /** A short beat after the voice ends before the notch leaves. */
@@ -800,6 +807,7 @@ export class NotchController {
       turn: null,
       sampleRate: 48_000,
       totalSamples: 0,
+      hasNonZeroSample: false,
       stopping: false,
       finalizing: false,
       endTimer: null,
@@ -892,6 +900,7 @@ export class NotchController {
       let sumSquares = 0
       for (let i = 0; i < samples.length; i += 1) {
         const sample = samples[i]!
+        if (sample !== 0) session.hasNonZeroSample = true
         sumSquares += sample * sample
       }
       const rms = Math.sqrt(sumSquares / samples.length)
@@ -939,18 +948,33 @@ export class NotchController {
   }
 
   audioError(message: string): void {
+    const reason = classifyMicError(message)
+    if (this.isDictationActive()) {
+      this.options.mediaDuck?.onRecordingCancel()
+      void this.options.dictationCoordinator?.cancel({ skipSound: true })
+      const pill = this.options.dictationCoordinator?.getPillController?.()
+      if (typeof pill?.showMicNotice === 'function') {
+        pill.showMicNotice(reason)
+      } else {
+        pill?.showError(getNotchMicFailureTitle(reason))
+      }
+      return
+    }
     this.options.mediaDuck?.onRecordingCancel()
     const session = this.session
     if (!session) {
       this.clearEscapeHideTimer()
+      this.clearHideTimer()
       this.clearFileResults()
       this.showPresenter()
-      this.emit('error', null, message, undefined, { spoken: message })
-      this.scheduleHide(this.options.errorVisibleMs ?? 3_500)
+      this.emit('error', null, getNotchMicFailureTitle(reason), 'error', {
+        spoken: '',
+        micFailureReason: reason
+      })
       this.options.onTurnComplete?.()
       return
     }
-    void this.fail(session, message, null, null, false)
+    void this.failMicNotice(session, reason, false)
   }
 
   /**
@@ -1500,8 +1524,11 @@ export class NotchController {
     session.endTimer = null
 
     const turn = session.turn
+    const silentAudio =
+      session.totalSamples === 0 ||
+      (!session.hasNonZeroSample && session.totalSamples >= SILENT_SIGNAL_MIN_SAMPLES)
     let transcription: Promise<string> | null = null
-    if (turn && session.totalSamples > 0 && !session.turnError) {
+    if (turn && !silentAudio && !session.turnError) {
       // Kick off local transcription before waiting for the screen turn so the
       // ASR finish and the screenshot/composite pass overlap instead of adding
       // their latencies. The catch keeps an abandoned session from surfacing an
@@ -1528,12 +1555,8 @@ export class NotchController {
         await this.fail(session, 'Speech recognition is not ready yet.')
         return
       }
-      if (session.totalSamples === 0) {
-        if (session.handsFree) {
-          this.cancel({ skipSound: true })
-          return
-        }
-        await this.fail(session, NO_SPEECH_MESSAGE)
+      if (silentAudio) {
+        await this.failMicNotice(session, 'no-signal')
         return
       }
     }
@@ -1562,7 +1585,7 @@ export class NotchController {
         this.cancel({ skipSound: true })
         return
       }
-      await this.fail(session, NO_SPEECH_MESSAGE)
+      await this.failMicNotice(session, 'no-signal')
       return
     }
 
@@ -2264,6 +2287,35 @@ export class NotchController {
     }
   }
 
+  private async failMicNotice(
+    session: ActiveSession,
+    reason: MicNoticeReason,
+    settleMediaDuck = true
+  ): Promise<void> {
+    if (this.session !== session) return
+    this.session = null
+    this.acting = false
+    this.resetTurnSteps()
+    session.turn?.cancel()
+    this.clearSessionTimers(session)
+    this.clearHideTimer()
+    this.clearFileResults()
+    this.decision = null
+    this.cancelScreen()
+    this.revertUpdatingStagedDraft()
+    this.cancelEarlySpeech()
+    const title = getNotchMicFailureTitle(reason)
+    this.emit('error', null, title, 'error', {
+      spoken: '',
+      micFailureReason: reason
+    })
+    console.log(`[notch] mic-notice reason=${reason}`)
+    this.options.onTurnComplete?.()
+    if (settleMediaDuck) {
+      this.options.mediaDuck?.onAgentTurnSettled()
+    }
+  }
+
   private emit(
     phase: NotchPhase,
     transcript: string | null,
@@ -2277,6 +2329,9 @@ export class NotchController {
       transcript,
       message,
       spoken: extras?.spoken === undefined ? null : extras.spoken,
+      ...(extras?.micFailureReason !== undefined
+        ? { micFailureReason: extras.micFailureReason }
+        : {}),
       ...(extras?.speechStreamId !== undefined ? { speechStreamId: extras.speechStreamId } : {}),
       card: extras?.card ?? null,
       results: extras?.results ?? null,

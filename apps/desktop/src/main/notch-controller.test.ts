@@ -1013,7 +1013,7 @@ describe('NotchController', () => {
     expect(presenter.hidden).toBe(0)
   })
 
-  it('reports empty audio as an error', async () => {
+  it('reports empty audio as a no-signal mic notice without TTS or auto-hide', async () => {
     const { presenter, controller, actionClient, transcriber } = setup()
     controller.start()
     controller.stop()
@@ -1024,11 +1024,40 @@ describe('NotchController', () => {
     expect(actionClient.transcripts).toEqual([])
     expect(transcriber.cancels).toBe(1)
     expect(presenter.states.at(-1)?.phase).toBe('error')
-    const hint = "I couldn't hear you."
-    expect(presenter.payloads.at(-1)).toMatchObject({ message: hint, spoken: hint })
+    expect(presenter.payloads.at(-1)).toMatchObject({
+      message: "I couldn't hear you",
+      spoken: '',
+      micFailureReason: 'no-signal'
+    })
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(presenter.hidden).toBe(0)
   })
 
-  it('reports an empty final transcript as no speech detected instead of acting', async () => {
+  it('reports strictly all-zero audio >= 16,000 samples as a no-signal mic notice and skips ASR', async () => {
+    const { presenter, controller, actionClient, transcriber } = setup()
+    controller.start()
+    controller.pushAudio(new Float32Array(16_000), 16_000)
+    controller.stop()
+    controller.audioEnded()
+
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(actionClient.transcripts).toEqual([])
+    expect(transcriber.finishCalls).toBe(0)
+    expect(transcriber.cancels).toBe(1)
+    expect(presenter.payloads.at(-1)).toMatchObject({
+      phase: 'error',
+      message: "I couldn't hear you",
+      spoken: '',
+      micFailureReason: 'no-signal'
+    })
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(presenter.hidden).toBe(0)
+  })
+
+  it('reports an empty final transcript as a no-signal mic notice without TTS or auto-hide instead of acting', async () => {
     const { presenter, controller, transcriber, actionClient } = setup()
     transcriber.partialText = ''
     transcriber.finalText = ''
@@ -1041,8 +1070,76 @@ describe('NotchController', () => {
 
     expect(actionClient.transcripts).toEqual([])
     expect(presenter.states.at(-1)?.phase).toBe('error')
-    const hint = "I couldn't hear you."
-    expect(presenter.payloads.at(-1)).toMatchObject({ message: hint, spoken: hint })
+    expect(presenter.payloads.at(-1)).toMatchObject({
+      message: "I couldn't hear you",
+      spoken: '',
+      micFailureReason: 'no-signal'
+    })
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(presenter.hidden).toBe(0)
+  })
+
+  it('clears micFailureReason when a new turn starts or history is restored', async () => {
+    const { presenter, controller } = setup()
+    controller.start()
+    controller.stop()
+    controller.audioEnded()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(presenter.payloads.at(-1)?.micFailureReason).toBe('no-signal')
+
+    controller.restoreHistory('prev prompt', 'prev reply')
+    expect(presenter.payloads.at(-1)?.micFailureReason ?? null).toBeNull()
+
+    controller.start()
+    expect(presenter.payloads.at(-1)?.micFailureReason ?? null).toBeNull()
+  })
+
+  it('classifies audioError on the notch without TTS/auto-hide, and routes dictation audioError to pill mic notice', async () => {
+    const pill = {
+      startRecording: vi.fn(),
+      setHandsFree: vi.fn(),
+      updateTargetApp: vi.fn(),
+      setAudioLevel: vi.fn(),
+      startTranscribing: vi.fn(),
+      showSuccess: vi.fn(),
+      showError: vi.fn(),
+      showMicNotice: vi.fn(),
+      clearMicNotice: vi.fn(),
+      cancel: vi.fn()
+    }
+    let dictationState: 'idle' | 'recording' = 'idle'
+    const dictationCoordinator = {
+      getState: () => dictationState,
+      getPillController: () => pill,
+      cancel: vi.fn(async () => {
+        dictationState = 'idle'
+        pill.cancel()
+      })
+    }
+    const { presenter, controller } = setup({
+      dictationCoordinator: dictationCoordinator as unknown as ConstructorParameters<
+        typeof NotchController
+      >[0]['dictationCoordinator']
+    })
+
+    controller.start()
+    controller.audioError('NotAllowedError: Permission denied')
+    expect(presenter.payloads.at(-1)).toMatchObject({
+      phase: 'error',
+      message: 'Allow microphone access',
+      spoken: '',
+      micFailureReason: 'permission-denied'
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(presenter.hidden).toBe(0)
+
+    presenter.payloads.length = 0
+    dictationState = 'recording'
+    controller.audioError('NotFoundError: Requested device not found')
+    expect(presenter.payloads).toEqual([])
+    expect(dictationCoordinator.cancel).toHaveBeenCalledWith({ skipSound: true })
+    expect(pill.showMicNotice).toHaveBeenCalledWith('device-missing')
   })
 
   it('reports transcription failures as an error', async () => {
@@ -3005,14 +3102,22 @@ describe('NotchController VoiceOS hands-free & composer transitions', () => {
     expect(base.hidden).toBe(1)
     expect(cancelCalls.at(-1)).toMatchObject({ skipSound: true })
 
-    // Zero audio samples in hands-free mode -> silent cancel
+    // Zero audio samples in hands-free mode -> shows no-signal warning card (VoiceOS parity)
     controller.start({ handsFree: true })
     controller.stop()
     controller.audioEnded()
     await vi.advanceTimersByTimeAsync(0)
 
-    expect(base.payloads.some((p) => p.phase === 'error')).toBe(false)
-    expect(base.hidden).toBe(2)
+    expect(base.payloads.at(-1)).toMatchObject({
+      phase: 'error',
+      message: "I couldn't hear you",
+      spoken: '',
+      micFailureReason: 'no-signal'
+    })
+    expect(base.hidden).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(base.hidden).toBe(1)
 
     controller.dispose()
   })

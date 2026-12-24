@@ -1,6 +1,8 @@
 import type { DictationSettings } from './dictation'
+import type { MicNoticeReason } from './mic-notice'
 
 export type { DictationSettings } from './dictation'
+export type { MicNoticeReason } from './mic-notice'
 export {
   INTEGRATION_ACTIONS,
   findIntegrationAction,
@@ -1064,6 +1066,9 @@ export const IPC = {
   pillTimeLimitWarning: 'kestrel:pill-time-limit-warning',
   pillAutoEnded: 'kestrel:pill-auto-ended',
   pillStartDictation: 'kestrel:pill-start-dictation',
+  pillMicNotice: 'kestrel:pill-mic-notice',
+  pillMicNoticeDismiss: 'kestrel:pill-mic-notice-dismiss',
+  micNoticeAction: 'kestrel:mic-notice-action',
   notchShow: 'kestrel:notch-show',
   notchHide: 'kestrel:notch-hide',
   notchDismiss: 'kestrel:notch-dismiss',
@@ -1673,12 +1678,18 @@ export interface NotchActivityStep {
   state: 'running' | 'done'
 }
 
+export interface PillMicNoticePayload {
+  reason: MicNoticeReason
+}
+
 export interface NotchStatePayload {
   phase: NotchPhase
   status?: string | null
   transcript: string | null
   message: string | null
   spoken?: string | null
+  /** Non-null when a microphone capture/signal failure notice should be shown in the notch. */
+  micFailureReason?: MicNoticeReason | null
   /** Active main-initiated speech stream ID when main started TTS early for this turn. */
   speechStreamId?: string | null
   card?: NotchCard | null
@@ -2570,6 +2581,9 @@ export interface KestrelApi {
   onPillSpaceHandsFreeHint?: (callback: (payload: SpaceHandsFreeHintPayload) => void) => () => void
   onPillTimeLimitWarning?: (callback: (payload: TimeLimitWarningPayload) => void) => () => void
   onPillAutoEnded?: (callback: () => void) => () => void
+  onPillMicNotice?: (callback: (payload: PillMicNoticePayload | null) => void) => () => void
+  sendMicNoticeAction?: (reason: MicNoticeReason) => void
+  dismissPillMicNotice?: () => void
   startDictationFromPill?: () => void
   slackFetchMessages: (
     channelId: string,

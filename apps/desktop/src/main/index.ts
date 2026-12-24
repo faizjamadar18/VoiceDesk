@@ -54,6 +54,7 @@ import {
   type SettingsNavigationTab
 } from '../shared/types'
 import { normalizeDictationSettings } from '../shared/dictation'
+import { getMicNoticeSettingsUrl, isMicNoticeReason } from '../shared/mic-notice'
 import { deleteAccount } from './account/delete-account'
 import { autoUpdater } from 'electron-updater'
 import { AppUpdater } from './app-updater'
@@ -2062,6 +2063,16 @@ function registerIpc(): void {
       pillController.setRegion(normalized)
     } else {
       pillPresenter?.setRegion(normalized)
+    }
+  })
+  ipcMain.on(IPC.pillMicNoticeDismiss, () => {
+    pillController?.clearMicNotice()
+  })
+  ipcMain.on(IPC.micNoticeAction, (_event, payload: { reason?: unknown }) => {
+    if (!isMicNoticeReason(payload?.reason)) return
+    const url = getMicNoticeSettingsUrl(payload.reason)
+    if (url) {
+      void shell.openExternal(url)
     }
   })
   ipcMain.on(IPC.notchAudio, (_event, payload: NotchAudioPayload) => {

@@ -408,6 +408,7 @@ interface NotchCallbacks {
   onFocusInput?: () => void
   onTimeLimitWarning?: (payload: TimeLimitWarningPayload) => void
   onAutoEnded?: () => void
+  onRestoreHistory?: (payload: { prompt: string; reply: string }) => void
 }
 
 function installFakeKestrelApi() {
@@ -464,7 +465,13 @@ function installFakeKestrelApi() {
       return () => {}
     }),
     onNotchActivity: vi.fn(() => () => {}),
-    onNotchRestoreHistory: vi.fn(() => () => {}),
+    onNotchRestoreHistory: vi.fn((cb: (payload: { prompt: string; reply: string }) => void) => {
+      callbacks.onRestoreHistory = cb
+      return () => {}
+    }),
+    onForceAudioDeviceReload: vi.fn(() => () => {}),
+    saveSettings: vi.fn(async () => ({ settings: {} })),
+    sendMicNoticeAction: vi.fn(),
     onSpeechChunk: vi.fn(() => () => {}),
     onSpeechStreamDone: vi.fn(() => () => {}),
     onSpeechStreamError: vi.fn(() => () => {}),
@@ -2806,6 +2813,151 @@ describe('Notch hands-free, SoundGate skipSound, FocusInput, and Time-Limit inte
         await flushMicrotasks()
       })
       expect(textOf(container)).toContain('File missing on disk.')
+    })
+
+    it('renders MicrophoneFailureNotice with inline picker, OS settings action, Escape handling, and composer footer', async () => {
+      const { api, callbacks } = installFakeKestrelApi()
+      const origMediaDevices = navigator.mediaDevices
+      Object.defineProperty(navigator, 'mediaDevices', {
+        value: {
+          ...origMediaDevices,
+          enumerateDevices: vi.fn(async () => [
+            { kind: 'audioinput', deviceId: 'default', label: 'Default', groupId: 'g0' },
+            { kind: 'audioinput', deviceId: 'mic-1', label: 'Blue Yeti', groupId: 'g1' },
+            { kind: 'audioinput', deviceId: 'mic-2', label: 'MacBook Pro Microphone', groupId: 'g2' }
+          ])
+        },
+        configurable: true,
+        writable: true
+      })
+
+      try {
+        await act(async () => {
+          root.render(createElement(Notch))
+          await flushMicrotasks()
+        })
+
+        // Trigger no-signal mic failure with empty transcript and empty spoken string
+        await act(async () => {
+          callbacks.onState?.({
+            phase: 'error',
+            transcript: null,
+            message: "I couldn't hear you",
+            spoken: '',
+            micFailureReason: 'no-signal',
+            at: 100
+          })
+          await flushMicrotasks()
+        })
+
+        const notice = findNode(container, (n) => getAttr(n, 'aria-label') === "I couldn't hear you")
+        expect(notice).not.toBeNull()
+        expect(textOf(notice!)).toContain("I couldn't hear you")
+        expect(textOf(notice!)).toContain('Change mic')
+        expect(textOf(notice!)).toMatch(/Windows audio settings|Mac audio settings|Sound Settings/)
+        // Composer footer stays visible below the card
+        expect(textOf(container)).toContain('to speak')
+
+        // Open inline microphone picker
+        const changeMicBtn = findNode(notice!, (n) => textOf(n).includes('Change mic') && (n.tagName || n.nodeName)?.toLowerCase() === 'button')
+        expect(changeMicBtn).not.toBeNull()
+        await act(async () => {
+          clickNode(changeMicBtn!)
+          await flushMicrotasks()
+        })
+
+        const fieldset = findNode(notice!, (n) => (n.tagName || n.nodeName)?.toLowerCase() === 'fieldset')
+        expect(fieldset).not.toBeNull()
+        const radios = findNodes(fieldset!, (n) => (n.tagName || n.nodeName)?.toLowerCase() === 'input')
+        expect(radios).toHaveLength(3)
+        expect(textOf(fieldset!)).toContain('Auto select')
+        expect(textOf(fieldset!)).toContain('Blue Yeti')
+        expect(textOf(fieldset!)).toContain('MacBook Pro Microphone')
+        expect(getProps(radios[0])?.checked).toBe(true)
+
+        // Pressing Escape while picker is open closes the picker without dismissing the notch
+        await act(async () => {
+          const handlers = windowListeners.get('keydown') ?? new Set()
+          for (const handler of handlers) {
+            handler({
+              key: 'Escape',
+              repeat: false,
+              preventDefault: vi.fn(),
+              stopPropagation: vi.fn()
+            })
+          }
+          const pickerKeyDown = getProps(
+            findNode(notice!, (n) => getAttr(n, 'data-agent-notch-skip-focus') !== undefined && typeof getProps(n)?.onKeyDown === 'function')!
+          )?.onKeyDown as ((e: Record<string, unknown>) => void) | undefined
+          pickerKeyDown?.({ key: 'Escape', stopPropagation: vi.fn() })
+        })
+        expect(findNode(notice!, (n) => (n.tagName || n.nodeName)?.toLowerCase() === 'fieldset')).toBeNull()
+        expect(findNode(container, (n) => getAttr(n, 'aria-label') === "I couldn't hear you")).not.toBeNull()
+
+        // Re-open and select Blue Yeti -> persists via saveSettings and closes picker
+        await act(async () => {
+          clickNode(changeMicBtn!)
+          await flushMicrotasks()
+        })
+        const reopenedRadios = findNodes(
+          findNode(notice!, (n) => (n.tagName || n.nodeName)?.toLowerCase() === 'fieldset')!,
+          (n) => (n.tagName || n.nodeName)?.toLowerCase() === 'input'
+        )
+        await act(async () => {
+          const onChange = getProps(reopenedRadios[1])?.onChange as (() => void) | undefined
+          onChange?.()
+          await flushMicrotasks()
+        })
+        expect(api.saveSettings).toHaveBeenCalledWith({
+          micDeviceId: 'mic-1',
+          micSelected: 'Blue Yeti',
+          preferredMicDeviceId: 'mic-1',
+          preferredMicSelected: 'Blue Yeti',
+          micExplicitlySet: true
+        })
+
+        // Clicking settings button sends mic-notice-action
+        const settingsBtn = findNode(
+          notice!,
+          (n) =>
+            (n.tagName || n.nodeName)?.toLowerCase() === 'button' &&
+            /Windows audio settings|Mac audio settings|Sound Settings/.test(textOf(n))
+        )
+        expect(settingsBtn).not.toBeNull()
+        await act(async () => {
+          clickNode(settingsBtn!)
+        })
+        expect(api.sendMicNoticeAction).toHaveBeenCalledWith('no-signal')
+
+        // Permission-denied shows single Allow button and no Change mic trigger
+        await act(async () => {
+          callbacks.onState?.({
+            phase: 'error',
+            transcript: null,
+            message: 'Allow microphone access',
+            spoken: '',
+            micFailureReason: 'permission-denied',
+            at: 200
+          })
+        })
+        const blockedNotice = findNode(container, (n) => getAttr(n, 'aria-label') === 'Allow microphone access')
+        expect(blockedNotice).not.toBeNull()
+        expect(textOf(blockedNotice!)).toContain('Allow')
+        expect(textOf(blockedNotice!)).not.toContain('Change mic')
+
+        // Restoring history clears MicrophoneFailureNotice
+        await act(async () => {
+          callbacks.onRestoreHistory?.({ prompt: 'Hello', reply: 'Hi there' })
+        })
+        expect(findNode(container, (n) => getAttr(n, 'aria-label') === 'Allow microphone access')).toBeNull()
+        expect(textOf(container)).toContain('Hi there')
+      } finally {
+        Object.defineProperty(navigator, 'mediaDevices', {
+          value: origMediaDevices,
+          configurable: true,
+          writable: true
+        })
+      }
     })
   })
 })

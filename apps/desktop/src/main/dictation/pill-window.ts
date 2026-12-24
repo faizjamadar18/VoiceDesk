@@ -3,7 +3,9 @@ import { join } from 'node:path'
 import {
   IPC,
   type HandsFreeHintPayload,
+  type MicNoticeReason,
   type NotchInteractiveRegion,
+  type PillMicNoticePayload,
   type PillMode,
   type PillPointerPayload,
   type PillStatePayload,
@@ -16,7 +18,7 @@ import { WINDOW_PARTITIONS, attachLockedZoom } from '../window-zoom'
 
 export type { PillMode, PillStatePayload, PillTargetApp }
 
-export const PILL_WIDTH = 380
+export const PILL_WIDTH = 460
 export const PILL_HEIGHT = 240
 export const SUCCESS_AUTO_HIDE_MS = 1200
 export const ERROR_AUTO_HIDE_MS = 1500
@@ -119,12 +121,14 @@ export interface PillWindowPresenter {
   sendSpaceHandsFreeHint?(payload: SpaceHandsFreeHintPayload): void
   sendTimeLimitWarning?(payload: TimeLimitWarningPayload): void
   sendAutoEnded?(): void
+  setMicNotice?(payload: PillMicNoticePayload | null): void
 }
 
 export class ElectronPillWindowPresenter implements PillWindowPresenter {
   private readonly win: BrowserWindow
   private ready = false
   private lastState: PillStatePayload | null = null
+  private micNotice: PillMicNoticePayload | null = null
   private disposed = false
   private lastConsoleSignature: string | null = null
   private interactive = false
@@ -195,6 +199,9 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
     this.ready = true
     this.ensureShownInactive()
     this.send(IPC.pillState, this.lastState ?? { mode: 'idle' })
+    if (this.micNotice !== null) {
+      this.send(IPC.pillMicNotice, this.micNotice)
+    }
     if (this.shouldEnablePointer() && this.win.isVisible()) {
       this.startInteractionPolling()
       this.syncPointer()
@@ -298,6 +305,22 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
     if (this.ready) this.send(IPC.pillAutoEnded)
   }
 
+  setMicNotice(payload: PillMicNoticePayload | null): void {
+    if (this.disposed || this.win.isDestroyed()) return
+    this.micNotice = payload
+    if (this.ready) {
+      this.send(IPC.pillMicNotice, payload)
+    }
+    if (this.shouldEnablePointer()) {
+      this.startInteractionPolling()
+      if (this.win.isVisible()) {
+        this.syncPointer()
+      }
+    } else {
+      this.clearInteraction()
+    }
+  }
+
   dispose(): void {
     this.disposed = true
     this.stopInteractionPolling()
@@ -325,6 +348,7 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
 
   private shouldEnablePointer(): boolean {
     if (this.interactiveRegion === null) return false
+    if (this.micNotice !== null) return true
     const mode = this.lastState?.mode ?? 'idle'
     if (mode === 'idle') return true
     return mode === 'recording' && this.lastState?.handsFree === true
@@ -376,7 +400,7 @@ export class ElectronPillWindowPresenter implements PillWindowPresenter {
       this.setInteractive(false)
       return
     }
-    if (!this.interactive && (this.lastState?.mode ?? 'idle') === 'idle') {
+    if (!this.interactive && (this.lastState?.mode ?? 'idle') === 'idle' && this.micNotice === null) {
       this.reposition(getActiveDisplay())
     }
     const content: ScreenBounds =
@@ -442,6 +466,7 @@ export interface StartRecordingOptions {
 export class PillWindowController {
   private readonly presenter: PillWindowPresenter
   private state: PillStatePayload = { mode: 'idle' }
+  private micNoticeReason: MicNoticeReason | null = null
   private autoHideTimer: NodeJS.Timeout | null = null
 
   constructor(presenter: PillWindowPresenter) {
@@ -458,6 +483,10 @@ export class PillWindowController {
 
   startRecording(options?: StartRecordingOptions): void {
     this.clearAutoHide()
+    if (this.micNoticeReason !== null) {
+      this.micNoticeReason = null
+      this.presenter.setMicNotice?.(null)
+    }
     this.state = {
       mode: 'recording',
       targetApp: options?.targetApp ?? null,
@@ -547,6 +576,21 @@ export class PillWindowController {
 
   showAutoEnded(): void {
     this.presenter.sendAutoEnded?.()
+  }
+
+  showMicNotice(reason: MicNoticeReason): void {
+    this.clearAutoHide()
+    this.micNoticeReason = reason
+    this.state = { mode: 'idle', skipSound: true }
+    this.presenter.show()
+    this.presenter.update(this.state)
+    this.presenter.setMicNotice?.({ reason })
+  }
+
+  clearMicNotice(): void {
+    if (this.micNoticeReason === null) return
+    this.micNoticeReason = null
+    this.presenter.setMicNotice?.(null)
   }
 
   cancel(options?: { skipSound?: boolean }): void {
