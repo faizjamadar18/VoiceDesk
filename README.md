@@ -148,7 +148,7 @@ Replace the example test path with the file relevant to your change. Packaging c
 
 Read the [contribution guide](.github/CONTRIBUTING.md) for focused tests and pull requests. For sensitive issues, follow the [security reporting guide](.github/SECURITY.md).
 
-## Thanks for starring VoiceDesk
+## Stars of VoiceDesk
 
 [![GitHub avatars of people who starred VoiceDesk](https://raw.githubusercontent.com/faizjamadar18/VoiceDesk/stargazers/stargazers.svg)](https://github.com/faizjamadar18/VoiceDesk/stargazers)
 
