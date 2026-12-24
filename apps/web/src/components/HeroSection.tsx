@@ -641,7 +641,7 @@ export default function HeroSection() {
               <div className="relative z-[4] flex items-center justify-center">
                 <div className="glassmorphic-button-wrap w-full md:w-auto">
                   <a
-                    href="https://github.com/faizjamadar18/VoiceDesk/releases/download/v0.1.2/VoiceDesk-Setup.exe"
+                    href="https://github.com/faizjamadar18/VoiceDesk/releases/latest/download/VoiceDesk-Setup.exe"
                     title="Download VoiceDesk"
                     className="glassmorphic-button w-full md:w-auto"
                   >

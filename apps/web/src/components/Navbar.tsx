@@ -2,7 +2,7 @@ import Link from "next/link";
 
 const GITHUB_REPO_URL = "https://github.com/faizjamadar18/VoiceDesk";
 const DOWNLOAD_URL =
-  "https://github.com/faizjamadar18/VoiceDesk/releases/download/v0.1.2/VoiceDesk-Setup.exe";
+  "https://github.com/faizjamadar18/VoiceDesk/releases/latest/download/VoiceDesk-Setup.exe";
 
 const GitHubMark = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">

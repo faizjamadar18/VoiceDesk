@@ -29,7 +29,7 @@ const APPS = [
 ] as const;
 
 const CTA_HREF =
-  "https://github.com/faizjamadar18/VoiceDesk/releases/download/v0.1.2/VoiceDesk-Setup.exe";
+  "https://github.com/faizjamadar18/VoiceDesk/releases/latest/download/VoiceDesk-Setup.exe";
 
 function WindowsGlyph() {
   return (
