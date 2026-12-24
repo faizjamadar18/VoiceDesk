@@ -10,7 +10,7 @@ Use your existing Supabase project. Existing Supabase Auth users keep their acco
 
 ## Account deletion
 
-In **Edge Functions → Deploy a new function → Via Editor**, name the function `delete-account`. Replace the sample code with [index.ts](../supabase/functions/delete-account/index.ts), leave JWT verification enabled and deploy.
+In **Edge Functions → Deploy a new function → Via Editor**, name the function `delete-account`. Replace the sample code with [index.ts](../../supabase/functions/delete-account/index.ts), leave JWT verification enabled and deploy.
 
 The function uses Supabase's built-in `SUPABASE_URL` and the default keys from `SUPABASE_PUBLISHABLE_KEYS` and `SUPABASE_SECRET_KEYS`. Older projects can use the legacy `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`. Keep server credentials and the Google client secret out of the desktop app.
 

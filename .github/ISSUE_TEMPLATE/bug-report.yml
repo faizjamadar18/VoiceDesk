@@ -1,0 +1,26 @@
+name: Bug report
+description: Describe a reproducible problem in VoiceDesk.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Remove keys, transcripts, and personal details.
+        For vulnerabilities, see the [security guide](https://github.com/faizjamadar18/VoiceDesk/blob/main/.github/SECURITY.md).
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the VoiceDesk version, Windows version, and model, or the browser for website issues.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use sample text and test data.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual results
+    validations:
+      required: true
