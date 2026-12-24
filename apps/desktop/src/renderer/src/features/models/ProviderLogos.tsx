@@ -186,7 +186,6 @@ const XAI_META: ProviderLogoMeta = {
   label: 'xAI',
   src: xaiLogo,
   filename: 'xai.svg',
-  darkInvert: true,
   fullBleed: true
 }
 
@@ -371,14 +370,22 @@ export function ProviderLogo({
 
   if (!meta) {
     const letter = (fallbackLabel || provider || '?').trim().charAt(0).toUpperCase() || '?'
-    const fallbackClass =
-      variant === 'modal'
-        ? 'mgr-expand-logo mgr-expand-logo-fallback'
-        : 'mgr-list-card-logo-fallback'
+    if (variant === 'modal') {
+      return (
+        <span className="mgr-expand-logo-area" aria-hidden={alt ? undefined : 'true'}>
+          <span
+            className={['mgr-expand-logo-fallback', className].filter(Boolean).join(' ')}
+            style={style}
+          >
+            {letter}
+          </span>
+        </span>
+      )
+    }
     return (
       <span
         aria-hidden={alt ? undefined : 'true'}
-        className={[fallbackClass, className].filter(Boolean).join(' ')}
+        className={['mgr-list-card-logo-fallback', className].filter(Boolean).join(' ')}
         style={style}
       >
         {letter}
@@ -401,7 +408,7 @@ export function ProviderLogo({
 
   const mergedClassName = [
     baseClass,
-    variant === 'card' && meta.fullBleed ? 'vx-logo-full-bleed' : '',
+    (variant === 'card' || variant === 'modal') && meta.fullBleed ? 'vx-logo-full-bleed' : '',
     variant === 'card' && inactive ? 'mgr-list-card-logo-inactive' : '',
     filterClass,
     className
@@ -429,7 +436,7 @@ export function ProviderLogo({
         }
       : undefined
 
-  return (
+  const imgNode = (
     <img
       src={meta.src}
       alt={alt}
@@ -439,6 +446,12 @@ export function ProviderLogo({
       style={mergedStyle}
     />
   )
+
+  if (variant === 'modal') {
+    return <span className="mgr-expand-logo-area">{imgNode}</span>
+  }
+
+  return imgNode
 }
 
 export interface MicroIconProps {
