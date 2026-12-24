@@ -638,11 +638,12 @@ export default function HeroSection() {
               </p>
 
               {/* CTA Button */}
-              <div className="relative z-4 flex items-center justify-center">
+              <div className="relative z-[4] flex items-center justify-center">
                 <div className="glassmorphic-button-wrap w-full md:w-auto">
-                  <div
-                    aria-label="Private beta for Windows"
-                    className="glassmorphic-button is-status w-full md:w-auto"
+                  <a
+                    href="https://github.com/faizjamadar18/VoiceDesk/releases/download/v0.1.2/VoiceDesk-Setup.exe"
+                    title="Download VoiceDesk"
+                    className="glassmorphic-button w-full md:w-auto"
                   >
                     <span
                       style={{
@@ -652,44 +653,26 @@ export default function HeroSection() {
                         gap: "0.5rem",
                         position: "relative",
                         zIndex: 4,
-                        lineHeight: 1,
-                        whiteSpace: "nowrap",
                       }}
                     >
-                      <span>Private beta</span>
-                      <span
+                      <svg
+                        className="w-5 h-5"
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
                         aria-hidden="true"
-                        style={{ opacity: 0.45, margin: "0 0.15em" }}
+                        xmlns="http://www.w3.org/2000/svg"
                       >
-                        ·
-                      </span>
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "0.35rem",
-                        }}
-                      >
-                        <svg
-                          className="w-5 h-5"
-                          viewBox="0 0 24 24"
-                          fill="currentColor"
-                          aria-hidden="true"
-                          style={{ width: "1em", height: "1em" }}
-                          xmlns="http://www.w3.org/2000/svg"
-                        >
-                          <path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.401H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801" />
-                        </svg>
-                        <span>Windows</span>
-                      </span>
+                        <path d="M3 5.45v6.38l7.5.07V5.45zm0 13.1l7.5 1.05v-6.45L3 13.1zm8.4 1.18L21 21V12.55H11.4zm0-15.48v6.38H21V3z" />
+                      </svg>
+                      Download for Windows
                     </span>
-                  </div>
+                  </a>
                   <div className="glassmorphic-button-shadow" />
                 </div>
               </div>
 
               {/* Microcopy */}
-              <p className="mt-3 md:mt-2 text-xs text-gray-500">Windows release shipping soon.</p>
+              <p className="mt-4 text-sm text-gray-500">Try it out for free</p>
             </div>
 
             {/* Desktop Screen Mock */}

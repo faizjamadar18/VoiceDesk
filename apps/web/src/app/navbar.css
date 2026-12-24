@@ -111,11 +111,19 @@
   background-color: #1f2937;
 }
 
-.vd-nav__cta-arrow {
-  display: none;
-  width: 0.8125rem;
-  height: 0.8125rem;
+.vd-nav__cta-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
+}
+
+.vd-nav__cta-icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
 }
 
 @media (min-width: 640px) {
@@ -141,13 +149,19 @@
   }
 
   .vd-nav__cta {
-    padding: 0.4375rem 1rem;
-    font-size: 14px;
-    line-height: 20px;
+    padding: 0.5rem 18px;
+    font-size: 15px;
+    line-height: 22px;
   }
 
-  .vd-nav__cta-arrow {
-    display: block;
+  .vd-nav__cta-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .vd-nav__cta-icon svg {
+    width: 16px;
+    height: 16px;
   }
 }
 

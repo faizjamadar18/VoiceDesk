@@ -1,8 +1,8 @@
 import Link from "next/link";
 
 const GITHUB_REPO_URL = "https://github.com/faizjamadar18/VoiceDesk";
-const EARLY_ACCESS_URL =
-  "mailto:faizjamadar18@gmail.com?subject=VoiceDesk%20Early%20Access";
+const DOWNLOAD_URL =
+  "https://github.com/faizjamadar18/VoiceDesk/releases/download/v0.1.2/VoiceDesk-Setup.exe";
 
 const GitHubMark = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -15,21 +15,14 @@ const GitHubMark = () => (
   </svg>
 );
 
-const ArrowUpRight = ({ className }: { className?: string }) => (
+const WindowsIcon = () => (
   <svg
-    className={className}
     viewBox="0 0 24 24"
+    fill="currentColor"
     aria-hidden="true"
     focusable="false"
-    fill="none"
   >
-    <path
-      d="M5 19 19 5M5 5h14v14"
-      stroke="currentColor"
-      strokeWidth="2.25"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
+    <path d="M3 5.45v6.38l7.5.07V5.45zm0 13.1l7.5 1.05v-6.45L3 13.1zm8.4 1.18L21 21V12.55H11.4zm0-15.48v6.38H21V3z" />
   </svg>
 );
 
@@ -65,9 +58,11 @@ export default function Navbar() {
               <span className="vd-nav__github-label">Star</span>
             </a>
 
-            <a href={EARLY_ACCESS_URL} className="vd-nav__cta">
-              <span>Get Early Access</span>
-              <ArrowUpRight className="vd-nav__cta-arrow" />
+            <a href={DOWNLOAD_URL} className="vd-nav__cta">
+              <span className="vd-nav__cta-icon" aria-hidden="true">
+                <WindowsIcon />
+              </span>
+              <span>Download</span>
             </a>
           </div>
         </div>

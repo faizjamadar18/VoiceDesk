@@ -28,7 +28,8 @@ const APPS = [
   "word",
 ] as const;
 
-const CTA_HREF = "mailto:faizjamadar18@gmail.com?subject=VoiceDesk%20early%20access";
+const CTA_HREF =
+  "https://github.com/faizjamadar18/VoiceDesk/releases/download/v0.1.2/VoiceDesk-Setup.exe";
 
 function WindowsGlyph() {
   return (
