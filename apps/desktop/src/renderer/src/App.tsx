@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import type { JSX, MouseEvent } from 'react'
-import voiceDeskLogo from '../../../../../assets/logo.svg'
+import voiceDeskLogo from '../../../../../docs/assets/brand/logo.svg'
 import lensOverlay from './voiceos-notch/assets/lens.png'
 import { AgentThinkingOrb } from './voiceos-notch/orb'
 import {

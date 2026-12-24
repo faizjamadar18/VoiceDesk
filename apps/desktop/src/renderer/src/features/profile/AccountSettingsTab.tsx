@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { CSSProperties, JSX } from 'react'
 import { createPortal } from 'react-dom'
-import voiceDeskLogo from '../../../../../../../assets/logo.svg'
+import voiceDeskLogo from '../../../../../../../docs/assets/brand/logo.svg'
 import type { DeleteAccountResult } from '../../../../shared/types'
 import { UpdateButton } from '../../components/UpdateButton'
 import { DashboardButton } from '../../components/ui/DashboardButton'

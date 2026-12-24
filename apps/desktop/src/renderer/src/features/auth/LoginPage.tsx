@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import './login.css'
-import voiceDeskLogo from '../../../../../../../assets/logo.svg'
+import voiceDeskLogo from '../../../../../../../docs/assets/brand/logo.svg'
 import skyClouds from '../../assets/skyClouds.webp'
 import notionIcon from '../../assets/notion.webp'
 import slackIcon from '../../assets/slack.webp'

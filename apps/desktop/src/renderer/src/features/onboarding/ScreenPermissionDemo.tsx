@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { JSX } from 'react'
-import voiceDeskMark from '../../../../../../../assets/v-black.svg'
+import voiceDeskMark from '../../../../../../../docs/assets/brand/v-black.svg'
 
 const LOOP_DURATION_MS = 8400
 
