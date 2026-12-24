@@ -14,9 +14,9 @@
     7. no audio file is written anywhere the privacy check looks.
 
   Run from the repository root:
-    powershell -ExecutionPolicy Bypass -File .\scripts\day2-smoke.ps1
+    powershell -ExecutionPolicy Bypass -File .\scripts\smoke\day2-smoke.ps1
 
-  The script launches a production build, so run `npm run build` first.
+  The script launches a production build, so run `npm run build:desktop` first.
 #>
 [CmdletBinding()]
 param(
@@ -27,10 +27,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $desktopDir = Join-Path $root 'apps\desktop'
 $logsDir = Join-Path $root 'logs'
-$electronExe = Join-Path $root 'node_modules\electron\dist\electron.exe'
+$electronExe = Join-Path $desktopDir 'node_modules\electron\dist\electron.exe'
 $appMain = Join-Path $desktopDir 'out\main\index.js'
 
 $testPort = 8791
@@ -47,10 +47,10 @@ $ScreenshotPath = [IO.Path]::GetFullPath($ScreenshotPath)
 # --- Preconditions ---------------------------------------------------------
 
 if (-not (Test-Path -LiteralPath $electronExe)) {
-  throw "Electron is not installed at $electronExe. Run 'npm install' first."
+  throw "Electron is not installed at $electronExe. Follow the desktop setup instructions in README.md."
 }
 if (-not (Test-Path -LiteralPath $appMain)) {
-  throw "No production build found at $appMain. Run 'npm run build' first."
+  throw "No production build found at $appMain. Run 'npm run build:desktop' first."
 }
 
 $sharedTypesPath = Join-Path $desktopDir 'src\shared\types.ts'

@@ -1,0 +1,78 @@
+name: Update stargazers
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/stargazers.yml
+      - scripts/github/stargazers.mjs
+      - scripts/github/stargazers.test.mjs
+  watch:
+    types: [started]
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stargazers
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/github/stargazers.test.mjs
+      - name: Render the stargazer grid
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/github/stargazers.mjs "$RUNNER_TEMP/stargazers.svg"
+
+      - name: Publish the grid on the stargazers branch
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const fs = require('node:fs/promises')
+            const content = await fs.readFile(process.env.RUNNER_TEMP + '/stargazers.svg', 'utf8')
+            const repo = context.repo
+            const git = github.rest.git
+            const ref = 'heads/stargazers'
+            let head
+            try {
+              head = await git.getRef({ ...repo, ref })
+            } catch (error) {
+              if (error.status !== 404) throw error
+            }
+            const parent = head
+              ? (await git.getCommit({ ...repo, commit_sha: head.data.object.sha })).data
+              : null
+
+            const { data: tree } = await git.createTree({
+              ...repo,
+              base_tree: parent?.tree.sha,
+              tree: [{ path: 'stargazers.svg', mode: '100644', type: 'blob', content }]
+            })
+            if (tree.sha === parent?.tree.sha) {
+              core.info('The stargazer grid is unchanged.')
+              return
+            }
+
+            const { data: commit } = await git.createCommit({
+              ...repo,
+              message: 'Update stargazer grid',
+              tree: tree.sha,
+              parents: parent ? [parent.sha] : []
+            })
+            if (parent) {
+              await git.updateRef({ ...repo, ref, sha: commit.sha, force: false })
+            } else {
+              await git.createRef({ ...repo, ref: 'refs/' + ref, sha: commit.sha })
+            }

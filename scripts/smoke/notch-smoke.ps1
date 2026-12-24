@@ -13,8 +13,8 @@
     7. Esc cancels a live hold without calling /act,
     8. no audio file or audio payload is written or logged.
 
-  Run from the repository root after `npm run build`:
-    powershell -ExecutionPolicy Bypass -File .\scripts\notch-smoke.ps1
+  Run from the repository root after `npm run build:desktop`:
+    powershell -ExecutionPolicy Bypass -File .\scripts\smoke\notch-smoke.ps1
 #>
 [CmdletBinding()]
 param(
@@ -25,10 +25,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $desktopDir = Join-Path $root 'apps\desktop'
 $logsDir = Join-Path $root 'logs'
-$electronExe = Join-Path $root 'node_modules\electron\dist\electron.exe'
+$electronExe = Join-Path $desktopDir 'node_modules\electron\dist\electron.exe'
 $appMain = Join-Path $desktopDir 'out\main\index.js'
 $notchHtml = Join-Path $desktopDir 'out\renderer\notch.html'
 
@@ -48,13 +48,13 @@ $ScreenshotPath = [IO.Path]::GetFullPath($ScreenshotPath)
 # --- Preconditions ---------------------------------------------------------
 
 if (-not (Test-Path -LiteralPath $electronExe)) {
-  throw "Electron is not installed at $electronExe. Run 'npm install' first."
+  throw "Electron is not installed at $electronExe. Follow the desktop setup instructions in README.md."
 }
 if (-not (Test-Path -LiteralPath $appMain)) {
-  throw "No production build found at $appMain. Run 'npm run build' first."
+  throw "No production build found at $appMain. Run 'npm run build:desktop' first."
 }
 if (-not (Test-Path -LiteralPath $notchHtml)) {
-  throw "The notch renderer is missing at $notchHtml. Run 'npm run build' first."
+  throw "The notch renderer is missing at $notchHtml. Run 'npm run build:desktop' first."
 }
 
 $sharedTypesPath = Join-Path $desktopDir 'src\shared\types.ts'

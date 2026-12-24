@@ -3,8 +3,12 @@ name: Windows release
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - 'frontend/**'
+    paths:
+      - 'apps/desktop/**'
+      - '!apps/desktop/**/*.md'
+      - 'docs/assets/brand/**'
+      - '.github/workflows/windows-release.yml'
+      - '.nvmrc'
 
 permissions:
   contents: write
@@ -29,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
 

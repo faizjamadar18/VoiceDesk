@@ -1,0 +1,36 @@
+name: Desktop checks
+
+on:
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'docs/assets/brand/**'
+      - '.github/workflows/ci-desktop.yml'
+      - '.nvmrc'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: apps/desktop
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm run typecheck
+      - run: node --test scripts/windows-version.test.cjs
+      - run: npm test -- src/main/app-updater.test.ts src/renderer/src/components/UpdateButton.test.tsx src/main/kokoro-package.test.ts
+      - run: npm run build
