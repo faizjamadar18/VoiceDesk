@@ -12,6 +12,7 @@ import {
   type TimeLimitWarningPayload
 } from '../../shared/types'
 import { pointInInteractiveRegion, type ScreenBounds } from '../interactive-region'
+import { WINDOW_PARTITIONS, attachLockedZoom } from '../window-zoom'
 
 export type { PillMode, PillStatePayload, PillTargetApp }
 
@@ -76,12 +77,14 @@ export function createPillWindow(): BrowserWindow {
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
+      partition: WINDOW_PARTITIONS.pill,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: false
     }
   })
+  attachLockedZoom(win.webContents)
 
   if (process.platform === 'win32') {
     win.setIgnoreMouseEvents(true)

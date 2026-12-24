@@ -154,6 +154,11 @@ import { SidebarWindow, createSidebarWindow } from './sidebar-window'
 import { SpotlightController } from './spotlight-controller'
 import { createSpotlightWindow } from './spotlight-window'
 import {
+  WINDOW_PARTITIONS,
+  attachWindowZoomShortcuts,
+  configureMediaPermissions
+} from './window-zoom'
+import {
   captureDisplay,
   canCaptureScreen,
   cropDisplayImage,
@@ -941,6 +946,7 @@ function createMainWindow(options: { startHidden?: boolean } = {}): BrowserWindo
     handleExternalWindowOpen(details.url, (url) => shell.openExternal(url))
   )
   win.webContents.on('will-navigate', (event) => event.preventDefault())
+  attachWindowZoomShortcuts(win.webContents)
   win.webContents.on('did-finish-load', () => {
     if (!startHidden) {
       presentStartupWindow()
@@ -3097,12 +3103,9 @@ async function initialize(): Promise<void> {
     onError: (error) => console.warn('[kokoro] Could not prepare speech synthesis', error)
   })
 
-  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    callback(permission === 'media')
-  })
-  session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
-    return permission === 'media'
-  })
+  configureMediaPermissions(session.defaultSession)
+  configureMediaPermissions(session.fromPartition(WINDOW_PARTITIONS.notch))
+  configureMediaPermissions(session.fromPartition(WINDOW_PARTITIONS.pill))
 
   registerIpc()
   const startHidden = shouldStartInBackground({

@@ -9,6 +9,7 @@ import {
   type NotificationSpeechPayload
 } from '../../shared/types'
 import { throttleRendererWhenHidden } from '../startup-tray'
+import { WINDOW_PARTITIONS, attachLockedZoom } from '../window-zoom'
 
 export const CARD_TOP_OFFSET = 50
 export const NOTIFICATION_STACK_MOTION_MS = 220
@@ -551,12 +552,14 @@ export class SchedulingNotificationWindow {
       ...(this.platform === 'darwin' ? { type: 'panel' as const } : {}),
       webPreferences: {
         preload: join(__dirname, '../preload/index.js'),
+        partition: WINDOW_PARTITIONS.notification,
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
         backgroundThrottling: false
       }
     })
+    attachLockedZoom(win.webContents)
 
     throttleRendererWhenHidden(win)
     win.setIgnoreMouseEvents(true, this.passthroughOptions())

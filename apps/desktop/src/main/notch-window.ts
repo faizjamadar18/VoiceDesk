@@ -11,6 +11,7 @@ import {
 } from '../shared/types'
 import { pointInInteractiveRegion, type ScreenBounds } from './interactive-region'
 import type { NotchPresenter } from './notch-controller'
+import { WINDOW_PARTITIONS, attachLockedZoom } from './window-zoom'
 
 export const NOTCH_WIDTH = 720
 export const NOTCH_HEIGHT = 300
@@ -72,12 +73,14 @@ export function createNotchWindow(): BrowserWindow {
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
+      partition: WINDOW_PARTITIONS.notch,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: false
     }
   })
+  attachLockedZoom(win.webContents)
 
   if (process.platform === 'win32') {
     win.setIgnoreMouseEvents(true)

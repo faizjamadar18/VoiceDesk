@@ -2,6 +2,7 @@ import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
 import { IPC, type SpotlightStatePayload } from '../shared/types'
 import type { SpotlightWindowLike } from './spotlight-controller'
+import { WINDOW_PARTITIONS, attachLockedZoom } from './window-zoom'
 
 function spotlightBounds(): { x: number; y: number; width: number; height: number } {
   const display = screen.getPrimaryDisplay()
@@ -35,12 +36,14 @@ export function createSpotlightBrowserWindow(): BrowserWindow {
     ...(isMac ? { type: 'panel' as const, focusable: false } : { focusable: true }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
+      partition: WINDOW_PARTITIONS.spotlight,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: false
     }
   })
+  attachLockedZoom(win.webContents)
 
   if (isMac) {
     win.setAlwaysOnTop(true, 'status', 11)

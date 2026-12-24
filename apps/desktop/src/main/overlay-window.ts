@@ -14,6 +14,7 @@ import type {
   ScreenOverlayShowOptions,
   ScreenRect
 } from './screen-service'
+import { WINDOW_PARTITIONS, attachLockedZoom } from './window-zoom'
 
 export const GESTURE_CAPTURE_TIMEOUT_MS = 4_000
 
@@ -73,12 +74,14 @@ export function createOverlayWindow(): BrowserWindow {
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/overlay.js'),
+      partition: WINDOW_PARTITIONS.overlay,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: false
     }
   })
+  attachLockedZoom(win.webContents)
 
   if (process.platform === 'win32') {
     win.setIgnoreMouseEvents(true)

@@ -6,6 +6,7 @@ import {
   type SidebarInteractiveRegion
 } from '../shared/types'
 import { pointInInteractiveRegion, type ScreenBounds } from './interactive-region'
+import { WINDOW_PARTITIONS, attachLockedZoom } from './window-zoom'
 
 export const SIDEBAR_WIDTH = 260
 export const INTERACTION_POLL_MS = 50
@@ -43,12 +44,14 @@ export function createSidebarBrowserWindow(): BrowserWindow {
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
+      partition: WINDOW_PARTITIONS.sidebar,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: false
     }
   })
+  attachLockedZoom(win.webContents)
 
   if (process.platform === 'win32') {
     win.setIgnoreMouseEvents(true)
