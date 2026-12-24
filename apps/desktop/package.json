@@ -2,8 +2,8 @@
   "name": "@kestrel/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "Kestrel desktop shell - notch push-to-talk",
-  "license": "UNLICENSED",
+  "description": "VoiceDesk desktop voice assistant for Windows",
+  "license": "MIT",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev --watch",
